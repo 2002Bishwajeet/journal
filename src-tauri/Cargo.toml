@@ -44,6 +44,12 @@ tauri-plugin-opener = "2"
 # Settings → Data → Export: a Save dialog on desktop, the share sheet on iOS and Android
 # (plugins/export, #1205).
 tauri-plugin-export = { path = "plugins/export" }
+# The voice-note formatter (native/rust/voice, #1257): llama.cpp through llama-cpp-2, behind the
+# `voice-llama` feature (below), so a plain `cargo build` and the public CI need no cmake or C++.
+# `common` has llama.cpp's JSON-schema-to-grammar. CPU on Windows and Linux; Metal on Apple (below).
+llama-cpp-2 = { version = "0.1", optional = true, default-features = false, features = ["common"] }
+# The formatter models' SHA-256 check before first use (native/rust/voice/models.rs). Already in the tree.
+sha2 = "0.10"
 
 # Native error dialog when the asset server can't bind (lib.rs). Same library
 # and GTK backend tauri-plugin-dialog uses, without that plugin's tauri bump and
@@ -77,6 +83,8 @@ android-native-keyring-store = "1"
 # rustls-platform-verifier panics there until it's initialised with the JVM.
 webpki-roots = "1"
 
+# The voice-note formatter on Metal (#1257): macOS now, iOS with #1254.
+llama-cpp-2 = { version = "0.1", optional = true, default-features = false, features = ["metal"] }
 # Objective-C runtime calls for hide_form_accessory_bar() and
 # allow_swipe_navigation() in lib.rs. Already in the tree through wry; listed so
 # lib.rs can name it.
@@ -97,8 +105,9 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "block2", "LAContext", "LAError"] }
 
 # The app lock's Windows Hello (app_lock.rs, #1363). Already in the tree through tauri and wry.
+# ProcessStatus and Threading: the voice formatter's working set (native/rust/voice/llm.rs, #1257).
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_WinRT"] }
 windows-future = "0.3"
 
 # The completion handler of WKWebView's takeSnapshot (webview_recovery.rs).
@@ -126,6 +135,9 @@ webpki-roots = "1"
 # `tauri::is_dev()` to false and embeds `frontendDist` into the binary.
 # DO NOT REMOVE.
 custom-protocol = ["tauri/custom-protocol"]
+# The voice-note formatter engine (native/rust/voice, #1257): builds llama.cpp, which needs cmake
+# and a C++ compiler. On in the desktop release builds only; without it the formatter is unavailable.
+voice-llama = ["dep:llama-cpp-2"]
 
 [profile.release]
 codegen-units = 1
