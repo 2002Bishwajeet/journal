@@ -60,7 +60,7 @@ describe('useDeepLinks', () => {
         window.history.replaceState(null, '', '/voice');
         await mount();
         await act(async () => mocks.forward!(['journal://voice']));
-        expect(mocks.navigate).toHaveBeenCalledWith('/voice?start=1', { replace: true });
+        expect(mocks.navigate).toHaveBeenCalledWith('/voice', { replace: true });
         window.history.replaceState(null, '', '/');
     });
 

@@ -19,7 +19,7 @@ import {
     setFolderPublicLocal,
     upsertSearchIndex,
 } from '@/lib/db/queries';
-import { createNoteWithContentInDb } from '@/lib/notes/createNote';
+import { createNoteFromMarkdownInDb, createNoteWithContentInDb } from '@/lib/notes/createNote';
 import { newNoteShareFields } from '@/lib/share/sharedFolder';
 import type { DocumentMetadata } from '@/types';
 
@@ -80,6 +80,11 @@ describe('creating a note', () => {
         const entry = await getSearchIndexEntry(docId);
         expect(entry?.metadata.isPublic).toBeUndefined();
         expect(entry?.metadata.shareIndexable).toBeUndefined();
+    });
+
+    it('from markdown starts with the tags it is given (a voice note in a tag list, #1258)', async () => {
+        const { docId } = await createNoteFromMarkdownInDb({ title: 'Voice', content: 'Hello', folderId: PRIVATE, tags: ['ideas'] });
+        expect((await getSearchIndexEntry(docId))?.metadata).toMatchObject({ folderId: PRIVATE, tags: ['ideas'] });
     });
 });
 

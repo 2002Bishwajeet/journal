@@ -6,9 +6,9 @@ import { fakeKeychain } from '../support/fakeKeychain';
 import { screenshotInBothThemes } from '../support/actions';
 
 // #1258: the ways into a voice note (long-press menu on the phone, the list header's mic on the desktop,
-// the journal://voice deep link, which the app opens as /voice?start=1) on the scripted engines of #1250.
-// Every entry point opens the capture screen and records at once (the privacy line was answered:
-// `introSeen`), and a second entry while recording only brings the same screen forward. The tray item and
+// the journal://voice deep link) on the scripted engines of #1250. The in-app entry points open the capture
+// screen and record at once (the privacy line was answered: `introSeen`); the deep link, which any page or
+// app can send, opens it ready and records on a tap. A second entry while recording only brings the screen forward. The tray item and
 // the shortcut are native (cargo test); the app side of the tray is the same `tray://voice-note` event.
 
 const PHONE = { width: 390, height: 844 };
@@ -85,10 +85,11 @@ test.describe('voice note entry points', () => {
             await page.getByRole('button', { name: 'Voice note' }).click();
             await expectRecording(page);
 
-            // Another entry point (the tray, the shortcut, the deep link) goes to the same route again.
+            // Another in-app entry point (the tray, the shortcut) goes to the same route again, asking to start.
             await page.evaluate(() => {
-                window.history.pushState(window.history.state, '', '/voice?start=1');
-                window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+                const state = { ...window.history.state, usr: { start: true, folderId: '06cf9262-4eae-4276-b0d1-8ca3cf5be6f4', tags: [] } };
+                window.history.pushState(state, '', '/voice');
+                window.dispatchEvent(new PopStateEvent('popstate', { state }));
             });
             await expect(capture(page)).toHaveCount(1);
             await expect(capture(page).getByRole('button', { name: 'Pause' })).toBeVisible();
@@ -97,13 +98,16 @@ test.describe('voice note entry points', () => {
         });
     });
 
-    test('the journal://voice deep link lands on the capture screen and records at once', async ({ browser }) => {
+    test('the journal://voice deep link lands on the capture screen ready, and records only on a tap', async ({ browser }) => {
         await open(browser, 'ios', async (page) => {
+            // Any page or app can send the link, so it never starts recording by itself (even asking to).
             await page.goto('/voice?start=1');
             await waitForAppReady(page);
+            const startButton = capture(page).getByRole('button', { name: 'Start recording' });
+            await expect(startButton).toBeVisible();
+            await expect(capture(page).getByRole('button', { name: 'Pause' })).toHaveCount(0);
+            await startButton.click();
             await expectRecording(page);
-            // The start flag is spent: a reload would not start a second recording from a stale URL.
-            await expect(page).not.toHaveURL(/start=1/);
         });
     });
 

@@ -4,8 +4,8 @@ import { permissionReturnRoute } from '@/lib/permissionReturn';
 /** The app's URL scheme (tauri.conf.json, plugins.deep-link). */
 const SCHEME = 'journal:';
 
-/** The route every voice-note entry point opens (#1258): the capture screen, recording at once. */
-export const VOICE_ROUTE = '/voice?start=1';
+/** The voice-note capture screen (#1258). Opened from a link it waits for a tap; see `VoiceEntry`. */
+export const VOICE_ROUTE = '/voice';
 
 /**
  * The in-app route for a link that opened the native app, or null when the app has
@@ -15,7 +15,7 @@ export const VOICE_ROUTE = '/voice?start=1';
  * Pages Function HTML with no in-app screen. `journal://auth/finalize` is the
  * YouAuth callback of the native sign-in (`startSignIn` in native.ts); it has no
  * https form, so a web link can't stand in for it. `journal://today` opens today's note.
- * `journal://voice` opens the voice-note capture screen and starts recording (`/voice?start=1`).
+ * `journal://voice` opens the voice-note capture screen, where recording waits for a tap.
  * `journal://permissions/return?to=/path` is where an extend-permissions page sends the user
  * back (`permissionReturnUrl` in native.ts); it opens `/path`, if that is an app path.
  */
@@ -39,7 +39,8 @@ export function deepLinkRoute(link: string): string | null {
     const isAuthCallback = url.protocol === SCHEME && parts.join('/') === 'auth/finalize';
     // The daily reminder's link (REMINDER_URL in reminderSchedule.ts): today's note.
     const isToday = url.protocol === SCHEME && parts.join('/') === 'today';
-    // journal://voice (the tray, the shortcut, a widget) opens the capture screen and starts recording (#1258).
+    // journal://voice opens the capture screen (#1258). Any page or app can send it, so it never starts a
+    // recording by itself: only in-app entry points do (VoiceEntry in premiumStub.ts).
     if (url.protocol === SCHEME && parts.join('/') === 'voice') return VOICE_ROUTE;
     if (!isNotePage && !isSharedScreen && !isAuthCallback && !isToday) return null;
     return `/${parts.join('/')}${url.search}${url.hash}`;

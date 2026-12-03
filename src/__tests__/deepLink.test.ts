@@ -16,9 +16,10 @@ describe('deepLinkRoute', () => {
         [`journal://save-shared?identity=alice.dotyou.cloud&file=${NOTE}`, `/save-shared?identity=alice.dotyou.cloud&file=${NOTE}`],
         ['journal://auth/finalize?identity=alice.dotyou.cloud&public_key=k&salt=s&state=%2F', '/auth/finalize?identity=alice.dotyou.cloud&public_key=k&salt=s&state=%2F'],
         ['journal://today', '/today'],
-        ['journal://voice', '/voice?start=1'],
-        ['journal:///voice', '/voice?start=1'],
-        ['journal://voice?src=widget', '/voice?start=1'],
+        ['journal://voice', '/voice'],
+        ['journal:///voice', '/voice'],
+        // An outside link can't ask to start recording (#1258): only in-app router state can.
+        ['journal://voice?start=1', '/voice'],
     ])('opens %s at %s', (link, route) => {
         expect(deepLinkRoute(link)).toBe(route);
     });

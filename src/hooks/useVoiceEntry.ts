@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { isNativeApp } from '@/lib/native';
 import { openPaywall } from '@/lib/billing';
 import { VOICE_ROUTE } from '@/lib/deepLink';
+import type { VoiceEntry, VoiceTarget } from '@/lib/premiumStub';
 import { useCanEdit } from '@/hooks/useCanEdit';
 import { useTrayEvent } from '@/hooks/useTrayNewNote';
 
@@ -24,17 +25,21 @@ export function useVoiceAvailable(): boolean {
     return data === true;
 }
 
-/** Opens the capture screen and starts recording; a read-only app opens the paywall instead. */
-export function useOpenVoice(): () => void {
+/**
+ * Opens the capture screen and starts recording into `target`; a read-only app opens the paywall
+ * instead. Only in-app entry points call this: the router state it sets is what starts a recording.
+ */
+export function useOpenVoice(target: VoiceTarget): () => void {
     const navigate = useNavigate();
     const canEdit = useCanEdit();
     return () => {
-        if (canEdit) navigate(VOICE_ROUTE);
-        else openPaywall();
+        if (!canEdit) return openPaywall();
+        const entry: VoiceEntry = { start: true, ...target };
+        navigate(VOICE_ROUTE, { state: entry });
     };
 }
 
 /** Desktop: the tray's "Voice note" and the voice shortcut open the capture screen too. */
-export function useTrayVoice(): void {
-    useTrayEvent((premium, handler) => premium.listenTrayVoice(handler), useOpenVoice());
+export function useTrayVoice(target: VoiceTarget): void {
+    useTrayEvent((premium, handler) => premium.listenTrayVoice(handler), useOpenVoice(target));
 }

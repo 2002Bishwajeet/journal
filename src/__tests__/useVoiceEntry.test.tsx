@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * #1258: the voice-note entry points show only in the native app, with the premium module,
- * when a speech engine is available; opening one goes to /voice?start=1, or to the paywall
+ * when a speech engine is available; opening one goes to /voice with router state that starts recording into the current folder, or to the paywall
  * when the app is read-only; the tray event does the same.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -35,10 +35,13 @@ import { useOpenVoice, useTrayVoice, useVoiceAvailable } from '@/hooks/useVoiceE
 
 let root: Root;
 const seen = { available: false, open: () => {} };
+const TARGET = { folderId: 'work', tags: ['ideas'] };
+/** In-app entry points start recording through router state, into the folder the user is in. */
+const ENTRY = { state: { start: true, folderId: 'work', tags: ['ideas'] } };
 
 function Probe() {
-    Object.assign(seen, { available: useVoiceAvailable(), open: useOpenVoice() });
-    useTrayVoice();
+    Object.assign(seen, { available: useVoiceAvailable(), open: useOpenVoice(TARGET) });
+    useTrayVoice(TARGET);
     return null;
 }
 
@@ -101,11 +104,11 @@ describe('voice entry visibility', () => {
 });
 
 describe('opening the voice note', () => {
-    it('goes to the capture screen with start=1', async () => {
+    it('goes to the capture screen, starting at once into the current folder', async () => {
         setNative(true);
         await mount();
         seen.open();
-        expect(mocks.navigate).toHaveBeenCalledWith('/voice?start=1');
+        expect(mocks.navigate).toHaveBeenCalledWith('/voice', ENTRY);
         expect(mocks.openPaywall).not.toHaveBeenCalled();
     });
 
@@ -124,7 +127,7 @@ describe('opening the voice note', () => {
         await mount();
         expect(mocks.listenTrayVoice).toHaveBeenCalledTimes(1);
         await act(async () => { mocks.listenTrayVoice.mock.calls[0][0](); });
-        expect(mocks.navigate).toHaveBeenCalledWith('/voice?start=1');
+        expect(mocks.navigate).toHaveBeenCalledWith('/voice', ENTRY);
 
         await act(async () => { root.unmount(); });
         expect(mocks.unlisten).toHaveBeenCalledTimes(1);

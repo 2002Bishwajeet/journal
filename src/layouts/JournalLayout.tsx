@@ -50,7 +50,7 @@ import MoveToFolderDialog from "@/components/modals/MoveToFolderDialog";
 const SettingsModal = lazy(() => import("@/components/modals/SettingsModal"));
 const ShareNoteDialog = lazy(() => import("@/components/modals/ShareNoteDialog"));
 import { viewLabel } from "@/helpers/viewLabel";
-import { MAIN_FOLDER_ID, PSEUDO_FOLDERS } from "@/lib/homebase/config";
+import { PSEUDO_FOLDERS } from "@/lib/homebase/config";
 import type { NoteListEntry } from "@/types";
 import { useNotes } from "@/hooks/useNotes";
 import { getMobilePane, showNewNoteFab } from "@/layouts/mobilePane";
@@ -276,12 +276,11 @@ export default function JournalLayout() {
   }, [canEdit, openToday, findToday, navigate, location.pathname, sidebarOverlayOpen, setSidebarRequested]);
 
   useTrayNewNote(noteActions.createAndOpen, folderId);
-  useTrayVoice();
-  const openVoice = useOpenVoice();
-  const voiceAvailable = useVoiceAvailable();
-  // A voice note is saved to Main (#1250), so the list offers one only where a new note goes there too.
-  const voiceGoesHere = !selectedTag && resolveNoteFolderId(folderId, folders) === MAIN_FOLDER_ID;
-  const onVoice = canEdit && voiceAvailable && voiceGoesHere ? openVoice : undefined;
+  // A voice note goes where a typed new note would: this folder, with the selected tag (#1258).
+  const voiceTarget = { folderId: resolveNoteFolderId(folderId, folders), tags: selectedTag ? [selectedTag] : [] };
+  useTrayVoice(voiceTarget);
+  const openVoice = useOpenVoice(voiceTarget);
+  const onVoice = useVoiceAvailable() && canEdit ? openVoice : undefined;
   useQuitShortcut();
 
   // Keyboard shortcuts (Cmd+K for search)

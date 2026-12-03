@@ -126,6 +126,21 @@ export interface VoiceFormatterEngine {
     ): Promise<string>;
 }
 
+/** Where a voice note is saved (#1258): the folder (and tag) the user was in, like a typed new note. */
+export interface VoiceTarget {
+    folderId: string;
+    tags: string[];
+}
+
+/**
+ * The router state an in-app entry point opens the capture screen with (#1258): the mic buttons,
+ * the tray and the hotkey, which only the user can fire. Only `start: true` records at once. A link
+ * from outside the app can't set router state, so it opens the screen ready and waits for a tap.
+ */
+export interface VoiceEntry extends VoiceTarget {
+    start: boolean;
+}
+
 /** Voice notes (#1248): a speech transcript as a formatted note (native/web/voice). Native only. */
 export interface VoiceNotes {
     /** Whether a speech engine on this device can hear (#1258): the entry points show only when it can. */
