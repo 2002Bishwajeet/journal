@@ -25,7 +25,6 @@ vi.mock('@/hooks/useSyncService', () => ({
 }));
 
 vi.mock('@/hooks/auth/useJournalPermissions', () => ({ useJournalPermissions: () => null }));
-vi.mock('@/hooks/useZkOptIn', () => ({ useZkOptIn: () => ({}) }));
 
 import AccountSection from '@/components/settings/sections/AccountSection';
 

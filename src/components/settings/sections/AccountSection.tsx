@@ -5,8 +5,7 @@ import SignOutConfirmDialog from "@/components/modals/SignOutConfirmDialog";
 import { useAccountSettings } from "@/hooks/useAccountSettings";
 import { openSettings } from "@/hooks/useSettingsOpener";
 import { useJournalPermissions } from "@/hooks/auth/useJournalPermissions";
-import { useZkOptIn } from "@/hooks/useZkOptIn";
-import { PRIVATE_NOTES_LOCKED, PRIVATE_NOTES_OFFER } from "@/components/auth/PrivateNotesBanner";
+import { PrivateNotesRow } from "@/components/auth/PrivateNotesBanner";
 import { useSettingsPlatform } from "@/hooks/useSettingsPlatform";
 import { isPhoneSettings } from "@/lib/settingsPlatform";
 import { cn, formatRelativeTime } from "@/lib/utils/index";
@@ -16,7 +15,6 @@ export default function AccountSection() {
   const { identity, syncStatus, lastSyncedAt, pendingTotal, failedTotal, syncNow, signOut } =
     useAccountSettings();
   const permissions = useJournalPermissions();
-  const zk = useZkOptIn();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const isSyncing = syncStatus === "syncing";
   // A phone row is one truncated line, so it leads with when it last synced (#1182).
@@ -84,29 +82,7 @@ export default function AccountSection() {
             }
           />
         )}
-        {zk.status && (
-          <SettingsRow
-            id="account-private-notes"
-            label="Private notes"
-            stacked
-            description={
-              zk.status === "ready"
-                ? "On. Your Homebase server can't read your private notes."
-                : zk.status === "locked"
-                  ? PRIVATE_NOTES_LOCKED
-                  : PRIVATE_NOTES_OFFER
-            }
-            control={
-              zk.status === "ready" ? (
-                <span className="text-sm text-muted-foreground">On</span>
-              ) : (
-                <Button variant="outline" size="sm" className="min-h-11 max-md:w-full md:min-h-0" onClick={() => zk.signIn()}>
-                  {zk.status === "locked" ? "Sign in again" : "Turn on"}
-                </Button>
-              )
-            }
-          />
-        )}
+        <PrivateNotesRow />
         {permissions && (
           <SettingsRow
             id="account-permissions"

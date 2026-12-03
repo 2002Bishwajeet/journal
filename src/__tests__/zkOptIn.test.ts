@@ -18,13 +18,13 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('idb-keyval', () => ({
-    get: async (key: string) => mocks.idb.get(key),
+    get: async (key: string) => {
+        if (mocks.idbFails && key === 'journal-zk-device-key') throw new Error('IndexedDB is gone');
+        return mocks.idb.get(key);
+    },
     set: async (key: string, value: unknown) => void mocks.idb.set(key, value),
     del: async (key: string) => void mocks.idb.delete(key),
-    update: async (key: string, updater: (old: unknown) => unknown) => {
-        if (mocks.idbFails) throw new Error('IndexedDB is gone');
-        mocks.idb.set(key, updater(mocks.idb.get(key)));
-    },
+    update: async (key: string, updater: (old: unknown) => unknown) => void mocks.idb.set(key, updater(mocks.idb.get(key))),
 }));
 vi.mock('@homebase-id/js-lib/core', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@homebase-id/js-lib/core')>();
@@ -51,8 +51,7 @@ import { DotYouClient, ApiType, refreshZkDriveKeys } from '@homebase-id/js-lib/c
 import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
 import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { forgetZkKeys, isZkEnabled, isZkOptedIn, loadZkStatus, optInToZk, zkAppKeySaver } from '@/lib/homebase/zk';
-import { PRIVATE_NOTES_OFFER, PrivateNotesBanner } from '@/components/auth/PrivateNotesBanner';
-import { useZkOptIn } from '@/hooks/useZkOptIn';
+import { PRIVATE_NOTES_OFFER, PrivateNotesBanner, PrivateNotesRow } from '@/components/auth/PrivateNotesBanner';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -198,14 +197,13 @@ describe('this device\'s private notes', () => {
 });
 
 describe('the build flag VITE_ZK_PRIVATE_NOTES', () => {
-    /** What the list and Settings -> Account see: the banner, and the status the Account row needs. */
+    /** What the note list and Settings -> Account show. */
     async function renderOffer() {
         const host = document.createElement('div');
         const root = createRoot(host);
-        const Status = () => createElement('i', null, useZkOptIn().status ?? 'none');
         await act(async () => {
             root.render(
-                createElement(QueryClientProvider, { client: new QueryClient() }, createElement(PrivateNotesBanner), createElement(Status)),
+                createElement(QueryClientProvider, { client: new QueryClient() }, createElement(PrivateNotesBanner), createElement(PrivateNotesRow)),
             );
         });
         // The status query settles
@@ -218,14 +216,17 @@ describe('the build flag VITE_ZK_PRIVATE_NOTES', () => {
     beforeEach(() => localStorage.setItem('identity', 'frodo.example.com'));
 
     it('shows the offer and the Account row when on', async () => {
-        expect(await renderOffer()).toBe(`Make your notes private${PRIVATE_NOTES_OFFER}Not nowTurn onoff`);
+        const text = await renderOffer();
+        expect(text).toContain(`Make your notes private${PRIVATE_NOTES_OFFER}Not nowTurn on`);
+        // The banner, then the Account row
+        expect(text.split(PRIVATE_NOTES_OFFER)).toHaveLength(3);
     });
 
     it('when off, hides both and never asks for the private drive, even after an opt-in', async () => {
         optInToZk('frodo.example.com');
         vi.stubEnv('VITE_ZK_PRIVATE_NOTES', '');
 
-        expect(await renderOffer()).toBe('none');
+        expect(await renderOffer()).toBe('');
         expect(isZkOptedIn('frodo.example.com')).toBe(false);
         expect(isZkEnabled()).toBe(false);
         expect(await loadZkStatus(client)).toBe('off');

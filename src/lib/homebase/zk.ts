@@ -8,9 +8,11 @@ import {
     setZkKeyStorage,
     type DotYouClient,
 } from '@homebase-id/js-lib/core';
-import { loadStoreKey, loadStoreKeyNow, usesEncryptedDatabase } from '@/lib/db/databaseKey';
+import { ensureLocalKeys, loadStoreKey, usesEncryptedDatabase } from '@/lib/db/databaseKey';
 import { seal, unseal } from '@/lib/db/sealed';
+import { readString, writeString } from '@/lib/storage';
 import { JOURNAL_PRIVATE_DRIVE } from './config';
+import { normalizeOdinId } from './shareTargets';
 
 /**
  * Private notes on the zero-knowledge drive (#1535), opt-in per identity (#1539). js-lib keeps the
@@ -29,9 +31,12 @@ let deviceKey: Promise<CryptoKey> | undefined;
 // The first writer wins, so two tabs making one at once still share it.
 const loadDeviceKey = () =>
     (deviceKey ??= (async () => {
+        const stored = await get<CryptoKey>(DEVICE_KEY);
+        if (stored) return stored;
         const fresh = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-        await update<CryptoKey>(DEVICE_KEY, (key) => key ?? fresh);
-        return (await get<CryptoKey>(DEVICE_KEY))!;
+        let kept = fresh;
+        await update<CryptoKey>(DEVICE_KEY, (key) => (kept = key ?? fresh));
+        return kept;
     })().catch((err: unknown) => {
         // An IndexedDB error now isn't one for the rest of the page
         deviceKey = undefined;
@@ -61,16 +66,16 @@ setZkKeyStorage({
     },
 });
 
-const optInKey = (identity: string) => OPT_IN_PREFIX + identity.trim().toLowerCase();
+const optInKey = (identity: string) => OPT_IN_PREFIX + normalizeOdinId(identity);
 
 /** Off until notes use the private drive (#1540/#1541; #1541 removes it): no offer, no ZK sign-in. */
 export const zkPrivateNotesBuilt = () => import.meta.env.VITE_ZK_PRIVATE_NOTES === 'true';
 
 /** The identity chose private notes on this device: its sign-ins ask for the zero-knowledge app key. */
 export const isZkOptedIn = (identity: string) =>
-    zkPrivateNotesBuilt() && localStorage.getItem(optInKey(identity)) === '1';
+    zkPrivateNotesBuilt() && readString(optInKey(identity)) === '1';
 
-export const optInToZk = (identity: string) => localStorage.setItem(optInKey(identity), '1');
+export const optInToZk = (identity: string) => writeString(optInKey(identity), '1');
 
 /** The seam the providers read: the signed-in identity opted in to private notes. */
 export const isZkEnabled = () => {
@@ -78,11 +83,11 @@ export const isZkEnabled = () => {
     return !!identity && isZkOptedIn(identity);
 };
 
-const signOuts = () => Number(localStorage.getItem(SIGN_OUTS_KEY) ?? 0);
+const signOuts = () => Number(readString(SIGN_OUTS_KEY) ?? 0);
 
 /** Sign-out: forgets the keys, and any sign-in still finishing (in any tab) drops the key it brings. */
 export async function forgetZkKeys(): Promise<void> {
-    localStorage.setItem(SIGN_OUTS_KEY, String(signOuts() + 1));
+    writeString(SIGN_OUTS_KEY, String(signOuts() + 1));
     await clearZkKeys();
 }
 
@@ -98,7 +103,7 @@ export function zkAppKeySaver() {
         optInToZk(identity);
         if (signOuts() !== started) return;
         // The native sign-in page opens no database, so nothing else asks the keychain for the store key.
-        if (usesEncryptedDatabase()) await loadStoreKeyNow();
+        if (usesEncryptedDatabase()) await ensureLocalKeys();
         await saveZkAppKey(appKey);
         // A sign-out while it was sealed
         if (signOuts() !== started) await clearZkKeys();
@@ -106,7 +111,7 @@ export function zkAppKeySaver() {
 }
 
 /** off: not opted in. locked: opted in, but this device has no key for the drive yet. ready: it has. */
-export type ZkStatus = 'off' | 'locked' | 'ready';
+type ZkStatus = 'off' | 'locked' | 'ready';
 
 /** Refreshes the drive keys from the token (at every connect), then reads this device's state. */
 export async function loadZkStatus(dotYouClient: DotYouClient): Promise<ZkStatus> {
