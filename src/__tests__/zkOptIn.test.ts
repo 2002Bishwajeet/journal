@@ -4,7 +4,10 @@
  * only once the identity opted in, the keys are sealed at rest, and a sign-out wins over a sign-in
  * still finishing (odin-js#1089 review). IndexedDB (idb-keyval) is in memory here.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ZkKeyStorage } from '@homebase-id/js-lib/core';
 
 const mocks = vi.hoisted(() => ({
@@ -31,6 +34,7 @@ vi.mock('@homebase-id/js-lib/core', async (importOriginal) => {
         refreshZkDriveKeys: vi.fn(async () => {}),
     };
 });
+vi.mock('@/components/auth', () => ({ useDotYouClientContext: () => client }));
 vi.mock('@homebase-id/js-lib/auth', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@homebase-id/js-lib/auth')>()),
     saveEccKey: vi.fn(),
@@ -43,6 +47,10 @@ import { DotYouClient, ApiType, refreshZkDriveKeys } from '@homebase-id/js-lib/c
 import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
 import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { forgetZkKeys, isZkEnabled, isZkOptedIn, loadZkStatus, optInToZk, zkAppKeySaver } from '@/lib/homebase/zk';
+import { PRIVATE_NOTES_OFFER, PrivateNotesBanner } from '@/components/auth/PrivateNotesBanner';
+import { useZkOptIn } from '@/hooks/useZkOptIn';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const APP_KEY = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
 const APP_KEY_BASE64 = btoa(String.fromCharCode(...APP_KEY));
@@ -59,7 +67,10 @@ beforeEach(() => {
     mocks.idb.clear();
     localStorage.clear();
     mocks.finalize.mockReset();
+    vi.mocked(refreshZkDriveKeys).mockClear();
+    vi.stubEnv('VITE_ZK_PRIVATE_NOTES', 'true');
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe('the sign-in request', () => {
     it('asks for the journal drive only, without the ZK app key, before opt-in', async () => {
@@ -163,5 +174,41 @@ describe('this device\'s private notes', () => {
 
         expect(await loadZkStatus(client)).toBe('locked');
         expect(refreshZkDriveKeys).toHaveBeenCalledWith(client);
+    });
+});
+
+describe('the build flag VITE_ZK_PRIVATE_NOTES', () => {
+    /** What the list and Settings -> Account see: the banner, and the status the Account row needs. */
+    async function renderOffer() {
+        const host = document.createElement('div');
+        const root = createRoot(host);
+        const Status = () => createElement('i', null, useZkOptIn().status ?? 'none');
+        await act(async () => {
+            root.render(
+                createElement(QueryClientProvider, { client: new QueryClient() }, createElement(PrivateNotesBanner), createElement(Status)),
+            );
+        });
+        // The status query settles
+        await act(() => new Promise((resolve) => setTimeout(resolve)));
+        const text = host.textContent;
+        act(() => root.unmount());
+        return text;
+    }
+
+    beforeEach(() => localStorage.setItem('identity', 'frodo.example.com'));
+
+    it('shows the offer and the Account row when on', async () => {
+        expect(await renderOffer()).toBe(`Make your notes private${PRIVATE_NOTES_OFFER}Not nowTurn onoff`);
+    });
+
+    it('when off, hides both and never asks for the private drive, even after an opt-in', async () => {
+        optInToZk('frodo.example.com');
+        vi.stubEnv('VITE_ZK_PRIVATE_NOTES', '');
+
+        expect(await renderOffer()).toBe('none');
+        expect(isZkOptedIn('frodo.example.com')).toBe(false);
+        expect(isZkEnabled()).toBe(false);
+        expect(await loadZkStatus(client)).toBe('off');
+        expect(refreshZkDriveKeys).not.toHaveBeenCalled();
     });
 });

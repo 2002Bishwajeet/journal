@@ -56,8 +56,12 @@ setZkKeyStorage({
 
 const optInKey = (identity: string) => OPT_IN_PREFIX + identity.trim().toLowerCase();
 
+/** Off until notes use the private drive (#1540/#1541; #1541 removes it): no offer, no ZK sign-in. */
+export const zkPrivateNotesBuilt = () => import.meta.env.VITE_ZK_PRIVATE_NOTES === 'true';
+
 /** The identity chose private notes on this device: its sign-ins ask for the zero-knowledge app key. */
-export const isZkOptedIn = (identity: string) => localStorage.getItem(optInKey(identity)) === '1';
+export const isZkOptedIn = (identity: string) =>
+    zkPrivateNotesBuilt() && localStorage.getItem(optInKey(identity)) === '1';
 
 export const optInToZk = (identity: string) => localStorage.setItem(optInKey(identity), '1');
 

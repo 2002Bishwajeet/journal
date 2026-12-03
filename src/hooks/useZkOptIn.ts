@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
 import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
-import { loadZkStatus, optInToZk } from '@/lib/homebase/zk';
+import { loadZkStatus, optInToZk, zkPrivateNotesBuilt } from '@/lib/homebase/zk';
 import { startSignIn } from '@/lib/native';
 import { ZK_BANNER_DISMISSED_KEY } from '@/lib/storage';
 
@@ -22,7 +22,8 @@ export function useZkOptIn() {
         // Once per launch: that is when the drive keys are refreshed from the token.
         staleTime: Infinity,
         meta: { persist: false },
-        enabled: !!identity,
+        // Without the build flag there is no status, so neither the banner nor Settings shows.
+        enabled: zkPrivateNotesBuilt() && !!identity,
     });
     const [bannerDismissed, setBannerDismissed] = useState(() => localStorage.getItem(ZK_BANNER_DISMISSED_KEY) === '1');
 
