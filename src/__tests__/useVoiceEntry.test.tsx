@@ -31,18 +31,13 @@ vi.mock('@premium', () => ({
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
 vi.mock('@/hooks/useCanEdit', () => ({ useCanEdit: () => mocks.canEdit }));
 
-import { useOpenVoice, useTrayVoice, useVoiceAvailable, VOICE_ROUTE } from '@/hooks/useVoiceEntry';
+import { useOpenVoice, useTrayVoice, useVoiceAvailable } from '@/hooks/useVoiceEntry';
 
 let root: Root;
 const seen = { available: false, open: () => {} };
 
-const record = (available: boolean, open: () => void) => {
-    seen.available = available;
-    seen.open = open;
-};
-
 function Probe() {
-    record(useVoiceAvailable(), useOpenVoice());
+    Object.assign(seen, { available: useVoiceAvailable(), open: useOpenVoice() });
     useTrayVoice();
     return null;
 }
@@ -110,8 +105,7 @@ describe('opening the voice note', () => {
         setNative(true);
         await mount();
         seen.open();
-        expect(mocks.navigate).toHaveBeenCalledWith(VOICE_ROUTE);
-        expect(VOICE_ROUTE).toBe('/voice?start=1');
+        expect(mocks.navigate).toHaveBeenCalledWith('/voice?start=1');
         expect(mocks.openPaywall).not.toHaveBeenCalled();
     });
 
@@ -130,7 +124,7 @@ describe('opening the voice note', () => {
         await mount();
         expect(mocks.listenTrayVoice).toHaveBeenCalledTimes(1);
         await act(async () => { mocks.listenTrayVoice.mock.calls[0][0](); });
-        expect(mocks.navigate).toHaveBeenCalledWith(VOICE_ROUTE);
+        expect(mocks.navigate).toHaveBeenCalledWith('/voice?start=1');
 
         await act(async () => { root.unmount(); });
         expect(mocks.unlisten).toHaveBeenCalledTimes(1);

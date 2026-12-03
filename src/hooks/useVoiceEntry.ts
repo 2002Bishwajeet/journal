@@ -1,11 +1,10 @@
-import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { isNativeApp } from '@/lib/native';
+import { openPaywall } from '@/lib/billing';
+import { VOICE_ROUTE } from '@/lib/deepLink';
 import { useCanEdit } from '@/hooks/useCanEdit';
-
-/** The route every voice-note entry point opens (#1258): the capture screen, recording at once. */
-export const VOICE_ROUTE = '/voice?start=1';
+import { useTrayEvent } from '@/hooks/useTrayNewNote';
 
 /**
  * Whether the voice-note entry points show (#1258): the native app with the premium module and
@@ -31,32 +30,11 @@ export function useOpenVoice(): () => void {
     const canEdit = useCanEdit();
     return () => {
         if (canEdit) navigate(VOICE_ROUTE);
-        else void import('@premium').then(({ openPaywall }) => openPaywall());
+        else openPaywall();
     };
 }
 
 /** Desktop: the tray's "Voice note" and the voice shortcut open the capture screen too. */
 export function useTrayVoice(): void {
-    const open = useOpenVoice();
-    const latest = useRef(open);
-    useEffect(() => {
-        latest.current = open;
-    });
-
-    useEffect(() => {
-        if (!isNativeApp()) return;
-        let stopped = false;
-        let unlisten: (() => void) | undefined;
-        import('@premium')
-            .then(({ listenTrayVoice }) => listenTrayVoice(() => latest.current()))
-            .then((stop) => {
-                if (stopped) stop();
-                else unlisten = stop;
-            })
-            .catch((err: unknown) => console.error('[useTrayVoice] Failed to listen:', err));
-        return () => {
-            stopped = true;
-            unlisten?.();
-        };
-    }, []);
+    useTrayEvent((premium, handler) => premium.listenTrayVoice(handler), useOpenVoice());
 }

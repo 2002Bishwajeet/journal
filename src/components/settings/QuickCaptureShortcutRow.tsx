@@ -11,13 +11,20 @@ import {
 } from "@/lib/quickCapture";
 import { SectionHeader } from "./SectionHeader";
 
-/** A button that records the next key combination, and a second one that resets or clears it. */
-function ShortcutPicker({
+/** A titled hotkey: a button that records the next key combination, and one that resets or clears it. */
+function ShortcutSection({
+  title,
+  subtitle,
+  error,
   value,
   resetLabel,
   onReset,
   onPick,
 }: {
+  title: string;
+  subtitle: string;
+  /** Why the shortcut isn't registered, if it isn't. */
+  error: string | null;
   /** The accelerator now, or null while none is set. */
   value: string | null;
   resetLabel: string;
@@ -42,25 +49,33 @@ function ShortcutPicker({
   };
 
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        variant="outline"
-        className="h-11 min-w-48 md:h-9"
-        onClick={() => setRecording(true)}
-        onKeyDown={onKeyDown}
-        onBlur={() => setRecording(false)}
-      >
-        {recording
-          ? "Press the new shortcut"
-          : value
-            ? displayShortcut(value, mac)
-            : "Not set"}
-      </Button>
-      {onReset && (
-        <Button variant="outline" className="h-11 md:h-9" onClick={onReset}>
-          {resetLabel}
-        </Button>
+    <div className="space-y-4">
+      <SectionHeader subtitle={subtitle}>{title}</SectionHeader>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
       )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          className="h-11 min-w-48 md:h-9"
+          onClick={() => setRecording(true)}
+          onKeyDown={onKeyDown}
+          onBlur={() => setRecording(false)}
+        >
+          {recording
+            ? "Press the new shortcut"
+            : value
+              ? displayShortcut(value, mac)
+              : "Not set"}
+        </Button>
+        {onReset && (
+          <Button variant="outline" className="h-11 md:h-9" onClick={onReset}>
+            {resetLabel}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -76,50 +91,30 @@ export function QuickCaptureShortcutRow() {
     console.error("[QuickCaptureShortcutRow]", err);
     toast.error(typeof err === "string" ? err : "Couldn't use that shortcut");
   };
-  const apply = (accelerator: string) =>
-    setShortcut(accelerator).catch(report);
-  const applyVoice = (accelerator: string | null) =>
-    setVoiceShortcut(accelerator).catch(report);
+  const apply = (accelerator: string) => void setShortcut(accelerator).catch(report);
+  const applyVoice = (accelerator: string | null) => void setVoiceShortcut(accelerator).catch(report);
 
   return (
     <div className="space-y-8">
-      <div className="space-y-4">
-        <SectionHeader subtitle="Press it anywhere, even when Journal is hidden, to jot a note down. The first line is the title.">
-          Quick capture
-        </SectionHeader>
-        {state.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {state.error}
-          </p>
-        )}
-        <ShortcutPicker
-          value={state.shortcut}
-          resetLabel="Reset"
-          onReset={
-            state.shortcut === DEFAULT_CAPTURE_SHORTCUT
-              ? null
-              : () => void apply(DEFAULT_CAPTURE_SHORTCUT)
-          }
-          onPick={(accelerator) => void apply(accelerator)}
-        />
-      </div>
+      <ShortcutSection
+        title="Quick capture"
+        subtitle="Press it anywhere, even when Journal is hidden, to jot a note down. The first line is the title."
+        error={state.error}
+        value={state.shortcut}
+        resetLabel="Reset"
+        onReset={state.shortcut === DEFAULT_CAPTURE_SHORTCUT ? null : () => apply(DEFAULT_CAPTURE_SHORTCUT)}
+        onPick={apply}
+      />
       {voiceAvailable && (
-        <div className="space-y-4">
-          <SectionHeader subtitle="Press it anywhere, even when Journal is hidden, to start a voice note. Not set until you pick one.">
-            Voice note
-          </SectionHeader>
-          {state.voiceError && (
-            <p role="alert" className="text-sm text-destructive">
-              {state.voiceError}
-            </p>
-          )}
-          <ShortcutPicker
-            value={state.voiceShortcut}
-            resetLabel="Clear"
-            onReset={state.voiceShortcut ? () => void applyVoice(null) : null}
-            onPick={(accelerator) => void applyVoice(accelerator)}
-          />
-        </div>
+        <ShortcutSection
+          title="Voice note"
+          subtitle="Press it anywhere, even when Journal is hidden, to start a voice note. Not set until you pick one."
+          error={state.voiceError}
+          value={state.voiceShortcut}
+          resetLabel="Clear"
+          onReset={state.voiceShortcut ? () => applyVoice(null) : null}
+          onPick={applyVoice}
+        />
       )}
     </div>
   );

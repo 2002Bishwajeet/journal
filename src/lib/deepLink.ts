@@ -4,6 +4,9 @@ import { permissionReturnRoute } from '@/lib/permissionReturn';
 /** The app's URL scheme (tauri.conf.json, plugins.deep-link). */
 const SCHEME = 'journal:';
 
+/** The route every voice-note entry point opens (#1258): the capture screen, recording at once. */
+export const VOICE_ROUTE = '/voice?start=1';
+
 /**
  * The in-app route for a link that opened the native app, or null when the app has
  * no screen for it. Takes `https://journal.cloudx.run/<path>` (iOS Universal Links,
@@ -37,7 +40,7 @@ export function deepLinkRoute(link: string): string | null {
     // The daily reminder's link (REMINDER_URL in reminderSchedule.ts): today's note.
     const isToday = url.protocol === SCHEME && parts.join('/') === 'today';
     // journal://voice (the tray, the shortcut, a widget) opens the capture screen and starts recording (#1258).
-    if (url.protocol === SCHEME && parts.join('/') === 'voice') return '/voice?start=1';
+    if (url.protocol === SCHEME && parts.join('/') === 'voice') return VOICE_ROUTE;
     if (!isNotePage && !isSharedScreen && !isAuthCallback && !isToday) return null;
     return `/${parts.join('/')}${url.search}${url.hash}`;
 }

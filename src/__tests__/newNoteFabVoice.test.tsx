@@ -22,6 +22,14 @@ const menuItem = (name: string) =>
 
 const pointer = (type: string) => act(async () => { fab().dispatchEvent(new Event(type, { bubbles: true })); });
 const click = () => act(async () => { fab().click(); });
+/** Renders the button, then presses it for `ms` and lets go (a click follows, as on a phone). */
+async function press(ms: number, voice: (() => void) | null = onVoice) {
+    await act(async () => { root.render(createElement(NewNoteFab, { onClick, onVoice: voice ?? undefined })); });
+    await pointer('pointerdown');
+    await act(async () => { vi.advanceTimersByTime(ms); });
+    await pointer('pointerup');
+    await click();
+}
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -39,22 +47,14 @@ afterEach(async () => {
 
 describe('New note button long press', () => {
     it('a tap creates a note and opens no menu', async () => {
-        await act(async () => { root.render(createElement(NewNoteFab, { onClick, onVoice })); });
-        await pointer('pointerdown');
-        await act(async () => { vi.advanceTimersByTime(100); });
-        await pointer('pointerup');
-        await click();
+        await press(100);
         expect(onClick).toHaveBeenCalledTimes(1);
         expect(menuItem('Voice note')).toBeUndefined();
         expect(mocks.haptic).not.toHaveBeenCalled();
     });
 
     it('a long press plays a haptic and offers New note / Voice note, without creating a note', async () => {
-        await act(async () => { root.render(createElement(NewNoteFab, { onClick, onVoice })); });
-        await pointer('pointerdown');
-        await act(async () => { vi.advanceTimersByTime(600); });
-        await pointer('pointerup');
-        await click();
+        await press(600);
         expect(mocks.haptic).toHaveBeenCalledWith('medium');
         expect(onClick).not.toHaveBeenCalled();
         expect(menuItem('New note')).toBeDefined();
@@ -65,22 +65,14 @@ describe('New note button long press', () => {
     });
 
     it('a click after a long press (Esc, then Enter) creates a note', async () => {
-        await act(async () => { root.render(createElement(NewNoteFab, { onClick, onVoice })); });
-        await pointer('pointerdown');
-        await act(async () => { vi.advanceTimersByTime(600); });
-        await pointer('pointerup');
-        await click();
+        await press(600);
         expect(onClick).not.toHaveBeenCalled();
         await click();
         expect(onClick).toHaveBeenCalledTimes(1);
     });
 
     it('has no long press without a voice handler', async () => {
-        await act(async () => { root.render(createElement(NewNoteFab, { onClick })); });
-        await pointer('pointerdown');
-        await act(async () => { vi.advanceTimersByTime(600); });
-        await pointer('pointerup');
-        await click();
+        await press(600, null);
         expect(mocks.haptic).not.toHaveBeenCalled();
         expect(onClick).toHaveBeenCalledTimes(1);
     });

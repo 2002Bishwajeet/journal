@@ -35,9 +35,8 @@ export function NewNoteFab({ onClick, onVoice }: { onClick: () => void; onVoice?
 
   const tap = () => {
     // The release that ends a long press is not a tap; the menu stays up.
-    const wasLongPress = longPressed.current;
-    longPressed.current = false;
-    if (!wasLongPress) onClick();
+    if (longPressed.current) longPressed.current = false;
+    else onClick();
   };
 
   const button = (
@@ -61,28 +60,20 @@ export function NewNoteFab({ onClick, onVoice }: { onClick: () => void; onVoice?
     <Popover open={menuOpen} onOpenChange={setMenuOpen}>
       <PopoverAnchor asChild>{button}</PopoverAnchor>
       <PopoverContent side="top" align="end" className="w-48 p-1">
-        <button
-          type="button"
-          className={MENU_ITEM}
-          onClick={() => {
-            setMenuOpen(false);
-            onClick();
-          }}
-        >
-          <Plus className="size-5" aria-hidden />
-          New note
-        </button>
-        <button
-          type="button"
-          className={MENU_ITEM}
-          onClick={() => {
-            setMenuOpen(false);
-            onVoice();
-          }}
-        >
-          <Mic className="size-5" aria-hidden />
-          Voice note
-        </button>
+        {([[Plus, "New note", onClick], [Mic, "Voice note", onVoice]] as const).map(([Icon, label, pick]) => (
+          <button
+            key={label}
+            type="button"
+            className={MENU_ITEM}
+            onClick={() => {
+              setMenuOpen(false);
+              pick();
+            }}
+          >
+            <Icon className="size-5" aria-hidden />
+            {label}
+          </button>
+        ))}
       </PopoverContent>
     </Popover>
   );
