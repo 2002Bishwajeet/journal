@@ -389,6 +389,8 @@ Slugs (#142) give the app and its drive permanent, readable addresses on the ide
 
 Private notes (#1535, #1539): an identity that opts in (Settings -> Account, or the note list's one-time banner) signs in again asking for the private drive (`sharingModel: 'selectiveShare'`, no anonymous reads, subscriptions or attributes) and the app's ZK key (`zk_app_key=1`). `src/lib/homebase/zk.ts` holds the seam (`isZkEnabled()`, per identity in localStorage), keeps the app key and drive keys AES-GCM sealed in IndexedDB (the native app's store key, or a non-extractable per-device key on the web), refreshes the drive keys once per launch, and forgets them at sign-out. Without opt-in nothing changes: same drives, same sign-in. Until notes use the private drive (#1540, #1541; #1541 removes the flag) it is all behind the build flag `VITE_ZK_PRIVATE_NOTES=true`, off by default: without it there is no banner, no Account row, and `isZkOptedIn()` is false, so no sign-in asks for the drive or the key.
 
+With it on (#1540), notes created from then on live on `JOURNAL_PRIVATE_DRIVE`: encrypted, Owner only, and with no plaintext `appData.tags` (tags stay in the encrypted content; `groupId` and `uniqueId` stay plaintext). `src/lib/homebase/noteDrive.ts` picks a note's drive from its sync record (`zk_drive`), and the SDK locks the key header with the drive key. Making such a note public (or publishing it to the feed) only flags it; `NotesDriveProvider` writes an unencrypted Anonymous copy to `JOURNAL_DRIVE` under the same uniqueId (share pages read it unchanged), refreshes it on each push, and deletes it when the note is made private or deleted. Pull and websocket skip that copy on the journal drive. Folders, shared notes and older notes stay on `JOURNAL_DRIVE` (#1541, #1542).
+
 ## Database Schema (PGlite — 11 Tables)
 
 Defined in `src/lib/db/schema.ts`: base tables in `initializeSchema()`, later columns and tables in `runMigrations()`. A data dir migrated from PGlite 0.4 also has the empty marker table `pglite_legacy_migrated` (see PGlite Version Migration).
@@ -411,7 +413,7 @@ Defined in `src/lib/db/schema.ts`: base tables in `initializeSchema()`, later co
 - Main folder auto-created: `06cf9262-4eae-4276-b0d1-8ca3cf5be6f4`
 
 ### `sync_records` — Local-to-remote mapping
-- `local_id` UUID PK, `entity_type` TEXT, `remote_file_id` TEXT, `version_tag` TEXT, `last_synced_at` TIMESTAMPTZ, `sync_status` TEXT, `content_hash` TEXT, `encrypted_key_header` TEXT, `author_odin_id` TEXT, `global_transit_id` TEXT, `dirty_generation` INT
+- `local_id` UUID PK, `entity_type` TEXT, `remote_file_id` TEXT, `version_tag` TEXT, `last_synced_at` TIMESTAMPTZ, `sync_status` TEXT, `content_hash` TEXT, `encrypted_key_header` TEXT, `author_odin_id` TEXT, `global_transit_id` TEXT, `dirty_generation` INT, `zk_drive` BOOLEAN (the note is on the private drive, #1540; never set back to false)
 - Status values: `pending`, `synced`, `error`, `conflict`
 
 ### `pending_image_uploads` — Retry queue

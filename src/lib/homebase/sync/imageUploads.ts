@@ -62,7 +62,7 @@ export async function processPendingImageUploads(ctx: SyncContext, svc: ImageHan
             if (!payloadKey) {
                 await updateImageUploadStatus(upload.id, 'uploading');
 
-                const result = await ctx.notesProvider.addImageToNote(
+                const result = await (syncRecord.zkDrive ? ctx.zkNotesProvider : ctx.notesProvider).addImageToNote(
                     upload.noteDocId, // uniqueId - consistent with how notes are tracked
                     syncRecord.versionTag,
                     { file: new Blob([new Uint8Array(upload.blobData)], { type: upload.contentType }) },

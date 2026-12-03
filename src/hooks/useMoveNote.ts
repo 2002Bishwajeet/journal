@@ -2,7 +2,6 @@ import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
 import { useSyncService } from '@/hooks/useSyncService';
 import { refreshFolderCard, setNoteShared } from '@/hooks/useFolderSharing';
-import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
 import { getFolderById, getSearchIndexEntry, setNoteFolderLocal, updateSyncStatus } from '@/lib/db';
 import { publicAfterMove } from '@/lib/share/sharedFolder';
 
@@ -48,7 +47,7 @@ export function useMoveNote() {
         let visibilityFailed = false;
         if (isPublic !== !!entry.metadata.isPublic) {
             try {
-                await setNoteShared(new NotesDriveProvider(dotYouClient), syncNote, docId, isPublic);
+                await setNoteShared(dotYouClient, syncNote, docId, isPublic);
             } catch (err) {
                 console.error(`[useMoveNote] Failed to make note ${docId} ${isPublic ? 'public' : 'private'}:`, err);
                 visibilityFailed = true;

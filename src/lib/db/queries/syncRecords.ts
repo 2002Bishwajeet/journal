@@ -7,8 +7,8 @@ import { reclaimSpace } from './maintenance';
 export async function upsertSyncRecord(record: SyncRecord): Promise<void> {
     const db = await getDatabase();
     await db.query(
-        `INSERT INTO sync_records (local_id, entity_type, remote_file_id, version_tag, last_synced_at, sync_status, content_hash, encrypted_key_header, author_odin_id, global_transit_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        `INSERT INTO sync_records (local_id, entity_type, remote_file_id, version_tag, last_synced_at, sync_status, content_hash, encrypted_key_header, author_odin_id, global_transit_id, zk_drive)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          ON CONFLICT (local_id) DO UPDATE SET
            entity_type = EXCLUDED.entity_type,
            remote_file_id = EXCLUDED.remote_file_id,
@@ -18,7 +18,8 @@ export async function upsertSyncRecord(record: SyncRecord): Promise<void> {
            content_hash = EXCLUDED.content_hash,
            encrypted_key_header = EXCLUDED.encrypted_key_header,
            author_odin_id = EXCLUDED.author_odin_id,
-           global_transit_id = EXCLUDED.global_transit_id`,
+           global_transit_id = EXCLUDED.global_transit_id,
+           zk_drive = sync_records.zk_drive OR EXCLUDED.zk_drive`,
         [
             record.localId,
             record.entityType,
@@ -30,6 +31,7 @@ export async function upsertSyncRecord(record: SyncRecord): Promise<void> {
             record.encryptedKeyHeader || null,
             record.authorOdinId || null,
             record.globalTransitId || null,
+            record.zkDrive ?? false,
         ]
     );
 }
@@ -48,8 +50,9 @@ export async function getSyncRecord(localId: string): Promise<SyncRecord | null>
         author_odin_id: string | null;
         global_transit_id: string | null;
         dirty_generation: number;
+        zk_drive: boolean;
     }>(
-        'SELECT local_id, entity_type, remote_file_id, version_tag, last_synced_at, sync_status, content_hash, encrypted_key_header, author_odin_id, global_transit_id, dirty_generation FROM sync_records WHERE local_id = $1',
+        'SELECT local_id, entity_type, remote_file_id, version_tag, last_synced_at, sync_status, content_hash, encrypted_key_header, author_odin_id, global_transit_id, dirty_generation, zk_drive FROM sync_records WHERE local_id = $1',
         [localId]
     );
     if (result.rows.length === 0) return null;
@@ -66,15 +69,16 @@ export async function getSyncRecord(localId: string): Promise<SyncRecord | null>
         authorOdinId: row.author_odin_id || undefined,
         globalTransitId: row.global_transit_id || undefined,
         dirtyGeneration: row.dirty_generation ?? 0,
+        zkDrive: row.zk_drive,
     };
 }
 
 export async function getPendingSyncRecords(entityType?: 'folder' | 'note', status: 'pending' | 'pending_delete' = 'pending'): Promise<SyncRecord[]> {
     const db = await getDatabase();
     const query = entityType
-        ? `SELECT local_id, entity_type, remote_file_id, version_tag, last_synced_at, sync_status, content_hash, encrypted_key_header, author_odin_id, global_transit_id, dirty_generation
+        ? `SELECT local_id, entity_type, remote_file_id, version_tag, last_synced_at, sync_status, content_hash, encrypted_key_header, author_odin_id, global_transit_id, dirty_generation, zk_drive
            FROM sync_records WHERE sync_status = $1 AND entity_type = $2`
-        : `SELECT local_id, entity_type, remote_file_id, version_tag, last_synced_at, sync_status, content_hash, encrypted_key_header, author_odin_id, global_transit_id, dirty_generation
+        : `SELECT local_id, entity_type, remote_file_id, version_tag, last_synced_at, sync_status, content_hash, encrypted_key_header, author_odin_id, global_transit_id, dirty_generation, zk_drive
            FROM sync_records WHERE sync_status = $1`;
     const params = entityType ? [status, entityType] : [status];
     const result = await db.query<{
@@ -89,6 +93,7 @@ export async function getPendingSyncRecords(entityType?: 'folder' | 'note', stat
         author_odin_id: string | null;
         global_transit_id: string | null;
         dirty_generation: number;
+        zk_drive: boolean;
     }>(query, params);
     return result.rows.map(row => ({
         localId: row.local_id,
@@ -102,6 +107,7 @@ export async function getPendingSyncRecords(entityType?: 'folder' | 'note', stat
         authorOdinId: row.author_odin_id || undefined,
         globalTransitId: row.global_transit_id || undefined,
         dirtyGeneration: row.dirty_generation ?? 0,
+        zkDrive: row.zk_drive,
     }));
 }
 
@@ -127,6 +133,19 @@ export async function markSynced(localId: string, remoteFileId: string, versionT
          WHERE local_id = $1`,
         [localId, remoteFileId, versionTag, contentHash || null, encryptedKeyHeader || null, authorOdinId || null, globalTransitId || null, expectedGeneration ?? null]
     );
+}
+
+/** The note's file is on the zero-knowledge drive (#1540); a record never moves back. */
+export async function markOnZkDrive(localId: string): Promise<void> {
+    const db = await getDatabase();
+    await db.query('UPDATE sync_records SET zk_drive = TRUE WHERE local_id = $1', [localId]);
+}
+
+/** Whether this remote file is a note on the zero-knowledge drive (#1540). */
+export async function isZkFile(remoteFileId: string): Promise<boolean> {
+    const db = await getDatabase();
+    const result = await db.query<{ zk_drive: boolean }>('SELECT zk_drive FROM sync_records WHERE remote_file_id = $1', [remoteFileId]);
+    return result.rows.some((row) => row.zk_drive);
 }
 
 /**

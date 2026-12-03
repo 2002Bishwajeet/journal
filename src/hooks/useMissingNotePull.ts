@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSearchIndexEntry } from '@/lib/db/queries/documents';
+import { isZkEnabled } from '@/lib/homebase/zk';
 import { useOnlineContext } from './useOnlineContext';
 import { useSyncService } from './useSyncService';
 
@@ -27,8 +28,11 @@ export function useMissingNotePull(noteId: string | undefined, isLoading: boolea
         if (!canCheck || !noteId || !syncService || started.current === noteId) return;
         started.current = noteId;
         (async () => {
-            const header = await syncService.getNoteProvider().getNote(noteId, undefined, { decrypt: false });
-            if (header) await syncService.handleRemoteNote(header);
+            // A private note is on the zero-knowledge drive (#1540)
+            const zkHeader = isZkEnabled() ? await syncService.getNoteProvider(true).getNote(noteId, undefined, { decrypt: false }) : null;
+            const header = zkHeader ?? (await syncService.getNoteProvider().getNote(noteId, undefined, { decrypt: false }));
+            if (zkHeader) await syncService.handleRemoteNote(zkHeader, true);
+            else if (header) await syncService.handleRemoteNote(header);
             // A pull can skip a note (a planted one, #730): only a stored note will open.
             // The editor opens only active notes, so a trashed or archived one is not found.
             const entry = header && (await getSearchIndexEntry(noteId));

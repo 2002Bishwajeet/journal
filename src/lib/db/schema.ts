@@ -10,7 +10,7 @@ import { MAIN_FOLDER_ID } from '../homebase/config';
 import { REQUEUE_THUMBNAIL_FAILURE_UPLOADS_SQL, SYNC_ERRORS_ACTIVE_INDEX_SQL } from './syncErrorsSchema';
 
 // Bump whenever a new statement is added to runMigrations().
-export const SCHEMA_VERSION = '12';
+export const SCHEMA_VERSION = '13';
 
 // pg_trgm and its GIN indexes. Run on demand by ensureTrigramSearch() in
 // pglite.ts, not at boot (loading the extension costs ~1–2s). The title index is
@@ -122,7 +122,8 @@ export async function initializeSchema(database: PGliteInterface): Promise<void>
       encrypted_key_header TEXT,
       author_odin_id TEXT,
       global_transit_id TEXT,
-      dirty_generation INTEGER NOT NULL DEFAULT 0
+      dirty_generation INTEGER NOT NULL DEFAULT 0,
+      zk_drive BOOLEAN NOT NULL DEFAULT FALSE
     );
 
     CREATE INDEX IF NOT EXISTS idx_sync_records_status ON sync_records(sync_status);
@@ -391,6 +392,15 @@ async function runMigrations(database: PGliteInterface): Promise<void> {
     console.log('[DB Migration] dirty_generation column ensured');
   } catch (error) {
     console.warn('[DB Migration] Could not add dirty_generation column:', error);
+  }
+
+  // Private notes (#1540): the note's file is on the zero-knowledge drive, not the journal drive.
+  try {
+    await database.exec(`
+      ALTER TABLE sync_records ADD COLUMN IF NOT EXISTS zk_drive BOOLEAN NOT NULL DEFAULT FALSE;
+    `);
+  } catch (error) {
+    console.warn('[DB Migration] Could not add sync_records.zk_drive column:', error);
   }
 
   // Create pending_image_uploads if not exists (for existing dbs)

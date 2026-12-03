@@ -176,7 +176,7 @@ describe('SyncService.pullChanges', () => {
             const result = await svc.pullChanges();
 
             expect(mockGetNote).toHaveBeenCalledWith(id, undefined, { decrypt: false });
-            expect(spy).toHaveBeenLastCalledWith(header);
+            expect(spy).toHaveBeenLastCalledWith(header, false);
             expect(result.notes).toBe(1);
             const rows = await pullRows(id);
             expect(rows).toHaveLength(1);

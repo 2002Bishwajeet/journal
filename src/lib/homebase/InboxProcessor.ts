@@ -4,15 +4,18 @@ import {
     type HomebaseFile,
     type DeletedHomebaseFile,
     type QueryBatchResponse,
+    type TargetDrive,
 } from '@homebase-id/js-lib/core';
 import { getQueryBatchCursorFromTime } from '@homebase-id/js-lib/helpers';
 import {
     JOURNAL_DRIVE,
+    JOURNAL_PRIVATE_DRIVE,
     JOURNAL_FILE_TYPE,
     FOLDER_FILE_TYPE,
     COLLABORATION_INVITE_FILE_TYPE,
 } from './config';
 import { processInbox } from '@homebase-id/js-lib/peer';
+import { isZkEnabled } from './zk';
 
 const BATCH_SIZE = 500;
 const BUFFER_MS = 15 * 60 * 1000; // 15 minutes buffer to handle clock skew
@@ -26,6 +29,8 @@ type ProcessInboxResponse = {
 export interface InboxProcessResult {
     folders: (HomebaseFile<string> | DeletedHomebaseFile)[];
     notes: (HomebaseFile<string> | DeletedHomebaseFile)[];
+    /** Notes on the zero-knowledge drive (#1540), once the identity opted in to private notes. */
+    zkNotes: (HomebaseFile<string> | DeletedHomebaseFile)[];
     invitations: (HomebaseFile<string> | DeletedHomebaseFile)[];
     processedresult: ProcessInboxResponse;
 }
@@ -59,6 +64,9 @@ export class InboxProcessor {
             [FOLDER_FILE_TYPE, JOURNAL_FILE_TYPE, COLLABORATION_INVITE_FILE_TYPE],
             sinceTime,
         );
+        const zkNotes = isZkEnabled()
+            ? await this.findChangesSince([JOURNAL_FILE_TYPE], sinceTime, JOURNAL_PRIVATE_DRIVE) as (HomebaseFile<string> | DeletedHomebaseFile)[]
+            : [];
 
         // Process and separate folder and note changes
         const folders: (HomebaseFile<string> | DeletedHomebaseFile)[] = [];
@@ -86,6 +94,7 @@ export class InboxProcessor {
         return {
             folders,
             notes,
+            zkNotes,
             invitations,
             processedresult,
         };
@@ -97,7 +106,8 @@ export class InboxProcessor {
      */
     async findChangesSince(
         fileTypes: number[],
-        timestamp?: number
+        timestamp?: number,
+        targetDrive: TargetDrive = JOURNAL_DRIVE,
     ): Promise<(HomebaseFile | DeletedHomebaseFile)[]> {
         // Generate initial cursor from timestamp range
         // For initial sync (timestamp = 0), we use 1ms (epoch start) to ensure
@@ -112,7 +122,7 @@ export class InboxProcessor {
         // Paginate through all results
         while (true) {
             const response: QueryBatchResponse = await queryBatch(this.#dotYouClient, {
-                targetDrive: JOURNAL_DRIVE,
+                targetDrive,
                 fileType: fileTypes,
                 fileState: [0, 1], // 0 = active, 1 = deleted
             }, {

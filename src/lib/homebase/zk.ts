@@ -25,6 +25,7 @@ const OPT_IN_PREFIX = 'journal-zk-opt-in:';
 const SIGN_OUTS_KEY = 'journal-zk-sign-outs';
 const DEVICE_KEY = 'journal-zk-device-key';
 const VALUE_PREFIX = 'journal-zk:';
+const E2E_SWITCH = 'e2e-zk-private-notes';
 
 let deviceKey: Promise<CryptoKey> | undefined;
 
@@ -68,8 +69,12 @@ setZkKeyStorage({
 
 const optInKey = (identity: string) => OPT_IN_PREFIX + normalizeOdinId(identity);
 
-/** Off until notes use the private drive (#1540/#1541; #1541 removes it): no offer, no ZK sign-in. */
-export const zkPrivateNotesBuilt = () => import.meta.env.VITE_ZK_PRIVATE_NOTES === 'true';
+/**
+ * Off until the existing notes move to the private drive (#1541 removes it): no offer, no ZK sign-in.
+ * An e2e spec can turn it on (#1540).
+ */
+export const zkPrivateNotesBuilt = () =>
+    import.meta.env.VITE_ZK_PRIVATE_NOTES === 'true' || (import.meta.env.MODE === 'e2e' && readString(E2E_SWITCH) === '1');
 
 /** The identity chose private notes on this device: its sign-ins ask for the zero-knowledge app key. */
 export const isZkOptedIn = (identity: string) =>

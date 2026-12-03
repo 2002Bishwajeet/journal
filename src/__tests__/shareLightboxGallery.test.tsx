@@ -16,6 +16,10 @@ vi.mock('@/components/share/PublicNoteImage', () => ({
 vi.mock('@/components/OdinImage/OdinImage', () => ({ OdinImage: () => null }));
 vi.mock('@/lib/db', () => ({ getLocalImageBytes: async () => null, getPendingImageUpload: async () => null }));
 vi.mock('@/hooks/usePeerAccess', () => ({ usePeerAccess: () => true }));
+vi.mock('@/hooks/image/useFileDrive', async () => {
+    const { JOURNAL_DRIVE } = await import('@/lib/homebase/config');
+    return { useFileDrive: () => JOURNAL_DRIVE };
+});
 
 import { ShareNoteMarkdown } from '@/components/share/ShareNoteMarkdown';
 

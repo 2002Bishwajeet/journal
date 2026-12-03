@@ -2,7 +2,7 @@ import { useState } from 'react';
 import * as Y from 'yjs';
 import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
-import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
+import { notesProviderFor } from '@/lib/homebase/noteDrive';
 import { getDocumentUpdates, getSyncRecord } from '@/lib/db';
 import { buildPublicCard } from '@/lib/share/publicCard';
 import { privateLinkedNotes } from '@/lib/share/privateLinks';
@@ -27,7 +27,7 @@ export function useMakeNotesPublic(noteId: string) {
         notes ?? [],
     );
 
-    const publishOne = async (provider: NotesDriveProvider, docId: string) => {
+    const publishOne = async (docId: string) => {
         // A note shared within its debounced save window isn't on the server yet, or not its last
         // edits: push it first, as the publish re-uploads the server's copy. A push of a note that
         // is already up to date makes no request.
@@ -39,7 +39,7 @@ export function useMakeNotesPublic(noteId: string) {
         const metadata = notes?.find((n) => n.docId === docId)?.metadata;
         // New publishes are indexable unless the owner opts out; a stored value is kept as is.
         const publishIndexable = metadata?.shareIndexable ?? true;
-        const rekeyed = await provider.makeNotePublic(
+        const rekeyed = await notesProviderFor(dotYouClient, record).makeNotePublic(
             docId,
             record?.remoteFileId,
             buildPublicCard(blob, { ...metadata, shareIndexable: publishIndexable })
@@ -58,8 +58,7 @@ export function useMakeNotesPublic(noteId: string) {
 
         setIsMakingPublic(true);
         try {
-            const provider = new NotesDriveProvider(dotYouClient);
-            for (const docId of [noteId, ...extraIds]) await publishOne(provider, docId);
+            for (const docId of [noteId, ...extraIds]) await publishOne(docId);
             toast.success(extraIds.length ? 'Note and linked notes are now publicly accessible' : 'Note is now publicly accessible');
             return true;
         } catch (err) {
@@ -80,9 +79,8 @@ export function useMakeNotesPublic(noteId: string) {
 
         setIsMakingPrivate(true);
         try {
-            const provider = new NotesDriveProvider(dotYouClient);
             const record = await getSyncRecord(noteId);
-            const rekeyed = await provider.makeNotePrivate(noteId, record?.remoteFileId);
+            const rekeyed = await notesProviderFor(dotYouClient, record).makeNotePrivate(noteId, record?.remoteFileId);
             setNotePublic.mutate({ docId: noteId, isPublic: false, rekeyed });
             toast.success('Sharing stopped — this note is private again');
             return true;

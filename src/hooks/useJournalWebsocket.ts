@@ -5,6 +5,7 @@ import { useWebsocketSubscriber } from './useWebsocketSubscriber';
 import { notifyNative } from '@/lib/notifyNative';
 import {
     JOURNAL_DRIVE,
+    JOURNAL_PRIVATE_DRIVE,
     JOURNAL_FILE_TYPE,
     FOLDER_FILE_TYPE,
     COLLABORATION_INVITE_FILE_TYPE,
@@ -13,10 +14,13 @@ import {
 import type { SyncService } from '@/lib/homebase/SyncService';
 import type { NotificationType } from '@homebase-id/js-lib/core';
 import { WebSocketProcessQueue } from '@/lib/sync';
+import { isZkEnabled } from '@/lib/homebase/zk';
 
 // Stable references to prevent useWebsocketSubscriber from re-subscribing
 const WS_NOTIFICATION_TYPES: NotificationType[] = ['fileAdded', 'fileModified', 'fileDeleted'];
 const WS_DRIVES = [JOURNAL_DRIVE];
+// Private notes (#1540): the zero-knowledge drive's events reach a device holding the app key
+const WS_DRIVES_ZK = [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE];
 
 interface UseJournalWebsocketOptions {
     isEnabled: boolean;
@@ -42,7 +46,14 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
         }
 
         try {
-            if (
+            if (drivesEqual(notification.targetDrive, JOURNAL_PRIVATE_DRIVE)) {
+                // Its header comes as stored and is opened here with the drive key; one that won't open is pulled instead
+                if (notification.header?.fileMetadata?.appData?.fileType !== JOURNAL_FILE_TYPE) return;
+                await (notification.notificationType === 'fileDeleted'
+                    ? syncService.handleDeletedNote(notification.header, true)
+                    : syncService.handleRemoteNote(notification.header, true)
+                ).catch(onReconnect);
+            } else if (
                 (notification.notificationType === 'fileAdded' ||
                 notification.notificationType === 'fileModified' ||
                 notification.notificationType === 'statisticsChanged') &&
@@ -83,7 +94,7 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
         } catch (error) {
             console.error('[JournalWebsocket] Error processing queued notification:', error);
         }
-    }, [syncService]);
+    }, [syncService, onReconnect]);
 
 
     const processNotificationRef = useRef(processNotification);
@@ -138,7 +149,7 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
         isEnabled ? handleNotification : undefined,
         undefined,
         WS_NOTIFICATION_TYPES,
-        WS_DRIVES,
+        isZkEnabled() ? WS_DRIVES_ZK : WS_DRIVES,
         handleDisconnect,
         handleReconnect,
         'useJournalWebsocket'

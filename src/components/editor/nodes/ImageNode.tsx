@@ -11,7 +11,7 @@ import { useContext, useRef, useState, type CSSProperties, type ReactNode } from
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { yUndoPluginKey } from "y-prosemirror";
 import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, Captions, Crop, Download, ImageUp, Loader2, Maximize2, MoreHorizontal } from "lucide-react";
-import { JOURNAL_DRIVE } from "@/lib/homebase/config";
+import { useFileDrive } from "@/hooks/image/useFileDrive";
 import { useDotYouClientContext } from "@/components/auth";
 import { OdinImage } from "@/components/OdinImage/OdinImage";
 import { cn } from "@/lib/utils";
@@ -198,7 +198,8 @@ export function ImageNodeView({
   const stored = readNaturalSize(node.attrs);
   const [attachmentFileId, attachmentKey] = mode === "attachment" ? src.replace("attachment://", "").split("/") : [];
   // A note shared with you is on the author's drive: no header read for it
-  const preview = useNoteImagePreviews(owner ? undefined : attachmentFileId)?.[attachmentKey];
+  const drive = useFileDrive(attachmentFileId);
+  const preview = useNoteImagePreviews(owner ? undefined : attachmentFileId, drive)?.[attachmentKey];
   const size = stored ?? preview?.size;
   const [lightboxOpen, setLightboxOpen] = useState(false);
   // The gallery the viewer steps through, read when it opens: this view doesn't re-render when a neighbour moves.
@@ -540,10 +541,10 @@ export function ImageNodeView({
       const [fileId, payloadKey] = src.replace("attachment://", "").split("/");
       return (
         <AttachmentImage fileId={fileId} payloadKey={payloadKey} imgClass={cls} alt={alt} size={size} thumb={preview?.thumb}>
-          <OdinImage
+          {drive && <OdinImage
             dotYouClient={dotYouClient}
             odinId={owner}
-            targetDrive={JOURNAL_DRIVE}
+            targetDrive={drive}
             fileId={fileId}
             fileKey={payloadKey}
             alt={alt}
@@ -554,7 +555,7 @@ export function ImageNodeView({
             initialSize={size && { pixelWidth: size.width, pixelHeight: size.height }}
             previewThumbnail={size ? preview?.thumb : undefined}
             thumbSizes={preview?.sizes}
-          />
+          />}
         </AttachmentImage>
       );
     }

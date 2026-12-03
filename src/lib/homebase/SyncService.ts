@@ -14,7 +14,9 @@ import {
     markPendingDelete,
     clearOldSyncErrors,
 } from '@/lib/db';
-import { STORAGE_KEY_LAST_SYNC } from './config';
+import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, STORAGE_KEY_LAST_SYNC } from './config';
+import { isZkEnabled } from './zk';
+import { onZkDrive } from './noteDrive';
 import type { SyncRecord, SyncProgress } from '@/types';
 import { documentBroadcast } from '@/lib/broadcast';
 import type { OnlineContextType } from '@/contexts/OnlineContext';
@@ -69,6 +71,7 @@ export class SyncService {
         this.#ctx = {
             folderProvider: new FolderDriveProvider(dotYouClient),
             notesProvider: new NotesDriveProvider(dotYouClient),
+            zkNotesProvider: new NotesDriveProvider(dotYouClient, JOURNAL_PRIVATE_DRIVE),
             inboxProcessor: new InboxProcessor(dotYouClient),
             hostIdentity: dotYouClient.getHostIdentity(),
             supersededNoteHeaders: new Map(),
@@ -106,8 +109,9 @@ export class SyncService {
         if (record) await this.pushNote(record);
     }
 
-    getNoteProvider(): NotesDriveProvider {
-        return this.#ctx.notesProvider;
+    /** The journal drive's, or with `zk` the zero-knowledge drive's (#1540). */
+    getNoteProvider(zk = false): NotesDriveProvider {
+        return zk ? this.#ctx.zkNotesProvider : this.#ctx.notesProvider;
     }
 
     async ensurePeerNoteContent(
@@ -254,12 +258,13 @@ export class SyncService {
         this.#ctx.supersededNoteHeaders.set(docId, updated);
     }
 
-    async handleRemoteNote(remoteFile: HomebaseFile<unknown>): Promise<void> {
-        return pull.handleRemoteNote(this.#ctx, remoteFile);
+    /** `zk`: the file is on the zero-knowledge drive (#1540). */
+    async handleRemoteNote(remoteFile: HomebaseFile<unknown>, zk = false): Promise<void> {
+        return pull.handleRemoteNote(this.#ctx, remoteFile, zk);
     }
 
-    async handleDeletedNote(deleted: pull.DeletedFileRef): Promise<void> {
-        return pull.handleDeletedNote(deleted);
+    async handleDeletedNote(deleted: pull.DeletedFileRef, zk = false): Promise<void> {
+        return pull.handleDeletedNote(deleted, zk);
     }
 
     async mergeYjsDocuments(docId: string, remoteBlob: Uint8Array): Promise<Uint8Array> {
@@ -323,7 +328,7 @@ export class SyncService {
         const record = await getSyncRecord(docId);
         try {
             if (record?.remoteFileId) {
-                await this.#ctx.notesProvider.deleteNote(record.remoteFileId);
+                await this.getNoteProvider(onZkDrive(record)).deleteNote(record.remoteFileId, docId);
                 console.log(`[SyncService] Deleted remote note: ${docId}`);
             }
             await deleteSyncRecord(docId);
@@ -345,7 +350,7 @@ export class SyncService {
     async setNoteArchivalStatusRemote(docId: string, status: number): Promise<void> {
         const record = await getSyncRecord(docId);
         if (!record?.remoteFileId) return;
-        const { versionTag } = await this.#ctx.notesProvider.setNoteArchivalStatus(docId, status, record.remoteFileId);
+        const { versionTag } = await this.getNoteProvider(onZkDrive(record)).setNoteArchivalStatus(docId, status, record.remoteFileId);
         // Keep the cached versionTag fresh so later edits/deletes don't conflict.
         await upsertSyncRecord({ ...record, versionTag });
     }
@@ -357,7 +362,8 @@ export class SyncService {
     async deleteFolderRemote(folderId: string): Promise<void> {
         const record = await getSyncRecord(folderId);
         try {
-            await this.#ctx.folderProvider.deleteFolder(record?.remoteFileId, folderId);
+            // Its private notes are on the zero-knowledge drive (#1540)
+            await this.#ctx.folderProvider.deleteFolder(record?.remoteFileId, folderId, isZkEnabled() ? [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE] : undefined);
             console.log(`[SyncService] Deleted remote folder: ${folderId}`);
             await deleteSyncRecord(folderId);
             await resolveSyncErrorsForEntity(folderId);

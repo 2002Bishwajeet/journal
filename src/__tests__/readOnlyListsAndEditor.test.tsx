@@ -20,6 +20,10 @@ vi.mock("@/components/auth", () => ({
 vi.mock("@/hooks/auth/useAuth", () => ({ useAuth: () => ({ getIdentity: () => "me.example" }) }));
 vi.mock("@/hooks/useSyncService", () => ({ useSyncService: () => ({ sync: vi.fn(), pendingCount: 0 }) }));
 vi.mock("@/hooks/useNotes", () => ({ useNotes: () => ({ togglePin: { mutate: vi.fn() } }) }));
+vi.mock("@/hooks/image/useFileDrive", async () => {
+  const { JOURNAL_DRIVE } = await import("@/lib/homebase/config");
+  return { useFileDrive: () => JOURNAL_DRIVE };
+});
 vi.mock("@/hooks/useDeviceType", () => ({ useDeviceType: () => "desktop" }));
 vi.mock("@/hooks/useIsDarkTheme", () => ({ useIsDarkTheme: () => false }));
 vi.mock("@/components/modals", () => ({ ConfirmDialog: () => null, ShareFolderDialog: () => null, SignOutConfirmDialog: () => null }));

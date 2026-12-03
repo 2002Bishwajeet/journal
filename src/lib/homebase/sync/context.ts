@@ -7,6 +7,8 @@ import type { SyncErrorInfo } from './syncErrorInfo';
 export interface SyncContext {
     folderProvider: FolderDriveProvider;
     notesProvider: NotesDriveProvider;
+    /** Notes on the zero-knowledge drive (#1540). */
+    zkNotesProvider: NotesDriveProvider;
     inboxProcessor: InboxProcessor;
     hostIdentity: string;
     /**

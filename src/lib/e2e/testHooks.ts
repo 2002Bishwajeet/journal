@@ -393,6 +393,12 @@ async function uploadPendingImages(): Promise<void> {
     await new SyncService(await appClient(), { isOnline: true }).processPendingImageUploads();
 }
 
+/** Pushes one note as the sync's push does (#1540): the hermetic app's own sync stops at its failed pull. */
+async function pushNote(docId: string): Promise<void> {
+    const { SyncService } = await import('@/lib/homebase/SyncService');
+    await new SyncService(await appClient(), { isOnline: true }).syncNote(docId);
+}
+
 /** The signed-in identity's app client, built from the stored token like the app's own. */
 async function appClient() {
     const { DotYouClient, ApiType } = await import('@homebase-id/js-lib/core');
@@ -531,7 +537,7 @@ if (E2E_ORIGINS.includes(location.origin)) {
     // Set by a spec's init script before the page loads (#905).
     e2eSwitches.sessionRestoreDelayMs = Number(localStorage.getItem('e2e-session-restore-delay-ms')) || 0;
     Object.defineProperty(window, '__journalE2E', {
-        value: Object.freeze({ ready, renderCard, hasUnsavedEdits, showActionSheet, showSheet, syncToDisk, ignoreInvites, seedPendingSync, markSynced, seedImageUploads, seedCollaborativeNote, seedFolders, uploadPendingImages, refuseSharePush, deleteFilesNamed, subscribePeerPush, journalNotifications, noteHeader, probePeerNote, startAgentEval, takeAgentEvents, openNoteJSON, markSharedWithMe, seedShareRequest, seedFeedPost, seedSnapshotHistory }),
+        value: Object.freeze({ ready, renderCard, hasUnsavedEdits, showActionSheet, showSheet, syncToDisk, ignoreInvites, seedPendingSync, markSynced, seedImageUploads, seedCollaborativeNote, seedFolders, uploadPendingImages, pushNote, refuseSharePush, deleteFilesNamed, subscribePeerPush, journalNotifications, noteHeader, probePeerNote, startAgentEval, takeAgentEvents, openNoteJSON, markSharedWithMe, seedShareRequest, seedFeedPost, seedSnapshotHistory }),
         writable: false,
         configurable: false,
         enumerable: false,

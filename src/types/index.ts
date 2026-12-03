@@ -159,6 +159,8 @@ export interface SyncRecord {
     authorOdinId?: string;
     globalTransitId?: string;
     dirtyGeneration?: number;
+    /** The file is on the zero-knowledge drive (#1540). */
+    zkDrive?: boolean;
 }
 
 // Image pending upload for retry queue

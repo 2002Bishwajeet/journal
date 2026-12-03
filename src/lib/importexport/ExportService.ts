@@ -1,7 +1,8 @@
 import JSZip from 'jszip';
 import { getPayloadBytes, type DotYouClient } from '@homebase-id/js-lib/core';
 import { getAllDocuments, getAllFolders } from '@/lib/db/queries';
-import { JOURNAL_DRIVE, MAIN_FOLDER_ID } from '@/lib/homebase';
+import { MAIN_FOLDER_ID } from '@/lib/homebase';
+import { fileDrive } from '@/lib/homebase/noteDrive';
 import { extractMarkdownFromYjs } from '@/lib/yjs-utils';
 import type { SearchIndexEntry } from '@/types';
 import { EXPORT_MARKER } from './markdownImport';
@@ -151,7 +152,7 @@ async function resolveNoteImages(
         if (resolved.has(cacheKey)) continue;
 
         try {
-            const payload = await getPayloadBytes(dotYouClient, JOURNAL_DRIVE, fileId, payloadKey, { decrypt: true });
+            const payload = await getPayloadBytes(dotYouClient, await fileDrive(fileId), fileId, payloadKey, { decrypt: true });
             if (!payload) throw new Error('No payload returned');
 
             const assetFilename = `${sanitizedTitle}-${payloadKey}.${extensionForContentType(payload.contentType)}`;

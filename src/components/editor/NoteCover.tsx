@@ -25,7 +25,7 @@ import { useDotYouClientContext } from "@/components/auth";
 import { useAuth } from "@/hooks/auth";
 import { useDeviceType } from "@/hooks/useDeviceType";
 import { useIsDarkTheme } from "@/hooks/useIsDarkTheme";
-import { JOURNAL_DRIVE } from "@/lib/homebase/config";
+import { useFileDrive } from "@/hooks/image/useFileDrive";
 import {
   coverPayloadKey,
   dragToPositionY,
@@ -67,6 +67,8 @@ export function NoteCover({ metadata }: { metadata: DocumentMetadata }) {
   const isPeerNote = !!metadata.authorOdinId && metadata.authorOdinId !== getIdentity();
   // A peer's note, or a read-only one (view only, #897; the native trial ended, #1176).
   const canChange = !isPeerNote && !readOnly;
+  // Both covers are payloads on the note's own file
+  const drive = useFileDrive(cover && coverPayloadKey(cover.src) ? cover.src.slice("attachment://".length).split("/")[0] : undefined);
 
   useEffect(() => {
     if (!repositioning) return;
@@ -214,11 +216,11 @@ export function NoteCover({ metadata }: { metadata: DocumentMetadata }) {
         className="pointer-events-none absolute inset-0 [&_img]:[object-position:50%_var(--cover-y)]"
       >
         {payloadKey ? (
-          <OdinImage
+          drive && <OdinImage
             key={shown.src}
             dotYouClient={dotYouClient}
             odinId={isPeerNote ? metadata.authorOdinId : undefined}
-            targetDrive={JOURNAL_DRIVE}
+            targetDrive={drive}
             fileId={fileId}
             fileKey={payloadKey}
             alt=""
