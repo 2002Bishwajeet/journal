@@ -19,7 +19,10 @@ import { isZkEnabled } from '@/lib/homebase/zk';
 // Stable references to prevent useWebsocketSubscriber from re-subscribing
 const WS_NOTIFICATION_TYPES: NotificationType[] = ['fileAdded', 'fileModified', 'fileDeleted'];
 const WS_DRIVES = [JOURNAL_DRIVE];
-// Private notes (#1540): the zero-knowledge drive's events reach a device holding the app key
+// Private notes (#1540): the zero-knowledge drive's events reach a device holding the app key.
+// The "no subscriptions" of a ZK drive is the drive's allowSubscriptions (followers' data
+// subscriptions); the app socket only needs Read on each drive it names (odin-core
+// EstablishConnectionOptions.ApplyTo), which the ZK sign-in that opts the identity in grants.
 const WS_DRIVES_ZK = [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE];
 
 interface UseJournalWebsocketOptions {

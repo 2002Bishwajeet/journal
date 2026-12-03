@@ -1,32 +1,41 @@
 /**
  * #1540: a pulled note from the zero-knowledge drive is recorded as on it, and the journal drive's
- * file of such a note (its public copy, same uniqueId) is never pulled over it.
+ * file of such a note (its public copy, same uniqueId) is never pulled over it. Its tags come only
+ * from the encrypted content and are filtered locally; a note shared with people is still pushed
+ * to the journal drive.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createTestDatabase, closeTestDatabase, resetTestDatabase } from './testDb';
-import { getSyncRecord, upsertSyncRecord } from '@/lib/db/queries';
+import { getNotesForListByTag, getSyncRecord, saveDocumentUpdate, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
 import { fakeDotYouClient, fakeOnlineContext } from './fakes';
 
 vi.mock('@/lib/db/pglite', () => import('./pgliteMock'));
 import { setTestDb } from './pgliteMock';
 
-const { mockDsr, mockGetNotePayload, drives } = vi.hoisted(() => ({
+const { mockDsr, mockGetNotePayload, mockCreateNote, drives, zk } = vi.hoisted(() => ({
     mockDsr: vi.fn(),
     mockGetNotePayload: vi.fn(),
+    mockCreateNote: vi.fn(),
     drives: [] as string[],
+    zk: { enabled: false },
 }));
+vi.mock('@/lib/homebase/zk', () => ({ isZkEnabled: () => zk.enabled }));
 vi.mock('@/lib/homebase/NotesDriveProvider', () => ({
     NotesDriveProvider: class NotesDriveProvider {
         #alias: string;
         constructor(_client: unknown, drive?: { alias: string }) {
-            this.#alias = drive?.alias ?? 'journal';
+            this.#alias = drive?.alias ?? 'journal drive';
         }
         dsrToContent = (...args: unknown[]) => {
             drives.push(this.#alias);
             return mockDsr(...args);
         };
         getNotePayload = mockGetNotePayload;
+        createNote = (...args: unknown[]) => {
+            drives.push(this.#alias);
+            return mockCreateNote(...args);
+        };
     },
 }));
 vi.mock('@/lib/homebase/FolderDriveProvider', () => ({
@@ -38,6 +47,7 @@ vi.mock('@/lib/homebase/InboxProcessor', () => ({
 
 import { SyncService } from '@/lib/homebase/SyncService';
 import { JOURNAL_PRIVATE_DRIVE, MAIN_FOLDER_ID } from '@/lib/homebase/config';
+import type { DocumentMetadata } from '@/types';
 
 const NOTE_ID = '15401540-1540-4154-8154-000000000001';
 const header = (fileId: string) =>
@@ -53,7 +63,9 @@ afterAll(async () => {
 beforeEach(async () => {
     vi.clearAllMocks();
     drives.length = 0;
+    zk.enabled = false;
     await resetTestDatabase();
+    mockCreateNote.mockResolvedValue({ fileId: 'new-file', versionTag: 'new-v1' });
     mockDsr.mockResolvedValue({ title: 'Diary', tags: [] });
     const doc = new Y.Doc();
     doc.getText('body').insert(0, 'Body');
@@ -77,5 +89,49 @@ describe('pulling notes on the zero-knowledge drive', () => {
 
         expect(mockDsr).not.toHaveBeenCalled();
         expect((await getSyncRecord(NOTE_ID))?.remoteFileId).toBe('zk-file');
+    });
+});
+
+describe('tags of notes on the zero-knowledge drive', () => {
+    it('are read from the encrypted content and filtered locally, with no tag ids in the header', async () => {
+        mockDsr.mockResolvedValue({ title: 'Diary', tags: ['health'] });
+
+        // The header has no appData.tags, as the zero-knowledge drive stores it
+        await sync().handleRemoteNote(header('zk-file'), true);
+
+        expect((await getNotesForListByTag('health')).map((n) => n.docId)).toEqual([NOTE_ID]);
+        expect(await getNotesForListByTag('work')).toEqual([]);
+    });
+});
+
+describe('pushing a new note with private notes on', () => {
+    const pending = async (metadata: Partial<DocumentMetadata>) => {
+        const doc = new Y.Doc();
+        doc.getText('body').insert(0, 'Body');
+        await saveDocumentUpdate(NOTE_ID, Y.encodeStateAsUpdate(doc));
+        await upsertSearchIndex({
+            docId: NOTE_ID,
+            title: 'Diary',
+            plainTextContent: 'Body',
+            metadata: { title: 'Diary', folderId: MAIN_FOLDER_ID, tags: [], excludeFromAI: false, ...metadata } as DocumentMetadata,
+        });
+        await upsertSyncRecord({ localId: NOTE_ID, entityType: 'note', syncStatus: 'pending' });
+        await sync().pushNote((await getSyncRecord(NOTE_ID))!);
+    };
+
+    it('creates a private note on the zero-knowledge drive', async () => {
+        zk.enabled = true;
+        await pending({});
+
+        expect(drives).toEqual([JOURNAL_PRIVATE_DRIVE.alias]);
+        expect((await getSyncRecord(NOTE_ID))?.zkDrive).toBe(true);
+    });
+
+    it('creates a note shared with people on the journal drive, where its ACL can name them', async () => {
+        zk.enabled = true;
+        await pending({ isCollaborative: true, circleIds: ['c1'], recipients: ['a.id'] });
+
+        expect(drives).toEqual(['journal drive']);
+        expect((await getSyncRecord(NOTE_ID))?.zkDrive).toBe(false);
     });
 });

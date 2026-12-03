@@ -221,14 +221,14 @@ export async function pushNote(ctx: SyncContext, record: SyncRecord): Promise<vo
  */
 async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> {
     const doc = await getSearchIndexEntry(record.localId);
-    const zk = onZkDrive(record);
-    const notesProvider = zk ? ctx.zkNotesProvider : ctx.notesProvider;
 
     if (!doc) {
         // Note was deleted locally, clean up sync record
         await deleteSyncRecord(record.localId);
         return;
     }
+    const zk = onZkDrive(record, doc.metadata);
+    const notesProvider = zk ? ctx.zkNotesProvider : ctx.notesProvider;
 
     // A note the host can only view never sends a peer update (#897): the editor is read-only
     // too, so anything here came from the owner. Mark it synced so it doesn't stay pending.

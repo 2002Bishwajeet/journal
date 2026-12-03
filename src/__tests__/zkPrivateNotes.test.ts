@@ -123,6 +123,12 @@ describe('the drive a note is on', () => {
         expect(onZkDrive({ remoteFileId: undefined })).toBe(false);
     });
 
+    it('is the journal drive for a new note shared with people', () => {
+        expect(onZkDrive({ remoteFileId: undefined }, { isCollaborative: true })).toBe(false);
+        expect(onZkDrive({ remoteFileId: undefined }, { isCollaborative: false })).toBe(true);
+        expect(onZkDrive({ remoteFileId: ZK_FILE, zkDrive: true }, { isCollaborative: true })).toBe(true);
+    });
+
     it('stays the drive a synced note was created on', () => {
         expect(noteDrive({ remoteFileId: 'old', zkDrive: false })).toEqual(JOURNAL_DRIVE);
         expect(noteDrive({ remoteFileId: ZK_FILE, zkDrive: true })).toEqual(JOURNAL_PRIVATE_DRIVE);

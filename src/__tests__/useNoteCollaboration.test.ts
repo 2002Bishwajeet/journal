@@ -28,7 +28,9 @@ const mocks = vi.hoisted(() => ({
     notes: [] as unknown[],
     fetchMembersOfCircle: vi.fn(),
     sendSharePush: vi.fn(),
+    zkEnabled: false,
 }));
+vi.mock('@/lib/homebase/zk', () => ({ isZkEnabled: () => mocks.zkEnabled }));
 vi.mock('@homebase-id/js-lib/network', () => ({ fetchMembersOfCircle: mocks.fetchMembersOfCircle }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
 vi.mock('@/components/auth', () => ({
@@ -86,6 +88,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     mocks.calls = [];
+    mocks.zkEnabled = false;
     mocks.flushAndSyncNote.mockImplementation(record('flush'));
     mocks.getSyncRecord.mockImplementation(async () => { mocks.calls.push('record'); return { remoteFileId: 'file-1' }; });
     // The provider runs the enrollment between the ACL upload and the invite
@@ -424,6 +427,48 @@ describe('share', () => {
         expect(mocks.sendSharePush).not.toHaveBeenCalled();
         expect(mocks.updateNote).not.toHaveBeenCalled();
         expect(mocks.toastError).toHaveBeenCalledWith('Failed to share the note');
+        await unmount();
+    });
+});
+
+describe('share: private notes on the zero-knowledge drive (#1540)', () => {
+    it('refuses a note on the zero-knowledge drive, before anything is shared', async () => {
+        mocks.getSyncRecord.mockResolvedValue({ remoteFileId: 'zk-file', zkDrive: true });
+        mocks.notes = [note('n1', { folderId: 'f1' })];
+        const { api, unmount } = await mountHook();
+        let shared = true;
+        await act(async () => { shared = (await api().share('n1', { circles: CIRCLES, odinIds: [] })).shared; });
+
+        expect(shared).toBe(false);
+        expect(mocks.makeNoteCollaborative).not.toHaveBeenCalled();
+        expect(mocks.enroll).not.toHaveBeenCalled();
+        expect(mocks.sendSharePush).not.toHaveBeenCalled();
+        expect(mocks.updateNote).not.toHaveBeenCalled();
+        expect(mocks.toastError).toHaveBeenCalledWith("Private notes can't be shared with people yet");
+        await unmount();
+    });
+
+    it('refuses a note not on the server yet, which would go to the zero-knowledge drive', async () => {
+        mocks.zkEnabled = true;
+        mocks.getSyncRecord.mockResolvedValue({ remoteFileId: undefined });
+        const { api, unmount } = await mountHook();
+        let shared = true;
+        await act(async () => { shared = (await api().share('n1', { circles: CIRCLES, odinIds: [] })).shared; });
+
+        expect(shared).toBe(false);
+        expect(mocks.makeNoteCollaborative).not.toHaveBeenCalled();
+        await unmount();
+    });
+
+    it('updates the sharing of a note on the journal drive with private notes on', async () => {
+        mocks.zkEnabled = true;
+        mocks.notes = [note('n1', { folderId: 'f1', isCollaborative: true, circleIds: ['c1'] })];
+        const { api, unmount } = await mountHook();
+        let shared = false;
+        await act(async () => { shared = (await api().share('n1', { circles: CIRCLES, odinIds: [] })).shared; });
+
+        expect(shared).toBe(true);
+        expect(mocks.makeNoteCollaborative).toHaveBeenCalled();
         await unmount();
     });
 });
