@@ -1,6 +1,7 @@
 import { useBackTo } from "@/hooks/useBackTo";
 import { useCanEdit } from "@/hooks/useCanEdit";
 import { ReadOnlyBanner } from "@/components/license/ReadOnlyBanner";
+import { PrivateNotesBanner } from "@/components/auth/PrivateNotesBanner";
 import { ArchiveRestore, Trash2, Archive, RefreshCw, FileText, Hash, Mic, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -118,6 +119,7 @@ export function NoteListPane({
       <div className="flex flex-col h-full w-full max-w-full min-w-0 overflow-hidden">
         {/* Desktop shows it once, over the editor pane (#1176). */}
         {!isDesktop && <ReadOnlyBanner />}
+        <PrivateNotesBanner />
         {folderId === PSEUDO_FOLDERS.trash ? (
           <HiddenNotesView
             title="Trash"

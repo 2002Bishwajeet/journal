@@ -48,7 +48,7 @@ function content(): Buffer {
 }
 
 test.beforeEach(async ({ anonPage: page }) => {
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const url = route.request().url();
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
@@ -56,7 +56,7 @@ test.beforeEach(async ({ anonPage: page }) => {
       'access-control-expose-headers': 'decryptedcontenttype',
     };
     if (!url.includes(NOTE_ID) && !url.includes(FILE_ID)) return route.fulfill({ status: 403, headers, contentType: 'application/json', body: '{}' });
-    if (new URL(url).pathname.endsWith('/payload')) return route.fulfill({ contentType: 'application/octet-stream', headers, body: content() });
+    if (new URL(url).pathname.split('/').at(-2) === 'payload') return route.fulfill({ contentType: 'application/octet-stream', headers, body: content() });
     return route.fulfill({
       contentType: 'application/json',
       headers,

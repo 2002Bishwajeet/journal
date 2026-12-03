@@ -19,7 +19,7 @@ const MISSING_ID = '0b8e4c27-5d1a-4f93-a6e2-7c3d9f1b5e40';
 /** Answers every *.homebase.test guest read with `status`, as odin-core does for that case. */
 async function guestReadsAnswer(page: Page, status: 403 | 404): Promise<void> {
   // A page route takes precedence over the fence's context route.
-  await page.route('https://*.homebase.test/api/guest/v1/drive/**', (route) =>
+  await page.route('https://*.homebase.test/api/v2/drives/**', (route) =>
     route.fulfill({
       status,
       contentType: 'application/json',
@@ -70,7 +70,7 @@ test('a signed-out visitor sees no access with Sign in, or not found for a missi
 
 test('a signed-in viewer without the note sees no access, with no Sign in', async ({ app }) => {
   // A normal viewer after #1494 holds peer read (305), so the pull runs and finds nothing
-  await app.route('**/security/context**', (route) =>
+  await app.route('**/auth/context**', (route) =>
     route.fulfill({
       json: {
         caller: { odinId: 'e2e-owner.homebase.test', securityLevel: 'owner' },
@@ -97,7 +97,7 @@ test('a signed-in viewer without the note sees no access, with no Sign in', asyn
 
 // #1494: without peer read the viewer's own server refuses the pull, so the link offers the grant
 test('a signed-in viewer without peer read is offered the permission grant, which returns to the link', async ({ app }) => {
-  await app.route('**/security/context**', (route) =>
+  await app.route('**/auth/context**', (route) =>
     route.fulfill({
       json: {
         caller: { odinId: 'e2e-owner.homebase.test', securityLevel: 'owner' },
@@ -134,7 +134,7 @@ test('the Share dialog copies a restricted note\'s link, and a viewer who has th
   await app.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const title = `Restricted link ${Date.now()}`;
   // The owner's connection list is a stub: there is no backend to ask.
-  await app.route('**/circles/connections/connected**', (route) =>
+  await app.route('**/api/v2/connections/connected**', (route) =>
     route.fulfill({ json: { cursor: null, results: [{ odinId: CONNECTION }] } }));
   await createNote(app, { title, body: 'Only for the people it is shared with.' });
   const notePath = new URL(app.url()).pathname;

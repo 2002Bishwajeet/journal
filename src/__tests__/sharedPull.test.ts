@@ -13,7 +13,7 @@ import { setTestDb } from './pgliteMock';
 
 const mocks = vi.hoisted(() => ({
     getConnections: vi.fn(),
-    queryModifiedOverPeer: vi.fn(),
+    queryBatchOverPeer: vi.fn(),
     GetNotifications: vi.fn(),
     MarkNotificationsAsRead: vi.fn(),
 }));
@@ -23,7 +23,7 @@ vi.mock('@homebase-id/js-lib/network', async (importOriginal) => ({
 }));
 vi.mock('@homebase-id/js-lib/peer', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@homebase-id/js-lib/peer')>()),
-    queryModifiedOverPeer: mocks.queryModifiedOverPeer,
+    queryBatchOverPeer: mocks.queryBatchOverPeer,
 }));
 vi.mock('@homebase-id/js-lib/core', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@homebase-id/js-lib/core')>()),
@@ -107,17 +107,17 @@ beforeEach(async () => {
         results: Array.from({ length: 50 }, (_, i) => ({ odinId: `c${i}.dotyou.cloud` })),
         cursor: undefined,
     });
-    mocks.queryModifiedOverPeer.mockImplementation(async (_client: DotYouClient, owner: string) => {
+    mocks.queryBatchOverPeer.mockImplementation(async (_client: DotYouClient, owner: string) => {
         const files = drives[owner];
         if (files instanceof Error) throw files;
-        return { includeHeaderContent: true, cursor: `cursor-${owner}`, searchResults: files ?? [] };
+        return { includeMetadataHeader: true, cursorState: `cursor-${owner}`, searchResults: files ?? [] };
     });
     mocks.GetNotifications.mockResolvedValue({ results: [] });
     mocks.MarkNotificationsAsRead.mockResolvedValue({});
 });
 
 const pull = (c: SyncContext, owner = OWNER) => pullOwnerNow(c, client, owner);
-const queriedOwners = () => mocks.queryModifiedOverPeer.mock.calls.map((call) => call[1]);
+const queriedOwners = () => mocks.queryBatchOverPeer.mock.calls.map((call) => call[1]);
 
 describe('pullOwnerNow', () => {
     it('imports a note shared with the host once, under its owner', async () => {
@@ -192,7 +192,7 @@ describe('pullOwnerNow', () => {
         await pull(ctx());
         await pull(ctx());
 
-        expect(mocks.queryModifiedOverPeer.mock.calls.map((call) => call[3].cursor)).toEqual([undefined, undefined]);
+        expect(mocks.queryBatchOverPeer.mock.calls.map((call) => call[3].cursorState)).toEqual([undefined, undefined]);
     });
 
     it('rejects when the owner does not answer', async () => {
@@ -252,14 +252,14 @@ describe('revalidateOwner', () => {
         await pull(ctx());
         await pull(ctx(), OTHER);
         drives[OWNER] = [sharedNote(NAMED)];
-        mocks.queryModifiedOverPeer.mockClear();
+        mocks.queryBatchOverPeer.mockClear();
 
         await revalidateOwner(ctx(), OWNER);
 
         expect(await getSearchIndexEntry(SHARED)).toBeNull();
         expect(await getSearchIndexEntry(NAMED)).not.toBeNull();
         expect(await getSearchIndexEntry(FROM_OTHER)).not.toBeNull();
-        expect(mocks.queryModifiedOverPeer).not.toHaveBeenCalled();
+        expect(mocks.queryBatchOverPeer).not.toHaveBeenCalled();
         expect(mocks.getConnections).not.toHaveBeenCalled();
     });
 
@@ -285,7 +285,7 @@ describe('refreshSharedNotes', () => {
         drives[OTHER] = [sharedNote(FROM_OTHER)];
         const c = ctx();
         await pull(c);
-        mocks.queryModifiedOverPeer.mockClear();
+        mocks.queryBatchOverPeer.mockClear();
 
         await refreshSharedNotes(client, sync(c));
 
@@ -299,7 +299,7 @@ describe('refreshSharedNotes', () => {
         drives[OTHER] = [sharedNote(FROM_OTHER)];
         const c = ctx();
         await pull(c);
-        mocks.queryModifiedOverPeer.mockClear();
+        mocks.queryBatchOverPeer.mockClear();
         const push = (id: string, senderId: string) =>
             ({ id, senderId, unread: true, created: 0, options: { appId: JOURNAL_APP_ID, typeId: JOURNAL_PUSH_TYPE_SHARE, tagId: '' } });
         mocks.GetNotifications.mockResolvedValue({ results: [push('n1', OTHER), push('n2', OWNER)] });
@@ -314,7 +314,7 @@ describe('refreshSharedNotes', () => {
     it('makes no peer call with no shared notes and no pushes', async () => {
         await refreshSharedNotes(client, sync(ctx()));
 
-        expect(mocks.queryModifiedOverPeer).not.toHaveBeenCalled();
+        expect(mocks.queryBatchOverPeer).not.toHaveBeenCalled();
         expect(mocks.getConnections).not.toHaveBeenCalled();
     });
 });

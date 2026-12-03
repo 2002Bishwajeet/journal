@@ -53,7 +53,7 @@ async function mockPublicNote(page: Page): Promise<void> {
     },
   };
   // A page route takes precedence over the fence's context route.
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const url = new URL(route.request().url());
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
@@ -61,7 +61,7 @@ async function mockPublicNote(page: Page): Promise<void> {
       'access-control-expose-headers': 'decryptedcontenttype',
     };
     if (page.url().includes(MISSING_ID)) return route.fulfill({ status: 404, headers, body: '' });
-    return url.pathname.endsWith('/payload')
+    return url.pathname.split('/').at(-2) === 'payload'
       ? route.fulfill({ contentType: 'application/octet-stream', headers, body: noteContent() })
       : route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
   });

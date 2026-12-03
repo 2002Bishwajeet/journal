@@ -180,12 +180,8 @@ const deriveLocalKeys = async (bytes: Uint8Array<ArrayBuffer>): Promise<LocalKey
  */
 export async function loadDatabaseKey(encrypted = usesEncryptedDatabase()): Promise<CryptoKey | null> {
   if (!encrypted) return null;
-  const bytes = loadKeyBytes();
-  const derived = bytes.then(deriveLocalKeys);
-  derived.catch(() => {});
-  settleLocalKeys(derived);
-  localKeys = derived;
-  await derived;
+  const bytes = askLocalKeys();
+  await localKeys;
   const { importKek } = await import('pglite-cipher');
   // importKek zeroes the bytes once it has the key.
   return importKek(await bytes);
@@ -198,6 +194,30 @@ export async function loadDatabaseKey(encrypted = usesEncryptedDatabase()): Prom
  */
 export function loadStoreKey(): Promise<CryptoKey> {
   return localKeys.then((keys) => keys.store);
+}
+
+let keyAsked = false;
+
+/** Reads the key bytes from the keychain and derives the local stores' keys from them. */
+function askLocalKeys(): Promise<Uint8Array<ArrayBuffer>> {
+  keyAsked = true;
+  const bytes = loadKeyBytes();
+  const derived = bytes.then(deriveLocalKeys);
+  derived.catch(() => {});
+  settleLocalKeys(derived);
+  localKeys = derived;
+  return bytes;
+}
+
+/**
+ * For a page that may open no database, as the sign-in page (#1539): asks the keychain for the
+ * local stores' keys when nothing on this page has, where they would wait forever.
+ */
+export async function ensureLocalKeys(): Promise<void> {
+  if (keyAsked) return;
+  const bytes = askLocalKeys();
+  await localKeys;
+  (await bytes).fill(0);
 }
 
 /**

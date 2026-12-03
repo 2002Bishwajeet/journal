@@ -17,12 +17,14 @@ import {
     BASE_PERMISSIONS,
     JOURNAL_DRIVE,
     JOURNAL_DRIVE_ATTRIBUTES,
+    JOURNAL_PRIVATE_DRIVE,
     STORAGE_KEY_AUTH_TOKEN,
     STORAGE_KEY_SHARED_SECRET,
 } from '@/lib/homebase/config';
 import { setSessionHint } from '@/lib/sessionHint';
 import { authCallbackUrl } from '@/lib/native';
 import { inTauriApp } from '@/lib/db/databaseKey';
+import { zkAppKeySaver } from '@/lib/homebase/zk';
 
 // Drive request for Journal app
 export const journalDriveRequest: TargetDriveAccessRequest = {
@@ -43,6 +45,19 @@ export const journalDriveRequest: TargetDriveAccessRequest = {
     driveTypeSlug: 'notes',
 };
 
+// The zero-knowledge drive for private notes (#1539), asked for only after the user opts in. ZK drives
+// refuse anonymous reads, subscriptions and the collaborative-channel attribute, so it has none.
+const journalPrivateDriveRequest: TargetDriveAccessRequest = {
+    ...JOURNAL_PRIVATE_DRIVE,
+    name: 'Journal Private Notes',
+    description: 'Your private notes, encrypted with a key only your devices hold',
+    permissions: [DrivePermissionType.Read, DrivePermissionType.Write],
+    sharingModel: 'selectiveShare',
+    // Permanent address: /apps/{JOURNAL_APP_SLUG}/drives/private-notes
+    driveSlug: 'private-notes',
+    driveTypeSlug: 'private-notes',
+};
+
 /**
  * Extract domain from a URL or identity string.
  */
@@ -60,9 +75,11 @@ export function useYouAuthAuthorization() {
     /**
      * Generate authorization parameters for initiating OAuth flow.
      * Creates ECC key pair, persists private key, and returns params for auth URL.
+     * `zk`: the identity opted in to private notes, so ask for their drive and the app's ZK key.
      */
     const getAuthorizationParameters = async (
-        returnUrl: string
+        returnUrl: string,
+        zk = false
     ): Promise<YouAuthorizationParams> => {
         const eccKey = await createEccPair();
 
@@ -79,14 +96,16 @@ export function useYouAuthAuthorization() {
             // /security/context, so the app looks unauthorised (#246).
             BASE_PERMISSIONS,
             undefined, // circlePermissionKeys
-            [journalDriveRequest],
+            zk ? [journalDriveRequest, journalPrivateDriveRequest] : [journalDriveRequest],
             [journalDriveRequest], // circleDrives
             undefined, // circles
             eccKey.publicKey,
             undefined,
             // window.location.host,
             `${JOURNAL_APP_NAME} PWA`, // clientFriendlyName
-            returnUrl
+            returnUrl,
+            undefined, // appCircles
+            zk
         );
     };
 
@@ -135,11 +154,12 @@ export function useYouAuthAuthorization() {
         publicKey: string,
         salt: string
     ): Promise<boolean> => {
+        const saveZkAppKey = zkAppKeySaver();
         try {
             const privateKey = await retrieveEccKey();
             if (!privateKey) throw new Error('Failed to retrieve ECC key');
 
-            const { clientAuthToken, sharedSecret } = await finalizeAuthentication(
+            const { clientAuthToken, sharedSecret, zkAppKey } = await finalizeAuthentication(
                 identity,
                 privateKey,
                 publicKey,
@@ -149,6 +169,8 @@ export function useYouAuthAuthorization() {
             if (identity) saveIdentity(identity);
             localStorage.setItem(STORAGE_KEY_SHARED_SECRET, sharedSecret);
             localStorage.setItem(STORAGE_KEY_AUTH_TOKEN, clientAuthToken);
+            // Without it the device's private notes stay locked until it signs in again; the sign-in still works.
+            await saveZkAppKey(identity, zkAppKey).catch((err: unknown) => console.error('Could not keep the ZK app key:', err));
             // The native app's keychain write must land before the page navigates (#1429).
             if (inTauriApp()) await (await import('@/lib/native/secureStorage')).flushSecureStorage();
             setSessionHint();

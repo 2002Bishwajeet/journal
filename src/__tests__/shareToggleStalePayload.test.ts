@@ -106,14 +106,15 @@ function header() {
     };
 }
 
-/** A GET the server answers. Payloads come back plaintext: encryption isn't under test here. */
+/**
+ * A GET the server answers: V2's `/drives/{alias}/files/{fileId}/payload/{key}[/thumb/{width}/{height}]`.
+ * Payloads come back plaintext: encryption isn't under test here.
+ */
 function serve(url: string) {
-    const params = new URLSearchParams(url.split('?')[1]);
-    const payload = server.payloads.get(params.get('key') ?? params.get('payloadKey') ?? '');
+    const [, key, width] = url.split('?')[0].match(/\/payload\/([^/]+)(?:\/thumb\/(\d+)\/\d+)?/) ?? [];
+    const payload = server.payloads.get(key ?? '');
     if (!payload) throw Object.assign(new Error('not found'), { response: { status: 404 } });
-    const thumb = url.startsWith('/drive/files/thumb')
-        ? payload.thumbs.find((t) => String(t.pixelWidth) === params.get('width'))
-        : undefined;
+    const thumb = width ? payload.thumbs.find((t) => String(t.pixelWidth) === width) : undefined;
     const bytes = thumb ? thumb.bytes : payload.bytes;
     return {
         data: bytes.slice().buffer,

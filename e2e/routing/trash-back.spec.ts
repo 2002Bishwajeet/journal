@@ -18,7 +18,7 @@ async function trashFromList(page: Page, title: string) {
 
 // The drive answers the trashed note's header, as Homebase does: the note is still there, in Trash.
 async function answerTrashedHeader(page: Page, noteId: string) {
-  await page.route('**/drive/query/specialized/cuid/header**', (route) =>
+  await page.route('**/files/by-uid/*/header**', (route) =>
     route.fulfill({
       json: {
         fileId: 'trashed-remote-note',

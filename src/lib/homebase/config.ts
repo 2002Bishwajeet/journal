@@ -81,6 +81,12 @@ export const JOURNAL_DRIVE: TargetDrive = {
     type: '30743710039d4b97bbd352f343d1c9df',
 };
 
+/** The zero-knowledge drive for private notes (#1535), asked for only after the user opts in (#1539). */
+export const JOURNAL_PRIVATE_DRIVE: TargetDrive = {
+    alias: '05ccb3a80d2741f5af7b3a333379f703',
+    type: '6ba39b9bc6fd4d38a65dca916cf5cea3',
+};
+
 /** Attributes the journal drive needs for peer notifications (#848); Homebase reads `IsCollaborativeChannel` on a share push. */
 export const JOURNAL_DRIVE_ATTRIBUTES: Record<string, string> = { IsCollaborativeChannel: 'true' };
 

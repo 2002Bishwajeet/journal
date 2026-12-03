@@ -17,7 +17,7 @@ export class WebPushProvider {
     /** The identity's VAPID public key, the `applicationServerKey` for `pushManager.subscribe`. */
     async getPublicKey(): Promise<string> {
         const guest = new DotYouClient({ hostIdentity: this.#dotYouClient.getHostIdentity(), api: ApiType.Guest });
-        const response = await guest.createAxiosClient().get<string>('/public/keys/notifications_pk');
+        const response = await guest.createAxiosClient().get<string>('/public/keys/notifications-pk');
         return response.data;
     }
 

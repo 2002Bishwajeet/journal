@@ -88,17 +88,17 @@ async function mockPublicNote(page: Page): Promise<void> {
       appData: { uniqueId: NOTE_ID, userDate: PUBLISHED, archivalStatus: 0, content: JSON.stringify({ title: NOTE_TITLE }) },
     },
   };
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, async (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, async (route) => {
     const url = new URL(route.request().url());
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
       'access-control-allow-credentials': 'true',
       'access-control-expose-headers': 'decryptedcontenttype',
     };
-    if (!url.pathname.endsWith('/payload')) {
+    if (url.pathname.split('/').at(-2) !== 'payload') {
       return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
     }
-    const picture = PICTURES.find((p) => p.key === url.searchParams.get('key'));
+    const picture = PICTURES.find((p) => p.key === url.pathname.split('/').at(-1));
     if (!picture) return route.fulfill({ contentType: 'application/octet-stream', headers, body: noteContent() });
     // The image bytes arrive late: the placeholder is what shows until then
     await new Promise((resolve) => setTimeout(resolve, PAYLOAD_DELAY_MS));

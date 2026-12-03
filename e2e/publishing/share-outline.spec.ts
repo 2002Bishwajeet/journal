@@ -90,7 +90,7 @@ async function shots(page: Page, name: (theme: string) => string): Promise<void>
 }
 
 test.beforeEach(async ({ anonPage: page }) => {
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const url = route.request().url();
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
@@ -99,10 +99,10 @@ test.beforeEach(async ({ anonPage: page }) => {
     };
     const note = Object.values(NOTES).find((n) => url.includes(n.noteId) || url.includes(n.fileId));
     if (!note) return route.fulfill({ status: 403, headers, contentType: 'application/json', body: '{}' });
-    if (new URL(url).searchParams.get('key') === 'jrnl_img0') {
+    if (new URL(url).pathname.split('/').at(-1) === 'jrnl_img0') {
       return route.fulfill({ contentType: 'image/svg+xml', headers: { ...headers, decryptedcontenttype: 'image/svg+xml' }, body: PICTURE });
     }
-    if (new URL(url).pathname.endsWith('/payload')) return route.fulfill({ contentType: 'application/octet-stream', headers, body: note.body });
+    if (new URL(url).pathname.split('/').at(-2) === 'payload') return route.fulfill({ contentType: 'application/octet-stream', headers, body: note.body });
     return route.fulfill({
       contentType: 'application/json',
       headers,

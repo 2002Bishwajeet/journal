@@ -159,7 +159,7 @@ test('signed in: notes, live blocks and a link preview violate nothing', async (
 
   await test.step('a link preview card', async () => {
     // The SDK's extract call, answered the way link-preview.spec.ts does.
-    await app.route('**/api/apps/v1/utils/links/extract*', (route) =>
+    await app.route('**/api/v2/links/extract*', (route) =>
       route.fulfill({
         contentType: 'application/json',
         headers: { 'access-control-allow-origin': new URL(app.url()).origin, 'access-control-allow-credentials': 'true' },
@@ -206,17 +206,17 @@ test('a share page with an image violates nothing', async ({ anonPage }) => {
       appData: { uniqueId: NOTE_ID, userDate: Date.UTC(2026, 9, 12), archivalStatus: 0, content: JSON.stringify({ title: NOTE_TITLE }) },
     },
   };
-  await anonPage.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await anonPage.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const url = new URL(route.request().url());
     const headers = {
       'access-control-allow-origin': new URL(anonPage.url()).origin,
       'access-control-allow-credentials': 'true',
       'access-control-expose-headers': 'decryptedcontenttype',
     };
-    if (!url.pathname.endsWith('/payload')) {
+    if (url.pathname.split('/').at(-2) !== 'payload') {
       return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
     }
-    return url.searchParams.get('key') === 'jrnl_img0'
+    return url.pathname.split('/').at(-1) === 'jrnl_img0'
       ? route.fulfill({ contentType: 'image/svg+xml', headers: { ...headers, decryptedcontenttype: 'image/svg+xml' }, body: PICTURE })
       : route.fulfill({ contentType: 'application/octet-stream', headers, body: noteContent() });
   });

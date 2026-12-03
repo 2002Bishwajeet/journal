@@ -58,7 +58,7 @@ async function openSignedIn(page: Page) {
 // The hermetic drive answers nothing for the grants file, so Agent access would never
 // load; answer "no grants file yet" like e2e/ai/webmcp.spec.ts does.
 async function mockNoGrantsFile(page: Page) {
-  await page.route('**/drive/query/specialized/cuid/header**', (route) => {
+  await page.route('**/files/by-uid/*/header**', (route) => {
     const origin = route.request().headers()['origin'] ?? '*';
     return route.fulfill({
       status: route.request().method() === 'OPTIONS' ? 204 : 404,

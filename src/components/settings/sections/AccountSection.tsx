@@ -5,6 +5,7 @@ import SignOutConfirmDialog from "@/components/modals/SignOutConfirmDialog";
 import { useAccountSettings } from "@/hooks/useAccountSettings";
 import { openSettings } from "@/hooks/useSettingsOpener";
 import { useJournalPermissions } from "@/hooks/auth/useJournalPermissions";
+import { PrivateNotesRow } from "@/components/auth/PrivateNotesBanner";
 import { useSettingsPlatform } from "@/hooks/useSettingsPlatform";
 import { isPhoneSettings } from "@/lib/settingsPlatform";
 import { cn, formatRelativeTime } from "@/lib/utils/index";
@@ -81,6 +82,7 @@ export default function AccountSection() {
             }
           />
         )}
+        <PrivateNotesRow />
         {permissions && (
           <SettingsRow
             id="account-permissions"

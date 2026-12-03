@@ -1,5 +1,5 @@
 import type { DotYouClient, HomebaseFile } from '@homebase-id/js-lib/core';
-import { queryModifiedOverPeer } from '@homebase-id/js-lib/peer';
+import { queryBatchOverPeer } from '@homebase-id/js-lib/peer';
 import { getSharedNoteIdsFrom } from '@/lib/db';
 import type { NoteFileContent } from '@/types';
 import { JOURNAL_DRIVE, JOURNAL_FILE_TYPE } from '../config';
@@ -82,19 +82,20 @@ async function queryShared(ctx: SyncContext, client: DotYouClient, owner: string
     const shared = new Map<string, SharedFile>();
     let cursor: string | undefined;
     for (;;) {
-        // A first call must omit the cursor: `cursor: 0` is a 400.
-        const page = await queryModifiedOverPeer(
+        // js-lib 0.0.7-alpha.97 dropped the peer modified query (V2 has no route for it): a batch
+        // query returns the active files only, which is all this counts.
+        const page = await queryBatchOverPeer(
             client,
             owner,
             { targetDrive: JOURNAL_DRIVE, fileType: [JOURNAL_FILE_TYPE] },
-            { maxRecords: PAGE_SIZE, includeHeaderContent: true, cursor },
+            { maxRecords: PAGE_SIZE, includeMetadataHeader: true, cursorState: cursor },
         );
         for (const file of page.searchResults) {
             const uniqueId = file.fileMetadata.appData.uniqueId;
-            const content = file.fileState === 'active' ? await sharedContent(ctx, file, owner) : null;
+            const content = await sharedContent(ctx, file, owner);
             if (uniqueId && content) shared.set(uniqueId, { title: content.title, updated: file.fileMetadata.updated });
         }
-        const next = page.cursor ? String(page.cursor) : cursor;
+        const next = page.cursorState || cursor;
         if (page.searchResults.length < PAGE_SIZE || next === cursor) return shared;
         cursor = next;
     }

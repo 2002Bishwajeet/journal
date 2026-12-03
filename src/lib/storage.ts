@@ -33,6 +33,8 @@ export const PERMISSION_PROMPT_DISMISSED_KEY = 'journal-permission-prompt-dismis
 export const SHARE_DRIVE_FIX_ATTEMPT_KEY = 'journal-share-drive-fix-attempt';
 /** Set once an identity signed in on this device. Sign-out keeps it (#1282, src/lib/firstRun.ts). */
 export const SIGNED_IN_BEFORE_KEY = 'journal-signed-in-before';
+/** Set once the private-notes banner got "Not now" on this device; Settings still offers it (#1539). */
+export const ZK_BANNER_DISMISSED_KEY = 'journal-zk-banner-dismissed';
 
 /** Reads JSON, yielding null when there is nothing stored or storage throws (private browsing). */
 export function readJson<T>(key: string): T | null {

@@ -378,12 +378,16 @@ scripts/                        # check-precache, release-notes, check-doc-paths
 | Drive Alias | `d5f411fa83fd4854a3bd7e974cc9bca9` | same |
 | Drive Type | `30743710039d4b97bbd352f343d1c9df` | same |
 | Drive slug / type slug | `notes` / `notes` | same |
+| Private (ZK) drive alias / type (#1539, opt-in only) | `05ccb3a80d2741f5af7b3a333379f703` / `6ba39b9bc6fd4d38a65dca916cf5cea3` | same |
+| Private drive slug / type slug | `private-notes` / `private-notes` | same |
 | Agent grants file / data type | `607` / `708` | same |
 | Main Folder ID | `06cf9262-4eae-4276-b0d1-8ca3cf5be6f4` | same |
 | Content Payload Key | `jrnl_txt` | same |
 | Image Payload Prefix | `jrnl_img` | same |
 
 Slugs (#142) give the app and its drive permanent, readable addresses on the identity (`/apps/journal/drives/notes`). They are sent at registration in `src/hooks/auth/useYouAuthAuthorization.ts`. Homebase never renames a slug and gives it out first-come per identity, so don't change them. The contacts drive request carries `contacts` slugs, which only apply if that drive doesn't exist yet. The MCP server registers separately as `journal-mcp` (`mcp/config.ts`).
+
+Private notes (#1535, #1539): an identity that opts in (Settings -> Account, or the note list's one-time banner) signs in again asking for the private drive (`sharingModel: 'selectiveShare'`, no anonymous reads, subscriptions or attributes) and the app's ZK key (`zk_app_key=1`). `src/lib/homebase/zk.ts` holds the seam (`isZkEnabled()`, per identity in localStorage), keeps the app key and drive keys AES-GCM sealed in IndexedDB (the native app's store key, or a non-extractable per-device key on the web), refreshes the drive keys once per launch, and forgets them at sign-out. Without opt-in nothing changes: same drives, same sign-in. Until notes use the private drive (#1540, #1541; #1541 removes the flag) it is all behind the build flag `VITE_ZK_PRIVATE_NOTES=true`, off by default: without it there is no banner, no Account row, and `isZkOptedIn()` is false, so no sign-in asks for the drive or the key.
 
 ## Database Schema (PGlite — 11 Tables)
 

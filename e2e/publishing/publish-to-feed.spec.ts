@@ -17,7 +17,7 @@ const PHONE = { width: 390, height: 844 } as const;
 
 /** The app holds its grants for sharing with people (journal and contacts drives, collaboration keys), not the feed drive. */
 async function serveSecurityContext(page: Page): Promise<void> {
-  await page.route(`https://${IDENTITY}/api/apps/v1/security/context**`, (route) =>
+  await page.route(`https://${IDENTITY}/api/v2/auth/context**`, (route) =>
     route.fulfill({
       json: {
         caller: { odinId: IDENTITY, securityLevel: 'owner' },

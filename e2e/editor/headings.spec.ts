@@ -111,13 +111,13 @@ async function openSharedNote(page: Page): Promise<Locator> {
       appData: { uniqueId: NOTE_ID, userDate: PUBLISHED, archivalStatus: 0, content: JSON.stringify({ title: NOTE_TITLE }) },
     },
   };
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
       'access-control-allow-credentials': 'true',
       'access-control-expose-headers': 'decryptedcontenttype',
     };
-    if (!new URL(route.request().url()).pathname.endsWith('/payload')) {
+    if (new URL(route.request().url()).pathname.split('/').at(-2) !== 'payload') {
       return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
     }
     return route.fulfill({ contentType: 'application/octet-stream', headers, body: noteContent() });

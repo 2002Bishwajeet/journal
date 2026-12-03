@@ -133,7 +133,7 @@ async function mockPublicNote(page: Page): Promise<void> {
     },
   };
   // A page route takes precedence over the fence's context route.
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const url = new URL(route.request().url());
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
@@ -141,10 +141,10 @@ async function mockPublicNote(page: Page): Promise<void> {
       // The SDK reads a payload's type from this header.
       'access-control-expose-headers': 'decryptedcontenttype',
     };
-    if (!url.pathname.endsWith('/payload')) {
+    if (url.pathname.split('/').at(-2) !== 'payload') {
       return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
     }
-    const picture = IMAGES[url.searchParams.get('key') ?? ''];
+    const picture = IMAGES[url.pathname.split('/').at(-1) ?? ''];
     return picture
       ? route.fulfill({ contentType: 'image/svg+xml', headers: { ...headers, decryptedcontenttype: 'image/svg+xml' }, body: picture.body })
       : route.fulfill({ contentType: 'application/octet-stream', headers, body: noteContent() });
@@ -323,8 +323,8 @@ test('share page: code is highlighted and math is typeset', async ({ anonPage })
   ]);
   const content = Buffer.from(Y.encodeStateAsUpdate(doc));
   // Registered after mockPublicNote's, so it answers first; the note's header still comes from that one.
-  await anonPage.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
-    if (!new URL(route.request().url()).pathname.endsWith('/payload')) return route.fallback();
+  await anonPage.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
+    if (new URL(route.request().url()).pathname.split('/').at(-2) !== 'payload') return route.fallback();
     return route.fulfill({
       contentType: 'application/octet-stream',
       headers: { 'access-control-allow-origin': new URL(anonPage.url()).origin, 'access-control-allow-credentials': 'true' },
@@ -369,8 +369,8 @@ async function openTableNote(page: Page): Promise<Locator> {
   doc.getXmlFragment('prosemirror').push([paragraph(INTRO), table(THREE_COLUMNS), table(KEY_VALUE)]);
   const content = Buffer.from(Y.encodeStateAsUpdate(doc));
   // Registered after mockPublicNote's, so it answers first; the note's header still comes from that one.
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
-    if (!new URL(route.request().url()).pathname.endsWith('/payload')) return route.fallback();
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
+    if (new URL(route.request().url()).pathname.split('/').at(-2) !== 'payload') return route.fallback();
     return route.fulfill({
       contentType: 'application/octet-stream',
       headers: { 'access-control-allow-origin': new URL(page.url()).origin, 'access-control-allow-credentials': 'true' },

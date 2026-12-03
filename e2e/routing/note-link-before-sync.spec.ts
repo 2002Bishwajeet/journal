@@ -35,7 +35,7 @@ test.beforeEach(async ({ app }) => {
             if (document.body?.innerText.includes('Note not found')) w.__sawNotFound = true;
         }).observe(document, { childList: true, subtree: true, characterData: true });
     });
-    await app.route('**/drive/files/payload**', (route) => route.fulfill({ status: 404 }));
+    await app.route('**/api/v2/drives/**/payload/**', (route) => route.fulfill({ status: 404 }));
 });
 
 const sawNotFound = (page: import('@playwright/test').Page) =>
@@ -44,7 +44,7 @@ const sawNotFound = (page: import('@playwright/test').Page) =>
 test('a link to a note not synced here yet waits, then opens the note', async ({ app }) => {
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => { answer = resolve; });
-    await app.route('**/drive/query/specialized/cuid/header**', async (route) => {
+    await app.route('**/files/by-uid/*/header**', async (route) => {
         await answered;
         return route.fulfill({ json: noteHeader });
     });
@@ -63,7 +63,7 @@ test('a link to a note not synced here yet waits, then opens the note', async ({
 
 test('a link to a note that is nowhere ends at "Note not found"', async ({ app }) => {
     let checks = 0;
-    await app.route('**/drive/query/specialized/cuid/header**', (route) => {
+    await app.route('**/files/by-uid/*/header**', (route) => {
         checks++;
         return route.fulfill({ status: 404 });
     });

@@ -130,7 +130,7 @@ async function openSharedNote(page: Page): Promise<string[]> {
       'access-control-allow-credentials': 'true',
       'access-control-expose-headers': 'decryptedcontenttype',
     };
-    return new URL(route.request().url()).pathname.endsWith('/payload')
+    return new URL(route.request().url()).pathname.split('/').at(-2) === 'payload'
       ? route.fulfill({ contentType: 'application/octet-stream', headers, body: sharedNoteContent() })
       : route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
   });

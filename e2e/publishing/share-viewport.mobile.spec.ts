@@ -14,7 +14,7 @@ for (const theme of ['light', 'dark'] as const) {
     await withMobilePage(browser, async (page) => {
       await page.emulateMedia({ colorScheme: theme });
       // A page route takes precedence over the fence's context route.
-      await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) =>
+      await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) =>
         route.fulfill({
           status: 404,
           body: '',
