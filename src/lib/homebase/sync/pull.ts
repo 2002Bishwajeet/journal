@@ -19,22 +19,25 @@ import {
     resolveSyncErrorsForEntity,
     getSyncErrorCount,
     getPullRetriesDue,
+    markOnZkDrive,
 } from '@/lib/db';
 import { computeContentHash } from '@/lib/utils/hash';
 import { serializeKeyHeader } from '@/lib/utils';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
-import { MAIN_FOLDER_ID, STORAGE_KEY_LAST_SYNC } from '../config';
+import { MAIN_FOLDER_ID, PUBLIC_COPY_DATA_TYPE, STORAGE_KEY_LAST_SYNC, STORAGE_KEY_LAST_ZK_SYNC } from '../config';
 import type { NoteFileContent, SyncProgress, SyncRecord } from '@/types';
 import { stringGuidsEqual } from '@homebase-id/js-lib/helpers';
 import { documentBroadcast } from '@/lib/broadcast';
 import { suspendLiveQueries } from '@/hooks/useLiveQuery';
 import type { SyncService } from '../SyncService';
-import type { SyncContext } from './context';
+import { notesProviderOf, type SyncContext } from './context';
 import { hasChangesMissingFrom, mergeYjsDocuments, ownersFolderId, resolveNoteFolderId } from './merge';
 import { isDismissedPeerNote } from './peerNotes';
+import { onZkDrive } from '../noteDrive';
+import { isZkEnabled } from '../zk';
 
 /** The part of a deleted file the handleDeleted* methods read; websocket headers satisfy it too. */
-export type DeletedFileRef = { fileMetadata: { appData: { uniqueId?: string } } };
+export type DeletedFileRef = { fileMetadata: { appData: { uniqueId?: string; dataType?: number } } };
 
 /** Handlers pullChanges calls on the SyncService instance, so spies and overrides on it still apply. */
 type PullHandlers = Pick<SyncService,
@@ -54,13 +57,14 @@ export async function pullChanges(
     onProgress?: (progress: SyncProgress) => void,
 ): Promise<{ folders: number; notes: number }> {
     const lastSync = await getAppState<number>(STORAGE_KEY_LAST_SYNC);
-    const { folders, notes, invitations } = await ctx.inboxProcessor.processChanges(lastSync || undefined);
+    const lastZkSync = isZkEnabled() ? await getAppState<number>(STORAGE_KEY_LAST_ZK_SYNC) : null;
+    const { folders, notes, zkNotes = [], invitations } = await ctx.inboxProcessor.processChanges(lastSync || undefined, lastZkSync || undefined);
     // One COUNT per pull instead of an UPDATE per handled entity when nothing is unresolved
     const hadErrors = (await getSyncErrorCount()) > 0;
 
     let folderCount = 0;
     let noteCount = 0;
-    const total = folders.length + notes.length + invitations.length;
+    const total = folders.length + zkNotes.length + notes.length + invitations.length;
     let current = 0;
 
     if (onProgress && total > 0) {
@@ -91,45 +95,48 @@ export async function pullChanges(
             }
         }
 
-        // Process notes (parallel with concurrency limit, like pushChanges)
+        // Process notes (parallel with concurrency limit, like pushChanges). The zero-knowledge
+        // drive's all first (#1540): the journal drive's file with the same uniqueId is its public copy.
         const PULL_CONCURRENCY = 5;
-        for (let i = 0; i < notes.length; i += PULL_CONCURRENCY) {
-            const batch = notes.slice(i, i + PULL_CONCURRENCY);
-            const results = await Promise.allSettled(batch.map(n => n.fileState === 'deleted'
-                ? svc.handleDeletedNote(n as DeletedHomebaseFile)
-                : svc.handleRemoteNote(n)));
+        const allNotes = zkNotes.length + notes.length;
+        for (const [files, zk] of [[zkNotes, true], [notes, false]] as const) {
+            for (let i = 0; i < files.length; i += PULL_CONCURRENCY) {
+                const batch = files.slice(i, i + PULL_CONCURRENCY);
+                const results = await Promise.allSettled(batch.map(n => n.fileState === 'deleted'
+                    ? svc.handleDeletedNote(n as DeletedHomebaseFile, zk)
+                    : svc.handleRemoteNote(n, zk)));
 
-            for (let j = 0; j < results.length; j++) {
-                const result = results[j];
-                if (result.status === 'fulfilled') {
-                    noteCount++;
-                    current++;
-                    if (onProgress) onProgress({ phase: 'pull', current, total, message: `Processing note ${noteCount}/${notes.length}` });
-                    // Resolve any previous errors
-                    const id = batch[j].fileMetadata?.appData?.uniqueId;
-                    if (hadErrors && id) await resolveSyncErrorsForEntity(id);
-                } else {
-                    console.error('[SyncService] Error processing remote note:', result.reason);
-                    const id = batch[j].fileMetadata?.appData?.uniqueId ?? '';
-                    await ctx.logSyncError(id, 'note', 'pull', result.reason);
+                for (let j = 0; j < results.length; j++) {
+                    const result = results[j];
+                    if (result.status === 'fulfilled') {
+                        noteCount++;
+                        current++;
+                        if (onProgress) onProgress({ phase: 'pull', current, total, message: `Processing note ${noteCount}/${allNotes}` });
+                        // Resolve any previous errors
+                        const id = batch[j].fileMetadata?.appData?.uniqueId;
+                        if (hadErrors && id) await resolveSyncErrorsForEntity(id);
+                    } else {
+                        console.error('[SyncService] Error processing remote note:', result.reason);
+                        const id = batch[j].fileMetadata?.appData?.uniqueId ?? '';
+                        await ctx.logSyncError(id, 'note', 'pull', result.reason);
+                    }
                 }
             }
         }
 
         // Retry notes whose pull failed on an earlier sync; they won't be in `notes`
         // again unless modified remotely (#147). Ids handled above are skipped.
-        const seen = new Set(notes.map(n => n.fileMetadata?.appData?.uniqueId).filter(Boolean));
+        const seen = new Set([...zkNotes, ...notes].map(n => n.fileMetadata?.appData?.uniqueId).filter(Boolean));
         for (const id of await getPullRetriesDue()) {
             if (seen.has(id)) continue;
             try {
-                const record = await getSyncRecord(id);
-                const header = await ctx.notesProvider.getNote(id, record?.authorOdinId, { decrypt: false });
+                const { header, zk } = await findRemoteNote(ctx, id, await getSyncRecord(id));
                 if (!header) {
                     // Gone remotely; its deletion arrives through the normal pull
                     await resolveSyncErrorsForEntity(id);
                     continue;
                 }
-                await svc.handleRemoteNote(header);
+                await svc.handleRemoteNote(header, zk);
                 await resolveSyncErrorsForEntity(id);
                 noteCount++;
             } catch (error) {
@@ -257,10 +264,25 @@ function lostNamedViewers(content: NoteFileContent, acl: AccessControlList | und
 }
 
 /**
+ * A note's file on the server, by uniqueId (#1540): on the zero-knowledge drive when it may be
+ * there (a note with no record yet may be on either), else on the journal drive.
+ */
+export async function findRemoteNote(
+    ctx: SyncContext,
+    uniqueId: string,
+    record: SyncRecord | null,
+): Promise<{ header: HomebaseFile<NoteFileContent> | null; zk: boolean }> {
+    const zkHeader = onZkDrive(record) ? await ctx.zkNotesProvider.getNote(uniqueId, record?.authorOdinId, { decrypt: false }) : null;
+    if (zkHeader || record?.zkDrive) return { header: zkHeader, zk: true };
+    return { header: await ctx.notesProvider.getNote(uniqueId, record?.authorOdinId, { decrypt: false }), zk: false };
+}
+
+/**
  * Handle a remote note (create, update, or merge).
  * Uses Yjs CRDT merge for conflict resolution.
+ * `zk`: the file is on the zero-knowledge drive (#1540).
  */
-export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFile<unknown>): Promise<void> {
+export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFile<unknown>, zk = false): Promise<void> {
     const uniqueId = remoteFile.fileMetadata.appData.uniqueId;
     if (!uniqueId) {
         console.error(`[SyncService] Failed to convert remote note ${remoteFile.fileId} to note file content`);
@@ -269,6 +291,9 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
     const existingRecord = await getSyncRecord(uniqueId);
     // Deleted here; the remote delete is still being retried (#265)
     if (existingRecord?.syncStatus === 'pending_delete') return;
+    // The journal drive's file of a note on the zero-knowledge drive is its public copy
+    if (!zk && (remoteFile.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || existingRecord?.zkDrive)) return;
+    const notesProvider = notesProviderOf(ctx, zk);
 
     // Share-circle members can write anywhere on the owner's drive (#730), and a peer
     // update keeps the creator as sender: a note new here that someone else created
@@ -286,7 +311,7 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         return;
     }
 
-    const content = await ctx.notesProvider.dsrToContent(remoteFile, true,);
+    const content = await notesProvider.dsrToContent(remoteFile, true,);
     if (!content) {
         // Throw so the pull loop records a sync error and retries this note (#147)
         throw new Error('Could not read remote note content');
@@ -306,10 +331,10 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
     if (!existingRecord && !isOwnNote && await isDismissedPeerNote(uniqueId, content)) return;
     if (isOwnNote && lostNamedViewers(content, remoteFile.serverMetadata?.accessControlList)) {
         console.warn(`[SyncService] Note ${uniqueId} lost the people it is shared with from its ACL; restoring it`);
-        await ctx.notesProvider.restoreNoteAcl(uniqueId, remoteFile.fileId, content);
+        await notesProvider.restoreNoteAcl(uniqueId, remoteFile.fileId, content);
     }
 
-    const remoteBlob = await ctx.notesProvider.getNotePayload(remoteFile.fileId, authorOdinId, lastModified);
+    const remoteBlob = await notesProvider.getNotePayload(remoteFile.fileId, authorOdinId, lastModified);
 
     if (!existingRecord) {
         // New note from remote
@@ -374,6 +399,7 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
             contentHash,
             authorOdinId: authorOdinId || undefined,
             globalTransitId: remoteFile.fileMetadata.globalTransitId || undefined,
+            zkDrive: zk,
         });
     } else {
         // Existing note - merge Yjs documents (CRDT handles conflicts automatically)
@@ -460,15 +486,19 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         // keeps an edit made during this pull pending.
         if (localAhead) await updateSyncStatus(uniqueId, 'pending');
         await markSynced(uniqueId, remoteFile.fileId, remoteFile.fileMetadata.versionTag, contentHash, serializeKeyHeader(remoteFile.sharedSecretEncryptedKeyHeader), authorOdinId, remoteFile.fileMetadata.globalTransitId, existingRecord.dirtyGeneration ?? 0);
+        // Known here first from its public copy (a websocket notification before the first pull)
+        if (zk && !existingRecord.zkDrive) await markOnZkDrive(uniqueId);
     }
 }
 
 /**
- * Handle a deleted note from remote.
+ * Handle a deleted note from remote. `zk`: the file was on the zero-knowledge drive (#1540).
  */
-export async function handleDeletedNote(deleted: DeletedFileRef): Promise<void> {
+export async function handleDeletedNote(deleted: DeletedFileRef, zk = false): Promise<void> {
     const uniqueId = deleted.fileMetadata.appData.uniqueId;
     if (!uniqueId) return;
+    // A deleted public copy: the note itself is on the zero-knowledge drive
+    if (!zk && (deleted.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || (isZkEnabled() && (await getSyncRecord(uniqueId))?.zkDrive))) return;
 
     await deleteSearchIndexEntry(uniqueId);
     await deleteDocumentUpdates(uniqueId);

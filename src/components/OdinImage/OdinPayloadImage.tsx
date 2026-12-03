@@ -35,6 +35,7 @@ export const OdinPayloadImage = ({
 
   onError,
   preferObjectUrl,
+  header,
   ...props
 }: OdinPayloadImageProps) => {
   const {
@@ -54,6 +55,7 @@ export const OdinPayloadImage = ({
     systemFileType,
     lastModified,
     preferObjectUrl,
+    header,
   }).fetch;
 
   // Error handling

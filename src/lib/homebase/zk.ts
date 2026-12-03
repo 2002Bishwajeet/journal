@@ -25,6 +25,7 @@ const OPT_IN_PREFIX = 'journal-zk-opt-in:';
 const SIGN_OUTS_KEY = 'journal-zk-sign-outs';
 const DEVICE_KEY = 'journal-zk-device-key';
 const VALUE_PREFIX = 'journal-zk:';
+const E2E_SWITCH = 'e2e-zk-private-notes';
 
 let deviceKey: Promise<CryptoKey> | undefined;
 
@@ -68,8 +69,15 @@ setZkKeyStorage({
 
 const optInKey = (identity: string) => OPT_IN_PREFIX + normalizeOdinId(identity);
 
-/** Off until notes use the private drive (#1540/#1541; #1541 removes it): no offer, no ZK sign-in. */
-export const zkPrivateNotesBuilt = () => import.meta.env.VITE_ZK_PRIVATE_NOTES === 'true';
+/** An e2e spec turned private notes on (#1540). */
+const isE2eZk = () => import.meta.env.MODE === 'e2e' && readString(E2E_SWITCH) === '1';
+
+/**
+ * Off until the existing notes move to the private drive (#1541 removes it): no offer, no ZK sign-in.
+ * An e2e spec can turn it on (#1540).
+ */
+export const zkPrivateNotesBuilt = () =>
+    import.meta.env.VITE_ZK_PRIVATE_NOTES === 'true' || isE2eZk();
 
 /** The identity chose private notes on this device: its sign-ins ask for the zero-knowledge app key. */
 export const isZkOptedIn = (identity: string) =>
@@ -109,6 +117,9 @@ export function zkAppKeySaver() {
         if (signOuts() !== started) await clearZkKeys();
     };
 }
+
+/** This device holds the private drive's key: a new note can be created there (#1540). An e2e spec's token holds none. */
+export const zkDriveReady = async () => isE2eZk() || !!(await getZkDriveKey(JOURNAL_PRIVATE_DRIVE));
 
 /** off: not opted in. locked: opted in, but this device has no key for the drive yet. ready: it has. */
 type ZkStatus = 'off' | 'locked' | 'ready';

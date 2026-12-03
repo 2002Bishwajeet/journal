@@ -3,7 +3,8 @@ import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
 import { useSyncService } from '@/hooks/useSyncService';
 import { setNotePublicLocal } from '@/hooks/useNotes';
-import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
+import type { DotYouClient } from '@homebase-id/js-lib/core';
+import { notesProviderFor } from '@/lib/homebase/noteDrive';
 import {
     getDocumentUpdates,
     getFolderNotesToShare,
@@ -23,7 +24,7 @@ const notes = (n: number) => `${n} ${n === 1 ? 'note' : 'notes'}`;
  * into or out of a shared folder, #622). Throws if the server refuses.
  */
 export async function setNoteShared(
-    provider: NotesDriveProvider,
+    dotYouClient: DotYouClient,
     syncNote: (docId: string) => Promise<void>,
     docId: string,
     isPublic: boolean
@@ -36,6 +37,7 @@ export async function setNoteShared(
     }
     const entry = await getSearchIndexEntry(docId);
     if (!entry) return;
+    const provider = notesProviderFor(dotYouClient, record);
     // New publishes are indexable unless the owner opted out (as in the Share dialog).
     const shareFields = isPublic ? { isPublic, shareIndexable: entry.metadata.shareIndexable ?? true } : { isPublic };
 
@@ -127,7 +129,6 @@ export function useFolderSharing() {
             await syncFolder(folderId);
 
             const docIds = await getFolderNotesToShare(folderId, isPublic);
-            const provider = new NotesDriveProvider(dotYouClient);
             const target = isPublic ? 'public' : 'private';
             toast.loading(`Making notes ${target} (0/${docIds.length})…`, { id: toastId });
             const failed = await runLimited(
@@ -135,7 +136,7 @@ export function useFolderSharing() {
                 SHARE_CONCURRENCY,
                 async (docId) => {
                     try {
-                        await setNoteShared(provider, syncNote, docId, isPublic);
+                        await setNoteShared(dotYouClient, syncNote, docId, isPublic);
                     } catch (err) {
                         console.error(`[useFolderSharing] Failed to make note ${docId} ${target}:`, err);
                         throw err;

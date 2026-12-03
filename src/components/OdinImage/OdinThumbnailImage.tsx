@@ -37,6 +37,7 @@ export const OdinThumbnailImage = ({
 
   onError,
   preferObjectUrl,
+  header,
   ...props
 }: OdinThumbnailImageProps) => {
   const fetchThumb = loadSize !== undefined;
@@ -58,6 +59,7 @@ export const OdinThumbnailImage = ({
     systemFileType,
     lastModified,
     preferObjectUrl,
+    header,
   }).fetch;
 
   // Error handling

@@ -4,15 +4,18 @@ import {
     type HomebaseFile,
     type DeletedHomebaseFile,
     type QueryBatchResponse,
+    type TargetDrive,
 } from '@homebase-id/js-lib/core';
 import { getQueryBatchCursorFromTime } from '@homebase-id/js-lib/helpers';
 import {
     JOURNAL_DRIVE,
+    JOURNAL_PRIVATE_DRIVE,
     JOURNAL_FILE_TYPE,
     FOLDER_FILE_TYPE,
     COLLABORATION_INVITE_FILE_TYPE,
 } from './config';
 import { processInbox } from '@homebase-id/js-lib/peer';
+import { isZkEnabled } from './zk';
 
 const BATCH_SIZE = 500;
 const BUFFER_MS = 15 * 60 * 1000; // 15 minutes buffer to handle clock skew
@@ -26,6 +29,8 @@ type ProcessInboxResponse = {
 export interface InboxProcessResult {
     folders: (HomebaseFile<string> | DeletedHomebaseFile)[];
     notes: (HomebaseFile<string> | DeletedHomebaseFile)[];
+    /** Notes on the zero-knowledge drive (#1540), once the identity opted in to private notes. */
+    zkNotes: (HomebaseFile<string> | DeletedHomebaseFile)[];
     invitations: (HomebaseFile<string> | DeletedHomebaseFile)[];
     processedresult: ProcessInboxResponse;
 }
@@ -45,9 +50,10 @@ export class InboxProcessor {
     /**
      * Process changes since last sync time.
      * @param lastSyncTime - Unix timestamp of last successful sync (ms)
+     * @param lastZkSyncTime - The same for the zero-knowledge drive (#1540): none pulls it all
      * @returns All folder and note changes (including deletions)
      */
-    async processChanges(lastSyncTime?: number): Promise<InboxProcessResult> {
+    async processChanges(lastSyncTime?: number, lastZkSyncTime?: number): Promise<InboxProcessResult> {
         // Add buffer to account for clock skew and ensure we don't miss changes
         const sinceTime = lastSyncTime ? lastSyncTime - BUFFER_MS : undefined;
 
@@ -55,10 +61,15 @@ export class InboxProcessor {
 
 
         // process both at the same time. not much changes while we are offline.
-        const results = await this.findChangesSince(
-            [FOLDER_FILE_TYPE, JOURNAL_FILE_TYPE, COLLABORATION_INVITE_FILE_TYPE],
-            sinceTime,
-        );
+        const [results, zkNotes] = await Promise.all([
+            this.findChangesSince(
+                [FOLDER_FILE_TYPE, JOURNAL_FILE_TYPE, COLLABORATION_INVITE_FILE_TYPE],
+                sinceTime,
+            ),
+            isZkEnabled()
+                ? this.findChangesSince([JOURNAL_FILE_TYPE], lastZkSyncTime ? lastZkSyncTime - BUFFER_MS : undefined, JOURNAL_PRIVATE_DRIVE) as Promise<(HomebaseFile<string> | DeletedHomebaseFile)[]>
+                : [],
+        ]);
 
         // Process and separate folder and note changes
         const folders: (HomebaseFile<string> | DeletedHomebaseFile)[] = [];
@@ -86,6 +97,7 @@ export class InboxProcessor {
         return {
             folders,
             notes,
+            zkNotes,
             invitations,
             processedresult,
         };
@@ -97,7 +109,8 @@ export class InboxProcessor {
      */
     async findChangesSince(
         fileTypes: number[],
-        timestamp?: number
+        timestamp?: number,
+        targetDrive: TargetDrive = JOURNAL_DRIVE,
     ): Promise<(HomebaseFile | DeletedHomebaseFile)[]> {
         // Generate initial cursor from timestamp range
         // For initial sync (timestamp = 0), we use 1ms (epoch start) to ensure
@@ -112,7 +125,7 @@ export class InboxProcessor {
         // Paginate through all results
         while (true) {
             const response: QueryBatchResponse = await queryBatch(this.#dotYouClient, {
-                targetDrive: JOURNAL_DRIVE,
+                targetDrive,
                 fileType: fileTypes,
                 fileState: [0, 1], // 0 = active, 1 = deleted
             }, {

@@ -7,6 +7,8 @@ import type { SyncErrorInfo } from './syncErrorInfo';
 export interface SyncContext {
     folderProvider: FolderDriveProvider;
     notesProvider: NotesDriveProvider;
+    /** Notes on the zero-knowledge drive (#1540). */
+    zkNotesProvider: NotesDriveProvider;
     inboxProcessor: InboxProcessor;
     hostIdentity: string;
     /**
@@ -22,3 +24,6 @@ export interface SyncContext {
         error: unknown,
     ) => Promise<SyncErrorInfo>;
 }
+
+/** The notes provider of the journal drive, or with `zk` of the zero-knowledge drive (#1540). */
+export const notesProviderOf = (ctx: SyncContext, zk: boolean) => (zk ? ctx.zkNotesProvider : ctx.notesProvider);

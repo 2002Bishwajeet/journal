@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDotYouClientContext } from '@/components/auth';
 import { getSyncRecord } from '@/lib/db';
-import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
+import { notesProviderFor } from '@/lib/homebase/noteDrive';
 import type { CardImageFrom } from '@/lib/share/publicCard';
 
 /**
@@ -20,9 +20,10 @@ export function useShareCardImage(noteId: string, from: CardImageFrom | undefine
         let alive = true;
         let objectUrl: string | undefined;
         void (async () => {
-            const fileId = (await getSyncRecord(noteId))?.remoteFileId;
+            const record = await getSyncRecord(noteId);
+            const fileId = record?.remoteFileId;
             if (!fileId) return;
-            const image = await new NotesDriveProvider(dotYouClient).getCardImage(fileId, JSON.parse(fromKey) as CardImageFrom);
+            const image = await notesProviderFor(dotYouClient, record).getCardImage(fileId, JSON.parse(fromKey) as CardImageFrom);
             if (!alive || !image) return;
             objectUrl = URL.createObjectURL(image);
             setUrl(objectUrl);

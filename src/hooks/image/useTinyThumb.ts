@@ -1,9 +1,10 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
-import { type TargetDrive, DotYouClient, type SystemFileType } from '@homebase-id/js-lib/core';
+import { type TargetDrive, DotYouClient, type SystemFileType, type PayloadFileHeader } from '@homebase-id/js-lib/core';
 import { getDecryptedThumbnailMeta, type ThumbnailMeta } from '@homebase-id/js-lib/media';
 import { getDecryptedThumbnailMetaOverPeer } from '@homebase-id/js-lib/peer';
 import { usePeerAccess } from '@/hooks/usePeerAccess';
+import { thumbnailMetaWithHeader } from '@/lib/images/readWithHeader';
 
 export const useTinyThumb = (
   dotYouClient: DotYouClient,
@@ -12,7 +13,9 @@ export const useTinyThumb = (
   imageGlobalTransitId?: string,
   imageFileKey?: string,
   imageDrive?: TargetDrive,
-  systemFileType?: SystemFileType
+  systemFileType?: SystemFileType,
+  /** The file's header, for a file on the zero-knowledge drive (#1540) */
+  header?: PayloadFileHeader
 ): UseQueryResult<ThumbnailMeta | null | undefined, Error> => {
   const localHost = dotYouClient.getHostIdentity();
   // No peer read (#1494): the host's server refuses every peer fetch, so make none
@@ -48,6 +51,8 @@ export const useTinyThumb = (
           systemFileType
         )) || null
       );
+
+    if (header) return (await thumbnailMetaWithHeader(dotYouClient, imageDrive, imageFileId, imageFileKey, header)) || null;
 
     return (
       (await getDecryptedThumbnailMeta(
