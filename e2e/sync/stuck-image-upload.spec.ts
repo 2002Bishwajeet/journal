@@ -41,7 +41,9 @@ test('phone: a refused image upload shows the reason, stops retrying, and Discar
 
     let updates = 0;
     await app.route('**/files/by-uid/*/header**', (route) => route.fulfill({ json: noteHeader }));
+    // V2's update is a PATCH of the file; its header GET and DELETE share the path
     await app.route('**/api/v2/drives/*/files/*', (route) => {
+        if (route.request().method() !== 'PATCH') return route.fallback();
         updates++;
         return route.fulfill({ status: 400, json: REFUSAL });
     });

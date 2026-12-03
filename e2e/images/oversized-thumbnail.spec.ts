@@ -51,8 +51,10 @@ test('a large image uploads with every thumbnail within the server limits on a S
 
     const thumbnailSizes: number[][] = [];
     await app.route('**/files/by-uid/*/header**', (route) => route.fulfill({ json: noteHeader }));
+    // V2's update is a PATCH of the file; its header GET and DELETE share the path
     await app.route('**/api/v2/drives/*/files/*', (route) => {
         const request = route.request();
+        if (request.method() !== 'PATCH') return route.fallback();
         const sizes = partSizes(request.postDataBuffer()!, request.headers()['content-type'], 'thumbnail');
         thumbnailSizes.push(sizes);
         const tooLong = sizes.find((size) => size > MAX_THUMBNAIL_BYTES);

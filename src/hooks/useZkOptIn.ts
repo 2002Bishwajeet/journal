@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
 import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
-import { loadZkStatus, optInToZk, zkPrivateNotesBuilt } from '@/lib/homebase/zk';
+import { loadZkStatus, zkPrivateNotesBuilt } from '@/lib/homebase/zk';
 import { startSignIn } from '@/lib/native';
 import { ZK_BANNER_DISMISSED_KEY } from '@/lib/storage';
 
@@ -29,7 +29,6 @@ export function useZkOptIn() {
 
     const signIn = async () => {
         try {
-            optInToZk(identity);
             const params = await getAuthorizationParameters(window.location.href, true);
             await startSignIn(getAuthUrl(identity, params));
         } catch (err) {

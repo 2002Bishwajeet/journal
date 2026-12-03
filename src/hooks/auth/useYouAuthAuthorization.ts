@@ -170,7 +170,7 @@ export function useYouAuthAuthorization() {
             localStorage.setItem(STORAGE_KEY_SHARED_SECRET, sharedSecret);
             localStorage.setItem(STORAGE_KEY_AUTH_TOKEN, clientAuthToken);
             // Without it the device's private notes stay locked until it signs in again; the sign-in still works.
-            await saveZkAppKey(zkAppKey).catch((err: unknown) => console.error('Could not keep the ZK app key:', err));
+            await saveZkAppKey(identity, zkAppKey).catch((err: unknown) => console.error('Could not keep the ZK app key:', err));
             // The native app's keychain write must land before the page navigates (#1429).
             if (inTauriApp()) await (await import('@/lib/native/secureStorage')).flushSecureStorage();
             setSessionHint();

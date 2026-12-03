@@ -14,13 +14,17 @@ const mocks = vi.hoisted(() => ({
     idb: new Map<string, unknown>(),
     storage: undefined as ZkKeyStorage | undefined,
     finalize: vi.fn(),
+    idbFails: false,
 }));
 
 vi.mock('idb-keyval', () => ({
     get: async (key: string) => mocks.idb.get(key),
     set: async (key: string, value: unknown) => void mocks.idb.set(key, value),
     del: async (key: string) => void mocks.idb.delete(key),
-    update: async (key: string, updater: (old: unknown) => unknown) => void mocks.idb.set(key, updater(mocks.idb.get(key))),
+    update: async (key: string, updater: (old: unknown) => unknown) => {
+        if (mocks.idbFails) throw new Error('IndexedDB is gone');
+        mocks.idb.set(key, updater(mocks.idb.get(key)));
+    },
 }));
 vi.mock('@homebase-id/js-lib/core', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@homebase-id/js-lib/core')>();
@@ -64,7 +68,8 @@ const storedEverywhere = () =>
     Object.values({ ...localStorage }).join();
 
 beforeEach(() => {
-    mocks.idb.clear();
+    // The device key outlives them all, as it does on a device
+    for (const key of mocks.idb.keys()) if (key !== 'journal-zk-device-key') mocks.idb.delete(key);
     localStorage.clear();
     mocks.finalize.mockReset();
     vi.mocked(refreshZkDriveKeys).mockClear();
@@ -111,10 +116,21 @@ describe('opting in', () => {
 
 describe('the ZK key storage', () => {
     it('keeps values sealed in IndexedDB, never in plain text or localStorage, and reads them back', async () => {
-        await zkAppKeySaver()(APP_KEY);
+        await zkAppKeySaver()('frodo.example.com', APP_KEY);
 
         expect(storedEverywhere()).not.toContain(APP_KEY_BASE64);
         expect(Object.keys({ ...localStorage }).some((k) => k.includes('zk-app-key'))).toBe(false);
+        expect(await mocks.storage!.get('zk-app-key')).toBe(APP_KEY_BASE64);
+    });
+
+    it('throws, rather than reading as missing, while there is no key to open it, and tries again after', async () => {
+        await zkAppKeySaver()('frodo.example.com', APP_KEY);
+        // A new page: no device key loaded yet
+        vi.resetModules();
+        await import('@/lib/homebase/zk');
+        mocks.idbFails = true;
+        await expect(mocks.storage!.get('zk-app-key')).rejects.toThrow('IndexedDB is gone');
+        mocks.idbFails = false;
         expect(await mocks.storage!.get('zk-app-key')).toBe(APP_KEY_BASE64);
     });
 
@@ -126,7 +142,7 @@ describe('the ZK key storage', () => {
     });
 
     it('forgets the keys on sign-out', async () => {
-        await zkAppKeySaver()(APP_KEY);
+        await zkAppKeySaver()('frodo.example.com', APP_KEY);
         await forgetZkKeys();
 
         expect(await mocks.storage!.get('zk-app-key')).toBeNull();
@@ -135,18 +151,22 @@ describe('the ZK key storage', () => {
     it('drops the key of a sign-in that was still finishing when a sign-out came', async () => {
         const save = zkAppKeySaver();
         await forgetZkKeys();
-        await save(APP_KEY);
+        await save('frodo.example.com', APP_KEY);
 
         expect(await mocks.storage!.get('zk-app-key')).toBeNull();
     });
 });
 
 describe('finalizing a sign-in', () => {
-    it('keeps the ZK app key the token brought', async () => {
-        mocks.finalize.mockResolvedValue({ clientAuthToken: 'dG9rZW4=', sharedSecret: 'c2VjcmV0', zkAppKey: APP_KEY });
+    it('keeps the ZK app key the token brought, and only then counts the identity as opted in', async () => {
+        mocks.finalize.mockResolvedValue({ clientAuthToken: 'dG9rZW4=', sharedSecret: 'c2VjcmV0' });
+        await useYouAuthAuthorization().finalizeAuthorization('frodo.example.com', 'pk', 'salt');
+        expect(isZkOptedIn('frodo.example.com')).toBe(false);
 
+        mocks.finalize.mockResolvedValue({ clientAuthToken: 'dG9rZW4=', sharedSecret: 'c2VjcmV0', zkAppKey: APP_KEY });
         expect(await useYouAuthAuthorization().finalizeAuthorization('frodo.example.com', 'pk', 'salt')).toBe(true);
         expect(await mocks.storage!.get('zk-app-key')).toBe(APP_KEY_BASE64);
+        expect(isZkOptedIn('frodo.example.com')).toBe(true);
     });
 
     it('keeps nothing when a sign-out came while it finished', async () => {

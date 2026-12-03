@@ -8,7 +8,7 @@ import {
     setZkKeyStorage,
     type DotYouClient,
 } from '@homebase-id/js-lib/core';
-import { loadStoreKeyNow, usesEncryptedDatabase } from '@/lib/db/databaseKey';
+import { loadStoreKey, loadStoreKeyNow, usesEncryptedDatabase } from '@/lib/db/databaseKey';
 import { seal, unseal } from '@/lib/db/sealed';
 import { JOURNAL_PRIVATE_DRIVE } from './config';
 
@@ -32,16 +32,23 @@ const loadDeviceKey = () =>
         const fresh = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
         await update<CryptoKey>(DEVICE_KEY, (key) => key ?? fresh);
         return (await get<CryptoKey>(DEVICE_KEY))!;
-    })());
+    })().catch((err: unknown) => {
+        // An IndexedDB error now isn't one for the rest of the page
+        deviceKey = undefined;
+        throw err;
+    }));
 
-const atRestKey = () => (usesEncryptedDatabase() ? loadStoreKeyNow() : loadDeviceKey());
+const atRestKey = () => (usesEncryptedDatabase() ? loadStoreKey() : loadDeviceKey());
 
 setZkKeyStorage({
     async get(name) {
         const sealed = await get<Uint8Array<ArrayBuffer>>(VALUE_PREFIX + name);
         if (!sealed) return null;
+        // No key now (the app lock, IndexedDB) throws, so the status is asked again rather than "locked"
+        const key = atRestKey();
+        await key;
         // One that won't open reads as missing: the device signs in again for it.
-        return unseal(sealed, VALUE_PREFIX + name, atRestKey()).then(
+        return unseal(sealed, VALUE_PREFIX + name, key).then(
             (plain) => new TextDecoder().decode(plain),
             () => null,
         );
@@ -81,12 +88,17 @@ export async function forgetZkKeys(): Promise<void> {
 
 /**
  * Call when a sign-in starts; it returns that sign-in's save for the key it brought, which keeps
- * nothing when a sign-out came in between (odin-js#1089 review).
+ * nothing when a sign-out came in between (odin-js#1089 review). A key means the owner approved
+ * private notes, so only then is the identity opted in: a cancelled sign-in leaves them off.
  */
 export function zkAppKeySaver() {
     const started = signOuts();
-    return async (appKey: Uint8Array | undefined) => {
-        if (!appKey || signOuts() !== started) return;
+    return async (identity: string, appKey: Uint8Array | undefined) => {
+        if (!appKey) return;
+        optInToZk(identity);
+        if (signOuts() !== started) return;
+        // The native sign-in page opens no database, so nothing else asks the keychain for the store key.
+        if (usesEncryptedDatabase()) await loadStoreKeyNow();
         await saveZkAppKey(appKey);
         // A sign-out while it was sealed
         if (signOuts() !== started) await clearZkKeys();
