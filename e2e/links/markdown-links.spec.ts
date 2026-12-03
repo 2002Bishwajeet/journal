@@ -12,7 +12,7 @@ const PREVIEW_TITLE = 'An example article';
 test('markdown note link opens its target, and a preview line renders as a card', async ({ app }, testInfo) => {
   await app.setViewportSize({ width: 1280, height: 800 });
   // The SDK's link extract call, on the fake identity the network fence would otherwise abort.
-  await app.route('**/api/apps/v1/utils/links/extract*', (route) =>
+  await app.route('**/api/v2/links/extract*', (route) =>
     route.fulfill({
       contentType: 'application/json',
       headers: {

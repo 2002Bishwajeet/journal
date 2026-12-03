@@ -139,8 +139,8 @@ async function shootAll(page: Page, size: string, phone: boolean) {
   await expect(whatsNew).toBeHidden();
 
   // The permissions prompt: the security context grants the drive but no permission keys.
-  await page.unroute('**/security/context**');
-  await page.route('**/security/context**', (route) =>
+  await page.unroute('**/auth/context**');
+  await page.route('**/auth/context**', (route) =>
     route.fulfill({
       json: {
         caller: { odinId: 'e2e-owner.homebase.test', securityLevel: 'owner' },

@@ -17,6 +17,7 @@ vi.mock("@/components/layout/NoteList", () => ({
   default: ({ emptyState }: { emptyState?: ReactNode }) => <div data-testid="list">{emptyState ?? "default empty"}</div>,
 }));
 vi.mock("@/components/layout/SyncStatus", () => ({ SyncStatus: () => null }));
+vi.mock("@/components/auth/PrivateNotesBanner", () => ({ PrivateNotesBanner: () => null }));
 vi.mock("@/components/ui/action-sheet", () => ({
   // Closing runs onCloseAutoFocus, as Radix does once the sheet has gone.
   ActionSheet: ({ open, onOpenChange, items, message, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; items: ContextMenuItemConfig[]; message?: string; onCloseAutoFocus?: (e: Event) => void }) =>

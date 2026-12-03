@@ -8,6 +8,7 @@ import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { sanitizeReturnUrl } from "@/lib/utils";
 import { APP_NAME, startSignIn } from "@/lib/native";
 import { hasSignedInBefore, opensOnWelcome } from "@/lib/firstRun";
+import { isZkOptedIn } from "@/lib/homebase/zk";
 import { WelcomeStep } from "@/components/auth/WelcomeStep";
 import logo from "@/assets/logo_withoutbg.png";
 
@@ -61,7 +62,8 @@ export default function LandingPage() {
         }
 
         const authParams = await getAuthorizationParameters(
-          window.location.origin + target
+          window.location.origin + target,
+          isZkOptedIn(identity)
         );
         const fullAuthUrl = getAuthUrl(identity.trim(), authParams);
         await startSignIn(fullAuthUrl);

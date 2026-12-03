@@ -56,17 +56,17 @@ async function mockPublicNote(page: Page, layout = 'row', edited = false, column
       appData: { uniqueId: NOTE_ID, userDate: PUBLISHED, archivalStatus: 0, content: JSON.stringify({ title: NOTE_TITLE }) },
     },
   };
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const url = new URL(route.request().url());
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
       'access-control-allow-credentials': 'true',
       'access-control-expose-headers': 'decryptedcontenttype',
     };
-    if (!url.pathname.endsWith('/payload')) {
+    if (url.pathname.split('/').at(-2) !== 'payload') {
       return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
     }
-    const svg = PICTURES[url.searchParams.get('key') ?? ''];
+    const svg = PICTURES[url.pathname.split('/').at(-1) ?? ''];
     return svg
       ? route.fulfill({ contentType: 'image/svg+xml', headers: { ...headers, decryptedcontenttype: 'image/svg+xml' }, body: svg })
       : route.fulfill({ contentType: 'application/octet-stream', headers, body: noteContent(layout, edited, columns, count) });

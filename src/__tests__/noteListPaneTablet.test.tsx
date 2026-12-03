@@ -11,6 +11,7 @@ vi.mock("@/components/layout/NoteList", () => ({
   ),
 }));
 vi.mock("@/components/layout/SyncStatus", () => ({ SyncStatus: () => null }));
+vi.mock("@/components/auth/PrivateNotesBanner", () => ({ PrivateNotesBanner: () => null }));
 vi.mock("@/components/layout/HiddenNotesView", () => ({ HiddenNotesView: () => null }));
 
 let root: Root;

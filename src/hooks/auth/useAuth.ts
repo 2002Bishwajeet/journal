@@ -10,6 +10,7 @@ import {
     STORAGE_KEY_SHARED_SECRET,
 } from '@/lib/homebase/config';
 import { removeWebPush } from '@/lib/homebase/WebPushProvider';
+import { forgetZkKeys } from '@/lib/homebase/zk';
 import { clearReminders } from '@/lib/native/reminders';
 import { emitBridgePurge } from '@/lib/native/bridge';
 import { clearUserActivity } from '@/lib/native/userActivity';
@@ -91,6 +92,7 @@ export function useAuth() {
      */
     const logout = useCallback(async (): Promise<void> => {
         const client = getDotYouClient();
+        await forgetZkKeys().catch((err: unknown) => console.warn('[logout] Failed to clear the ZK keys:', err));
         await clearReminders();
         await emitBridgePurge('sign-out');
         await clearUserActivity();

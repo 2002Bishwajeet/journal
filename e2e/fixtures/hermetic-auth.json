@@ -7,7 +7,8 @@
         { "name": "identity", "value": "e2e-owner.homebase.test" },
         { "name": "BX0900", "value": "e2e-fake-auth-token-000000000000" },
         { "name": "APSS", "value": "AAECAwQFBgcICQoLDA0ODw==" },
-        { "name": "e2e-skip-welcome-note", "value": "1" }
+        { "name": "e2e-skip-welcome-note", "value": "1" },
+        { "name": "journal-zk-banner-dismissed", "value": "1" }
       ]
     },
     {
@@ -16,7 +17,8 @@
         { "name": "identity", "value": "e2e-owner.homebase.test" },
         { "name": "BX0900", "value": "e2e-fake-auth-token-000000000000" },
         { "name": "APSS", "value": "AAECAwQFBgcICQoLDA0ODw==" },
-        { "name": "e2e-skip-welcome-note", "value": "1" }
+        { "name": "e2e-skip-welcome-note", "value": "1" },
+        { "name": "journal-zk-banner-dismissed", "value": "1" }
       ]
     }
   ]

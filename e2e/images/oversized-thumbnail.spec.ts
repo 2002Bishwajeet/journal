@@ -50,8 +50,8 @@ test('a large image uploads with every thumbnail within the server limits on a S
     await assertTestOrigin(app);
 
     const thumbnailSizes: number[][] = [];
-    await app.route('**/drive/query/specialized/cuid/header**', (route) => route.fulfill({ json: noteHeader }));
-    await app.route('**/drive/files/update**', (route) => {
+    await app.route('**/files/by-uid/*/header**', (route) => route.fulfill({ json: noteHeader }));
+    await app.route('**/api/v2/drives/*/files/*', (route) => {
         const request = route.request();
         const sizes = partSizes(request.postDataBuffer()!, request.headers()['content-type'], 'thumbnail');
         thumbnailSizes.push(sizes);

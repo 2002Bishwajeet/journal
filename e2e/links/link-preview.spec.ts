@@ -16,7 +16,7 @@ const IMAGE = `data:image/png;base64,${readFileSync('public/apple-touch-icon.png
 async function mockExtract(page: Page): Promise<{ calls: number }> {
   const seen = { calls: 0 };
   // A page route takes precedence over the fence's context route.
-  await page.route('**/api/apps/v1/utils/links/extract*', (route) => {
+  await page.route('**/api/v2/links/extract*', (route) => {
     seen.calls++;
     return route.fulfill({
       contentType: 'application/json',

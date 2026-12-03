@@ -38,7 +38,7 @@ test('an archived note is listed in Archive, opens again once unarchived, and a 
 
   // Archived again, a link to it says "Note not found". The drive still has it, archived.
   await archiveFromList(app, title);
-  await app.route('**/drive/query/specialized/cuid/header**', (route) =>
+  await app.route('**/files/by-uid/*/header**', (route) =>
     route.fulfill({
       json: {
         fileId: 'archived-remote-note',

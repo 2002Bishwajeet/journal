@@ -27,7 +27,7 @@ function noteContent(text: string, withCover: boolean): Buffer {
 
 test('a share page reloaded after an edit shows the new body and no removed cover', async ({ anonPage: page }) => {
   let updated = V1;
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const url = new URL(route.request().url());
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
@@ -36,7 +36,7 @@ test('a share page reloaded after an edit shows the new body and no removed cove
       // What the real backend sends: the browser may keep this URL's bytes for a year.
       'cache-control': 'public, max-age=31536000, immutable',
     };
-    if (!url.pathname.endsWith('/payload')) {
+    if (url.pathname.split('/').at(-2) !== 'payload') {
       return route.fulfill({
         contentType: 'application/json',
         headers: { ...headers, 'cache-control': 'no-store' },
@@ -52,7 +52,7 @@ test('a share page reloaded after an edit shows the new body and no removed cove
         }),
       });
     }
-    if (url.searchParams.get('key') === 'jrnl_img0') {
+    if (url.pathname.split('/').at(-1) === 'jrnl_img0') {
       return route.fulfill({ contentType: 'image/svg+xml', headers: { ...headers, decryptedcontenttype: 'image/svg+xml' }, body: COVER_SVG });
     }
     const isV2 = url.searchParams.get('lastModified') === String(V2);

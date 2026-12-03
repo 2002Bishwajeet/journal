@@ -13,7 +13,7 @@ test('agent access selects share one width and leave room for the chevron', asyn
 
   // Canned drive answers: no grants file yet, and a save that never returns, so each
   // choice stays on screen as the optimistic update (a failed save would roll it back).
-  await app.route('**/drive/query/specialized/cuid/header**', (route) => {
+  await app.route('**/files/by-uid/*/header**', (route) => {
     const origin = route.request().headers()['origin'] ?? '*';
     return route.fulfill({
       status: route.request().method() === 'OPTIONS' ? 204 : 404,
@@ -24,7 +24,7 @@ test('agent access selects share one width and leave room for the chevron', asyn
       },
     });
   });
-  await app.route('**/drive/files/upload**', () => {});
+  await app.route(/\/api\/v2\/drives\/[^/]+\/files(\?|$)/, () => {});
 
   await app.getByRole('button', { name: 'Settings' }).click();
   const dialog = app.getByRole('dialog');

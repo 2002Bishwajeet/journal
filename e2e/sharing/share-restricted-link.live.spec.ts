@@ -21,10 +21,10 @@ const headerUrl = (uniqueId: string) =>
 /** Lets `page` make the share page's reads of the author (guest drive, profile), which its fence blocks, and returns the header read's status. */
 async function guestHeaderStatus(page: Page, docId: string, open: () => Promise<unknown>): Promise<number> {
   const owner = new URL(liveIdentityOrigin()).host;
-  for (const path of ['/api/guest/v1/drive/**', '/pub/profile**']) {
+  for (const path of ['/api/v2/drives/**', '/pub/profile**']) {
     await page.context().route(`https://${owner}${path}`, (route) => route.continue());
   }
-  const response = page.waitForResponse((r) => r.url().includes(HEADER_PATH) && r.url().includes(docId));
+  const response = page.waitForResponse((r) => r.url().includes(`/files/by-uid/${docId}/header`));
   await open();
   return (await response).status();
 }

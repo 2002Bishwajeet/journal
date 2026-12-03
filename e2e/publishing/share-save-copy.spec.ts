@@ -90,14 +90,14 @@ async function mockPublicNote(page: Page, { shared }: { shared: boolean } = { sh
     },
   };
   // A page route takes precedence over the fence's context route.
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
       'access-control-allow-credentials': 'true',
       'access-control-expose-headers': 'decryptedcontenttype',
     };
     if (!shared) return route.fulfill({ status: 404, headers, body: '' });
-    return new URL(route.request().url()).pathname.endsWith('/payload')
+    return new URL(route.request().url()).pathname.split('/').at(-2) === 'payload'
       ? route.fulfill({ contentType: 'application/octet-stream', headers, body: noteContent() })
       : route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
   });
@@ -109,8 +109,8 @@ const saveRoute = `/save-shared?identity=${AUTHOR}&file=${NOTE_ID}`;
 
 /** Only reads reached the author's identity (the note as a guest, the byline's public profile). */
 const expectOnlyGuestReads = (requests: string[]) => {
-  expect(requests).toContainEqual(expect.stringMatching(/^GET \/api\/guest\//));
-  for (const request of requests) expect(request).toMatch(/^GET \/(api\/guest|pub)\//);
+  expect(requests).toContainEqual(expect.stringMatching(/^GET \/api\/v2\/drives\//));
+  for (const request of requests) expect(request).toMatch(/^GET \/(api\/v2\/drives|pub)\//);
 };
 
 /** The saved copy is open in the editor: text, live blocks and real callout / toggle nodes. */

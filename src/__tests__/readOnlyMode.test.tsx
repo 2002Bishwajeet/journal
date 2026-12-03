@@ -37,6 +37,7 @@ vi.mock("@/components/layout/NoteList", () => ({
   default: ({ emptyState }: { emptyState?: ReactNode }) => <div data-testid="list">{emptyState}</div>,
 }));
 vi.mock("@/components/layout/SyncStatus", () => ({ SyncStatus: () => null }));
+vi.mock("@/components/auth/PrivateNotesBanner", () => ({ PrivateNotesBanner: () => null }));
 // The empty editor's entrance animation only: happy-dom cancels it on unmount.
 vi.mock("framer-motion", async (importOriginal) => ({
   ...(await importOriginal<typeof import("framer-motion")>()),

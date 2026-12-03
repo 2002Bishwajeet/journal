@@ -1,0 +1,167 @@
+// @vitest-environment happy-dom
+/**
+ * Private notes opt-in (#1539): the sign-in asks for the zero-knowledge drive and the app's ZK key
+ * only once the identity opted in, the keys are sealed at rest, and a sign-out wins over a sign-in
+ * still finishing (odin-js#1089 review). IndexedDB (idb-keyval) is in memory here.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { ZkKeyStorage } from '@homebase-id/js-lib/core';
+
+const mocks = vi.hoisted(() => ({
+    idb: new Map<string, unknown>(),
+    storage: undefined as ZkKeyStorage | undefined,
+    finalize: vi.fn(),
+}));
+
+vi.mock('idb-keyval', () => ({
+    get: async (key: string) => mocks.idb.get(key),
+    set: async (key: string, value: unknown) => void mocks.idb.set(key, value),
+    del: async (key: string) => void mocks.idb.delete(key),
+    update: async (key: string, updater: (old: unknown) => unknown) => void mocks.idb.set(key, updater(mocks.idb.get(key))),
+}));
+vi.mock('@homebase-id/js-lib/core', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@homebase-id/js-lib/core')>();
+    return {
+        ...actual,
+        setZkKeyStorage: (storage: ZkKeyStorage) => {
+            mocks.storage = storage;
+            actual.setZkKeyStorage(storage);
+        },
+        // The token's drive grants, from GET /auth/context: none here.
+        refreshZkDriveKeys: vi.fn(async () => {}),
+    };
+});
+vi.mock('@homebase-id/js-lib/auth', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@homebase-id/js-lib/auth')>()),
+    saveEccKey: vi.fn(),
+    retrieveEccKey: vi.fn(async () => ({})),
+    throwAwayTheECCKey: vi.fn(),
+    finalizeAuthentication: mocks.finalize,
+}));
+
+import { DotYouClient, ApiType, refreshZkDriveKeys } from '@homebase-id/js-lib/core';
+import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
+import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
+import { forgetZkKeys, isZkEnabled, isZkOptedIn, loadZkStatus, optInToZk, zkAppKeySaver } from '@/lib/homebase/zk';
+
+const APP_KEY = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+const APP_KEY_BASE64 = btoa(String.fromCharCode(...APP_KEY));
+const client = new DotYouClient({ api: ApiType.App, hostIdentity: 'frodo.example.com' });
+
+const drivesRequested = (params: { permission_request: string }) =>
+    JSON.parse(JSON.parse(params.permission_request).d) as Record<string, unknown>[];
+
+const storedEverywhere = () =>
+    [...mocks.idb.values()].map((v) => (v instanceof Uint8Array ? new TextDecoder().decode(v) : String(v))).join() +
+    Object.values({ ...localStorage }).join();
+
+beforeEach(() => {
+    mocks.idb.clear();
+    localStorage.clear();
+    mocks.finalize.mockReset();
+});
+
+describe('the sign-in request', () => {
+    it('asks for the journal drive only, without the ZK app key, before opt-in', async () => {
+        const params = await useYouAuthAuthorization().getAuthorizationParameters('https://journal.test/');
+
+        expect(drivesRequested(params).map((d) => d.a)).toEqual([JOURNAL_DRIVE.alias]);
+        expect(params).not.toHaveProperty('zk_app_key');
+    });
+
+    it('asks for the private drive as Selective Share, and the ZK app key, after opt-in', async () => {
+        const params = await useYouAuthAuthorization().getAuthorizationParameters('https://journal.test/', true);
+
+        expect(params.zk_app_key).toBe('1');
+        const drives = drivesRequested(params);
+        expect(drives.map((d) => d.a)).toEqual([JOURNAL_DRIVE.alias, JOURNAL_PRIVATE_DRIVE.alias]);
+        // ZK drives refuse anonymous reads, subscriptions and the collaborative-channel attribute.
+        expect(drives[1]).toMatchObject({ sm: 'selectiveShare' });
+        expect(drives[1].r).toBeUndefined();
+        expect(drives[1].s).toBeUndefined();
+        expect(drives[1].at).toBeUndefined();
+        // Connections are never granted it through a circle.
+        expect(JSON.parse(params.permission_request).cd).not.toContain(JOURNAL_PRIVATE_DRIVE.alias);
+    });
+});
+
+describe('opting in', () => {
+    it('holds for the identity that opted in, on this device', () => {
+        optInToZk('Frodo.Example.com');
+
+        expect(isZkOptedIn('frodo.example.com')).toBe(true);
+        expect(isZkOptedIn('sam.example.com')).toBe(false);
+        localStorage.setItem('identity', 'frodo.example.com');
+        expect(isZkEnabled()).toBe(true);
+        localStorage.setItem('identity', 'sam.example.com');
+        expect(isZkEnabled()).toBe(false);
+    });
+});
+
+describe('the ZK key storage', () => {
+    it('keeps values sealed in IndexedDB, never in plain text or localStorage, and reads them back', async () => {
+        await zkAppKeySaver()(APP_KEY);
+
+        expect(storedEverywhere()).not.toContain(APP_KEY_BASE64);
+        expect(Object.keys({ ...localStorage }).some((k) => k.includes('zk-app-key'))).toBe(false);
+        expect(await mocks.storage!.get('zk-app-key')).toBe(APP_KEY_BASE64);
+    });
+
+    it('reads a value sealed under another name as missing', async () => {
+        await mocks.storage!.set('zk-app-key', 'secret');
+        mocks.idb.set('journal-zk:zk-drives', mocks.idb.get('journal-zk:zk-app-key'));
+
+        expect(await mocks.storage!.get('zk-drives')).toBeNull();
+    });
+
+    it('forgets the keys on sign-out', async () => {
+        await zkAppKeySaver()(APP_KEY);
+        await forgetZkKeys();
+
+        expect(await mocks.storage!.get('zk-app-key')).toBeNull();
+    });
+
+    it('drops the key of a sign-in that was still finishing when a sign-out came', async () => {
+        const save = zkAppKeySaver();
+        await forgetZkKeys();
+        await save(APP_KEY);
+
+        expect(await mocks.storage!.get('zk-app-key')).toBeNull();
+    });
+});
+
+describe('finalizing a sign-in', () => {
+    it('keeps the ZK app key the token brought', async () => {
+        mocks.finalize.mockResolvedValue({ clientAuthToken: 'dG9rZW4=', sharedSecret: 'c2VjcmV0', zkAppKey: APP_KEY });
+
+        expect(await useYouAuthAuthorization().finalizeAuthorization('frodo.example.com', 'pk', 'salt')).toBe(true);
+        expect(await mocks.storage!.get('zk-app-key')).toBe(APP_KEY_BASE64);
+    });
+
+    it('keeps nothing when a sign-out came while it finished', async () => {
+        mocks.finalize.mockImplementation(async () => {
+            await forgetZkKeys();
+            return { clientAuthToken: 'dG9rZW4=', sharedSecret: 'c2VjcmV0', zkAppKey: APP_KEY };
+        });
+
+        await useYouAuthAuthorization().finalizeAuthorization('frodo.example.com', 'pk', 'salt');
+        expect(await mocks.storage!.get('zk-app-key')).toBeNull();
+    });
+});
+
+describe('this device\'s private notes', () => {
+    it('are off, without asking the identity, for a user who did not opt in', async () => {
+        localStorage.setItem('identity', 'frodo.example.com');
+
+        expect(await loadZkStatus(client)).toBe('off');
+        expect(refreshZkDriveKeys).not.toHaveBeenCalled();
+    });
+
+    it('are locked, so the app asks to sign in again, when the token has no ZK key', async () => {
+        localStorage.setItem('identity', 'frodo.example.com');
+        optInToZk('frodo.example.com');
+
+        expect(await loadZkStatus(client)).toBe('locked');
+        expect(refreshZkDriveKeys).toHaveBeenCalledWith(client);
+    });
+});

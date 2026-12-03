@@ -177,12 +177,12 @@ async function mockPublicNote(page: Page): Promise<void> {
       appData: { uniqueId: NOTE_ID, userDate: PUBLISHED, archivalStatus: 0, content: JSON.stringify({ title: NOTE_TITLE }) },
     },
   };
-  await page.route(`https://${AUTHOR}/api/guest/v1/drive/**`, (route) => {
+  await page.route(`https://${AUTHOR}/api/v2/drives/**`, (route) => {
     const headers = {
       'access-control-allow-origin': new URL(page.url()).origin,
       'access-control-allow-credentials': 'true',
     };
-    return new URL(route.request().url()).pathname.endsWith('/payload')
+    return new URL(route.request().url()).pathname.split('/').at(-2) === 'payload'
       ? route.fulfill({ contentType: 'application/octet-stream', headers, body: noteContent() })
       : route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(header) });
   });

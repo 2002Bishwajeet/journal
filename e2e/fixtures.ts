@@ -229,7 +229,7 @@ export const test = base.extend<{
       const stubOtherIdentities = async ({ page, identity }: LiveIdentityPage) => {
         for (const other of identities.filter((id) => id !== identity)) {
           await page.context().route(`https://${other}/pub/image**`, (route) => route.fulfill({ status: 404 }));
-          await page.context().routeWebSocket(`wss://${other}/api/guest/v1/notify/peer/ws**`, (ws) => ws.close());
+          await page.context().routeWebSocket(`wss://${other}/api/v2/peer/notify/ws**`, (ws) => ws.close());
         }
       };
       const signedIn = (

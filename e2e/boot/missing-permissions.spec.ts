@@ -10,8 +10,8 @@ const JOURNAL_DRIVE = { alias: 'd5f411fa83fd4854a3bd7e974cc9bca9', type: '307437
 
 // Plain JSON: the client decrypts a response only when it carries {iv, data}.
 async function stubSecurityContext(page: Page, { withDrive }: { withDrive: boolean }): Promise<void> {
-  await page.unroute('**/security/context**');
-  await page.route('**/security/context**', (route) =>
+  await page.unroute('**/auth/context**');
+  await page.route('**/auth/context**', (route) =>
     route.fulfill({
       json: {
         caller: { odinId: 'e2e-owner.homebase.test', securityLevel: 'owner' },

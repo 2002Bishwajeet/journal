@@ -85,7 +85,7 @@ test('the switch shows only where WebMCP exists, and the browser agent sees only
 
   // Canned drive answers: no grants file yet, and a save that never returns, so each
   // choice stays as the optimistic update the app reads grants from.
-  await app.route('**/drive/query/specialized/cuid/header**', (route) => {
+  await app.route('**/files/by-uid/*/header**', (route) => {
     const origin = route.request().headers()['origin'] ?? '*';
     return route.fulfill({
       status: route.request().method() === 'OPTIONS' ? 204 : 404,
@@ -96,7 +96,7 @@ test('the switch shows only where WebMCP exists, and the browser agent sees only
       },
     });
   });
-  await app.route('**/drive/files/upload**', () => {});
+  await app.route(/\/api\/v2\/drives\/[^/]+\/files(\?|$)/, () => {});
 
   await importNotes(app, {
     'Packing list': '---\ntitle: Packing list\n---\nI packed a passport, a charger and hiking boots for the trip.',

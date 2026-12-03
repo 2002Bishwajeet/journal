@@ -20,7 +20,7 @@ test('send test notification: success, then a 403 that points to the grant', asy
   await fakeSubscribedDevice(app);
   const bodies: unknown[] = [];
   let status = 200;
-  await app.route('**/api/apps/v1/notify/push/push', async (route) => {
+  await app.route('**/api/v2/notify/push/push', async (route) => {
     bodies.push(route.request().postDataJSON());
     await route.fulfill(status === 200 ? { json: {} } : { status, json: { errorCode: 'forbidden' } });
   });
