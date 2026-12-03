@@ -63,5 +63,12 @@ export function useQuickCapture() {
         }
     };
 
-    return { text, setText, saving, canEdit, input, onKeyDown };
+    /** The mic button (#1258): the main window opens on the voice-note screen and this one hides. */
+    const openVoice = () => {
+        import('@premium')
+            .then(({ quickCapture }) => quickCapture?.openVoice())
+            .catch((err: unknown) => console.error('[useQuickCapture] Failed to open voice:', err));
+    };
+
+    return { text, setText, saving, canEdit, input, onKeyDown, openVoice };
 }

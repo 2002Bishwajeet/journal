@@ -37,5 +37,12 @@ export function useQuickCaptureShortcut() {
         setState(await capture.setShortcut(shortcut));
     };
 
-    return { state, pickable: state !== null && !isWaylandSession(state.session), setShortcut };
+    /** Sets the voice-note shortcut (#1258), or clears it with null. Rejects like `setShortcut`. */
+    const setVoiceShortcut = async (shortcut: string | null) => {
+        const capture = await loadQuickCapture();
+        if (!capture) return;
+        setState(await capture.setVoiceShortcut(shortcut));
+    };
+
+    return { state, pickable: state !== null && !isWaylandSession(state.session), setShortcut, setVoiceShortcut };
 }

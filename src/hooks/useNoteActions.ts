@@ -145,16 +145,18 @@ export function useNoteActions({
         }
     };
 
+    // Where a new note goes, typed or voice (#1258). Falls back to Main for pseudo-folder routes
+    // (Trash/Archive/Shared) and unknown folder ids — see resolveNoteFolderId. In a tag list the
+    // new note carries that tag.
+    const newNoteTarget = (targetFolderId: string | undefined) => ({
+        folderId: resolveNoteFolderId(targetFolderId, folders),
+        tags: selectedTag ? [selectedTag] : [],
+    });
+
     const createAndOpen = async (targetFolderId: string | undefined) => {
         // Read-only (#1176): the buttons are hidden; this also stops the tray's New note.
         if (!getCanEdit()) return;
-        // Falls back to Main for pseudo-folder routes (Trash/Archive/Shared)
-        // and unknown folder ids — see resolveNoteFolderId. In a tag list the
-        // new note carries that tag.
-        const { docId, folderId: newFolderId } = await createNote({
-            folderId: resolveNoteFolderId(targetFolderId, folders),
-            tags: selectedTag ? [selectedTag] : [],
-        });
+        const { docId, folderId: newFolderId } = await createNote(newNoteTarget(targetFolderId));
         if (docId) {
             markNewNote(docId);
             slideNavigate("forward", () => navigate(`/${newFolderId}/${docId}`));
@@ -178,6 +180,7 @@ export function useNoteActions({
         moveArchivedToTrash,
         deleteAndSelectNeighbour,
         createAndOpen,
+        newNoteTarget,
         moveToFolder,
     };
 }

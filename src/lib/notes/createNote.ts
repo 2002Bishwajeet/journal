@@ -24,6 +24,8 @@ export interface CreateNoteWithContentParams {
     title: string;
     content: string; // markdown / plain text
     folderId: string;
+    /** Tags the note starts with (a note made in a tag list, #1258). */
+    tags?: string[];
 }
 
 /**
@@ -34,10 +36,12 @@ export interface CreateNoteWithContentParams {
 async function persistNewNote({
     title,
     folderId,
+    tags = [],
     updateBlob,
 }: {
     title: string;
     folderId: string;
+    tags?: string[];
     updateBlob: Uint8Array;
 }): Promise<CreateNoteResult> {
     const docId = formatGuidId(getNewId());
@@ -46,7 +50,7 @@ async function persistNewNote({
     const metadata: DocumentMetadata = {
         title: title || 'Untitled',
         folderId: folderId || MAIN_FOLDER_ID,
-        tags: [],
+        tags,
         timestamps: { created: now, modified: now },
         excludeFromAI: false,
         isPinned: false,
@@ -84,12 +88,13 @@ export async function createNoteWithContentInDb({
     title,
     content,
     folderId,
+    tags,
 }: CreateNoteWithContentParams): Promise<CreateNoteResult> {
     const ydoc = new Y.Doc();
     pushContentBlocks(ydoc.getXmlFragment('prosemirror'), content);
     const updateBlob = Y.encodeStateAsUpdate(ydoc);
     ydoc.destroy();
-    return persistNewNote({ title, folderId, updateBlob });
+    return persistNewNote({ title, folderId, tags, updateBlob });
 }
 
 /**
@@ -102,12 +107,13 @@ export async function createNoteFromMarkdownInDb({
     title,
     content,
     folderId,
+    tags,
 }: CreateNoteWithContentParams): Promise<CreateNoteResult> {
     const { createDoc } = await import('@/lib/agent/editEngine');
     const ydoc = createDoc(content);
     const updateBlob = Y.encodeStateAsUpdate(ydoc);
     ydoc.destroy();
-    return persistNewNote({ title, folderId, updateBlob });
+    return persistNewNote({ title, folderId, tags, updateBlob });
 }
 
 interface CreateNoteFromTemplateParams {

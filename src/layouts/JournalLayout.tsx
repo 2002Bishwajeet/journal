@@ -27,6 +27,7 @@ import {
   useDocumentTitle,
 } from "@/hooks";
 import { useTrayNewNote } from "@/hooks/useTrayNewNote";
+import { useOpenVoice, useTrayVoice, useVoiceAvailable } from "@/hooks/useVoiceEntry";
 import { useQuitShortcut } from "@/hooks/useQuitShortcut";
 import { useAISupported } from "@/hooks/useAISupported";
 import { LicenseGate } from "@/components/license/License";
@@ -275,6 +276,13 @@ export default function JournalLayout() {
   }, [canEdit, openToday, findToday, navigate, location.pathname, sidebarOverlayOpen, setSidebarRequested]);
 
   useTrayNewNote(noteActions.createAndOpen, folderId);
+  // A voice note goes where a typed new note would: this folder, with the selected tag (#1258).
+  const voiceTarget = noteActions.newNoteTarget(folderId);
+  const voiceAvailable = useVoiceAvailable();
+  const openVoice = useOpenVoice(voiceTarget);
+  // The tray and the hotkey open the paywall when read-only; the buttons are hidden then.
+  useTrayVoice(voiceAvailable ? openVoice : undefined);
+  const onVoice = voiceAvailable && canEdit ? openVoice : undefined;
   useQuitShortcut();
 
   // Keyboard shortcuts (Cmd+K for search)
@@ -447,6 +455,7 @@ export default function JournalLayout() {
         onShareNote={openShare}
         onMoveToFolder={setMoveNote}
         onRemoveFromList={removeSharedNote}
+        onVoice={onVoice}
       />
 
       <EditorPane
@@ -517,7 +526,7 @@ export default function JournalLayout() {
         </>
       )}
 
-      {showFab && canEdit && <NewNoteFab onClick={() => void noteActions.createAndOpen(folderId)} />}
+      {showFab && canEdit && <NewNoteFab onClick={() => void noteActions.createAndOpen(folderId)} onVoice={onVoice} />}
       {showTabBar && (
         <MobileTabBar
           activeTab={tabs.activeTab}

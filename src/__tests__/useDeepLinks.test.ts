@@ -56,6 +56,14 @@ describe('useDeepLinks', () => {
         expect(mocks.navigate).toHaveBeenCalledWith('/share/alice.dotyou.cloud/n2');
     });
 
+    it('stays put when the link opens the screen already shown', async () => {
+        window.history.replaceState(null, '', '/voice');
+        await mount();
+        await act(async () => mocks.forward!(['journal://voice']));
+        expect(mocks.navigate).not.toHaveBeenCalled();
+        window.history.replaceState(null, '', '/');
+    });
+
     it('reloads the app at the route a permission grant returns to', async () => {
         const replace = vi.fn();
         vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, replace } as unknown as Location);

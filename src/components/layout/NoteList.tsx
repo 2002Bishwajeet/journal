@@ -14,6 +14,7 @@ import {
   Bot,
   Lock,
   Rss,
+  Mic,
 } from "lucide-react";
 import { useDotYouClientContext } from "@/components/auth";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,8 @@ interface NoteListProps {
   onCreateNote: () => void;
   /** The header's New button; phones hide it for the New note button (#878). */
   showNewButton?: boolean;
+  /** The header's Voice note button (#1258); set only where the native app can record one. */
+  onVoice?: () => void;
   onDeleteNote: (docId: string) => void;
   onShareNote: (note: NoteListEntry) => void;
   onMoveToFolder?: (note: NoteListEntry) => void;
@@ -86,6 +89,7 @@ export default function NoteList({
   onSelectNote,
   onCreateNote,
   showNewButton = true,
+  onVoice,
   onDeleteNote,
   onShareNote,
   onMoveToFolder,
@@ -304,6 +308,11 @@ export default function NoteList({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          {showNewButton && onVoice && (
+            <Button variant="ghost" size="icon" aria-label="Voice note" onClick={onVoice} className="size-7 text-muted-foreground hover:text-foreground pointer-coarse:size-11">
+              <Mic className="h-3.5 w-3.5" />
+            </Button>
+          )}
           {showNewButton && canEdit && (
             <Button size="sm" onClick={onCreateNote} className="relative h-7 text-xs after:absolute after:inset-x-0 after:-inset-y-2">
               <Plus className="h-3.5 w-3.5 mr-1" />

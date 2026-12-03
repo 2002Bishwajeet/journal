@@ -9,6 +9,12 @@ export function listenTrayNewNote(onNewNote: () => void): Promise<() => void> {
     return Promise.resolve(() => {});
 }
 
+/** Sent by the tray menu's "Voice note" and the voice shortcut (#1258). Returns the unlisten function. */
+export function listenTrayVoice(onVoice: () => void): Promise<() => void> {
+    void onVoice;
+    return Promise.resolve(() => {});
+}
+
 export function getLaunchAtLogin(): Promise<boolean> {
     return Promise.resolve(false);
 }
@@ -79,6 +85,10 @@ export interface QuickCaptureState {
     session: string;
     /** Why the shortcut isn't registered right now (the OS refused it), if it isn't. */
     error: string | null;
+    /** The voice-note shortcut (#1258); null while it is unset, which is the default. */
+    voiceShortcut: string | null;
+    /** Why the voice-note shortcut isn't registered, if it isn't. */
+    voiceError: string | null;
 }
 
 /** The global hotkey and its capture window (#1014). Desktop only. */
@@ -88,6 +98,10 @@ export interface QuickCapture {
     setShortcut(shortcut: string): Promise<QuickCaptureState>;
     /** Hides the capture window (Esc, or after a save). */
     hide(): Promise<void>;
+    /** Sets or, with null, clears the voice-note shortcut (#1258). Rejects with a message when the OS refuses it. */
+    setVoiceShortcut(shortcut: string | null): Promise<QuickCaptureState>;
+    /** Hides the capture window and brings the main window forward on the voice-note screen (#1258). */
+    openVoice(): Promise<void>;
 }
 
 export const quickCapture: QuickCapture | null = null;
@@ -112,8 +126,25 @@ export interface VoiceFormatterEngine {
     ): Promise<string>;
 }
 
+/** Where a voice note is saved (#1258): the folder (and tag) the user was in, like a typed new note. */
+export interface VoiceTarget {
+    folderId: string;
+    tags: string[];
+}
+
+/**
+ * The router state an in-app entry point opens the capture screen with (#1258): the mic buttons,
+ * the tray and the hotkey, which only the user can fire. Only `start: true` records at once. A link
+ * from outside the app can't set router state, so it opens the screen ready and waits for a tap.
+ */
+export interface VoiceEntry extends VoiceTarget {
+    start: boolean;
+}
+
 /** Voice notes (#1248): a speech transcript as a formatted note (native/web/voice). Native only. */
 export interface VoiceNotes {
+    /** Whether a speech engine on this device can hear (#1258): the entry points show only when it can. */
+    speechAvailable(): Promise<boolean>;
     formatTranscript(
         segments: Iterable<VoiceSegment> | AsyncIterable<VoiceSegment>,
         style: VoiceNoteStyle,
