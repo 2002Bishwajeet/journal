@@ -18,7 +18,6 @@ describe('deepLinkRoute', () => {
         ['journal://today', '/today'],
         ['journal://voice', '/voice?start=1'],
         ['journal:///voice', '/voice?start=1'],
-        ['https://journal.cloudx.run/voice', '/voice?start=1'],
         ['journal://voice?src=widget', '/voice?start=1'],
     ])('opens %s at %s', (link, route) => {
         expect(deepLinkRoute(link)).toBe(route);
@@ -33,6 +32,7 @@ describe('deepLinkRoute', () => {
         ['another auth path', 'journal://auth/other?code=1'],
         ['today on the web', 'https://journal.cloudx.run/today'],
         ['a voice sub-path', 'journal://voice/other'],
+        ['voice on the web', 'https://journal.cloudx.run/voice'],
         ['the home page', 'https://journal.cloudx.run/'],
         ['another host', `https://evil.example/share/alice.dotyou.cloud/${NOTE}`],
         ['a lookalike host', `https://journal.cloudx.run.evil.example/share/alice.dotyou.cloud/${NOTE}`],

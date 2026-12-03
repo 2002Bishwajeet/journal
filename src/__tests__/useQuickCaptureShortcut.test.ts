@@ -10,9 +10,10 @@ import type { QuickCaptureState } from '@/lib/premiumStub';
 const mocks = vi.hoisted(() => ({
     state: vi.fn<() => Promise<QuickCaptureState>>(),
     setShortcut: vi.fn<(s: string) => Promise<QuickCaptureState>>(),
+    setVoiceShortcut: vi.fn<(s: string | null) => Promise<QuickCaptureState>>(),
 }));
 
-vi.mock('@premium', () => ({ quickCapture: { state: mocks.state, setShortcut: mocks.setShortcut, setVoiceShortcut: vi.fn(), openVoice: vi.fn(), hide: vi.fn() } }));
+vi.mock('@premium', () => ({ quickCapture: { state: mocks.state, setShortcut: mocks.setShortcut, setVoiceShortcut: mocks.setVoiceShortcut, openVoice: vi.fn(), hide: vi.fn() } }));
 
 import { useQuickCaptureShortcut } from '@/hooks/useQuickCaptureShortcut';
 
@@ -33,6 +34,7 @@ const x11: QuickCaptureState = { shortcut: 'CmdOrCtrl+Shift+J', session: 'x11', 
 beforeEach(() => {
     mocks.state.mockReset();
     mocks.setShortcut.mockReset();
+    mocks.setVoiceShortcut.mockReset();
     root = createRoot(document.createElement('div'));
 });
 
@@ -85,5 +87,24 @@ describe('useQuickCaptureShortcut', () => {
         await flush();
         await act(async () => { await result.current.setShortcut('Cmd+Alt+K'); });
         expect(result.current.state?.shortcut).toBe('Cmd+Alt+K');
+    });
+
+    it('sets and clears the voice-note shortcut (#1258), keeping the old one on a refusal', async () => {
+        window.__JOURNAL_NATIVE__ = { platform: 'macos' };
+        mocks.state.mockResolvedValue(x11);
+        mocks.setVoiceShortcut.mockResolvedValueOnce({ ...x11, voiceShortcut: 'Cmd+Alt+V' });
+        await act(async () => { root.render(createElement(Probe)); });
+        await flush();
+        await act(async () => { await result.current.setVoiceShortcut('Cmd+Alt+V'); });
+        expect(result.current.state?.voiceShortcut).toBe('Cmd+Alt+V');
+
+        mocks.setVoiceShortcut.mockRejectedValueOnce('Quick capture already uses that shortcut.');
+        await act(async () => { await result.current.setVoiceShortcut('CmdOrCtrl+Shift+J').catch(() => {}); });
+        expect(result.current.state?.voiceShortcut).toBe('Cmd+Alt+V');
+
+        mocks.setVoiceShortcut.mockResolvedValueOnce(x11);
+        await act(async () => { await result.current.setVoiceShortcut(null); });
+        expect(mocks.setVoiceShortcut).toHaveBeenLastCalledWith(null);
+        expect(result.current.state?.voiceShortcut).toBeNull();
     });
 });

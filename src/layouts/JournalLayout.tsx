@@ -50,7 +50,7 @@ import MoveToFolderDialog from "@/components/modals/MoveToFolderDialog";
 const SettingsModal = lazy(() => import("@/components/modals/SettingsModal"));
 const ShareNoteDialog = lazy(() => import("@/components/modals/ShareNoteDialog"));
 import { viewLabel } from "@/helpers/viewLabel";
-import { PSEUDO_FOLDERS } from "@/lib/homebase/config";
+import { MAIN_FOLDER_ID, PSEUDO_FOLDERS } from "@/lib/homebase/config";
 import type { NoteListEntry } from "@/types";
 import { useNotes } from "@/hooks/useNotes";
 import { getMobilePane, showNewNoteFab } from "@/layouts/mobilePane";
@@ -72,7 +72,7 @@ import { overlayEntryOpen, useOverlayHistory } from "@/hooks/useOverlayHistory";
 import { useAutoWhatsNew } from "@/hooks/useWhatsNew";
 import WhatsNewDialog from "@/components/modals/WhatsNewDialog";
 import LeftoverResetDialog from "@/components/modals/LeftoverResetDialog";
-import { useFolders, isUnknownFolderRoute, findOrCreateFolderByName } from "@/hooks/useFolders";
+import { useFolders, isUnknownFolderRoute, findOrCreateFolderByName, resolveNoteFolderId } from "@/hooks/useFolders";
 import { useThemePreference } from "@/hooks/useThemePreference";
 import { useEditorAppearance } from "@/hooks/useEditorAppearance";
 import { useDailySnapshotPrune } from "@/hooks/useDailySnapshotPrune";
@@ -278,7 +278,10 @@ export default function JournalLayout() {
   useTrayNewNote(noteActions.createAndOpen, folderId);
   useTrayVoice();
   const openVoice = useOpenVoice();
-  const onVoice = useVoiceAvailable() ? openVoice : undefined;
+  const voiceAvailable = useVoiceAvailable();
+  // A voice note is saved to Main (#1250), so the list offers one only where a new note goes there too.
+  const voiceGoesHere = !selectedTag && resolveNoteFolderId(folderId, folders) === MAIN_FOLDER_ID;
+  const onVoice = canEdit && voiceAvailable && voiceGoesHere ? openVoice : undefined;
   useQuitShortcut();
 
   // Keyboard shortcuts (Cmd+K for search)

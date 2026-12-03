@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Mic, Plus } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { haptic } from "@/lib/haptics";
 
 const LONG_PRESS_MS = 450;
@@ -33,11 +33,11 @@ export function NewNoteFab({ onClick, onVoice }: { onClick: () => void; onVoice?
   };
   const endPress = () => clearTimeout(pressTimer.current);
 
-  const tap = (e: MouseEvent) => {
-    // The popover trigger would toggle the menu on a click; only a long press opens it.
-    e.preventDefault();
+  const tap = () => {
     // The release that ends a long press is not a tap; the menu stays up.
-    if (!longPressed.current) onClick();
+    const wasLongPress = longPressed.current;
+    longPressed.current = false;
+    if (!wasLongPress) onClick();
   };
 
   const button = (
@@ -59,7 +59,7 @@ export function NewNoteFab({ onClick, onVoice }: { onClick: () => void; onVoice?
 
   return (
     <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-      <PopoverTrigger asChild>{button}</PopoverTrigger>
+      <PopoverAnchor asChild>{button}</PopoverAnchor>
       <PopoverContent side="top" align="end" className="w-48 p-1">
         <button
           type="button"

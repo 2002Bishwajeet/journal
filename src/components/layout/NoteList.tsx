@@ -309,7 +309,7 @@ export default function NoteList({
             </DropdownMenuContent>
           </DropdownMenu>
           {showNewButton && onVoice && (
-            <Button variant="ghost" size="icon" aria-label="Voice note" onClick={onVoice} className="size-7 text-muted-foreground hover:text-foreground">
+            <Button variant="ghost" size="icon" aria-label="Voice note" onClick={onVoice} className="size-7 text-muted-foreground hover:text-foreground pointer-coarse:size-11">
               <Mic className="h-3.5 w-3.5" />
             </Button>
           )}

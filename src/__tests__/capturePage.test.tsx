@@ -14,10 +14,12 @@ import { MAIN_FOLDER_ID } from "@/lib/homebase";
 const mocks = vi.hoisted(() => ({
   hide: vi.fn(async () => {}),
   createNoteWithContent: vi.fn(async () => ({ docId: "new", folderId: "main" })),
+  openVoice: vi.fn(async () => {}),
+  voiceAvailable: false,
 }));
 
-vi.mock("@premium", () => ({ quickCapture: { state: vi.fn(), setShortcut: vi.fn(), setVoiceShortcut: vi.fn(), openVoice: vi.fn(), hide: mocks.hide } }));
-vi.mock("@/hooks/useVoiceEntry", () => ({ useVoiceAvailable: () => false }));
+vi.mock("@premium", () => ({ quickCapture: { state: vi.fn(), setShortcut: vi.fn(), setVoiceShortcut: vi.fn(), openVoice: mocks.openVoice, hide: mocks.hide } }));
+vi.mock("@/hooks/useVoiceEntry", () => ({ useVoiceAvailable: () => mocks.voiceAvailable }));
 vi.mock("@/hooks/useNotes", () => ({
   useNotes: () => ({ createNoteWithContent: { mutateAsync: mocks.createNoteWithContent } }),
 }));
@@ -93,5 +95,17 @@ describe("CapturePage in the desktop app", () => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(document.activeElement).toBe(field());
+  });
+
+  it("has no mic button without a speech engine", () => {
+    expect(container.querySelector('button[aria-label="Voice note"]')).toBeNull();
+  });
+
+  it("the mic button (#1258) opens the voice note in the main window", async () => {
+    mocks.voiceAvailable = true;
+    await act(async () => root.render(<CapturePage />));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Voice note"]')!.click());
+    expect(mocks.openVoice).toHaveBeenCalledTimes(1);
+    mocks.voiceAvailable = false;
   });
 });

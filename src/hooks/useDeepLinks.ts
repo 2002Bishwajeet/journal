@@ -24,8 +24,11 @@ export function useDeepLinks(): void {
             sessionStorage.setItem(HANDLED_KEY, url);
             // Back from a permission grant the app loads afresh, as it did when the page navigated the
             // web view away: the publish dialog and Diagnostics read their resume flags at mount.
-            if (permissionReturnRoute(url)) window.location.replace(deepLinkRoute(url)!);
-            else navigate(deepLinkRoute(url)!);
+            const route = deepLinkRoute(url)!;
+            if (permissionReturnRoute(url)) window.location.replace(route);
+            // Already on that screen (journal://voice while recording, #1258): a push would make Back need two presses.
+            else if (route.split('?')[0] === window.location.pathname) navigate(route, { replace: true });
+            else navigate(route);
         };
 
         import('@tauri-apps/plugin-deep-link')

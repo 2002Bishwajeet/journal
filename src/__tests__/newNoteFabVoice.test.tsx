@@ -64,6 +64,17 @@ describe('New note button long press', () => {
         expect(onClick).not.toHaveBeenCalled();
     });
 
+    it('a click after a long press (Esc, then Enter) creates a note', async () => {
+        await act(async () => { root.render(createElement(NewNoteFab, { onClick, onVoice })); });
+        await pointer('pointerdown');
+        await act(async () => { vi.advanceTimersByTime(600); });
+        await pointer('pointerup');
+        await click();
+        expect(onClick).not.toHaveBeenCalled();
+        await click();
+        expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
     it('has no long press without a voice handler', async () => {
         await act(async () => { root.render(createElement(NewNoteFab, { onClick })); });
         await pointer('pointerdown');
