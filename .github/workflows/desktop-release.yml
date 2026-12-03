@@ -68,22 +68,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # `voice-llama`: the on-device voice-note formatter (llama.cpp, #1257), built with cmake
+        # and a C++ compiler; CPU on Windows and Linux, Metal on the Mac.
         include:
           - os: macos-latest
-            args: --target universal-apple-darwin --config src-tauri/tauri.macos-release.conf.json
+            args: --target universal-apple-darwin --config src-tauri/tauri.macos-release.conf.json --features voice-llama
             secrets: APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_PRIVATE_KEY
           - os: windows-latest
-            args: --bundles nsis,msi
+            args: --bundles nsis,msi --features voice-llama
           # 22.04: an AppImage runs on distributions with this glibc or newer.
           - os: ubuntu-22.04
-            args: --bundles appimage,deb
+            args: --bundles appimage,deb --features voice-llama
           # ARM64 (#1484). `arch` names the assets: tauri-action would call the ARM AppImage
           # aarch64 and the .deb arm64, so both get arm64.
+          # No `voice-llama`: llama.cpp needs clang-cl on Windows ARM, not MSVC (#1545).
           - os: windows-11-arm
             args: --bundles nsis,msi
             arch: arm64
           - os: ubuntu-22.04-arm
-            args: --bundles appimage,deb
+            args: --bundles appimage,deb --features voice-llama
             arch: arm64
     runs-on: ${{ matrix.os }}
     permissions:

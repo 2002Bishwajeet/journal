@@ -83,13 +83,13 @@ android-native-keyring-store = "1"
 # rustls-platform-verifier panics there until it's initialised with the JVM.
 webpki-roots = "1"
 
-# The voice-note formatter on Metal (#1257): macOS now, iOS with #1254.
-llama-cpp-2 = { version = "0.1", optional = true, default-features = false, features = ["metal"] }
 # Objective-C runtime calls for hide_form_accessory_bar() and
 # allow_swipe_navigation() in lib.rs. Already in the tree through wry; listed so
 # lib.rs can name it.
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 objc2 = "0.6"
+# The voice-note formatter on Metal (#1257): macOS now, iOS with #1254.
+llama-cpp-2 = { version = "0.1", optional = true, default-features = false, features = ["metal"] }
 
 # macOS notification actions and the daily reminder, used by native/ (#1123): UserNotifications
 # called directly for the actions, per-note threads, calendar triggers and the click delegate.
