@@ -147,6 +147,16 @@ describe('the sealed query cache', () => {
         expect(keyRequests()).toBe(1);
     });
 
+    it('asks the keychain once on a page that opens no database, as the sign-in page (#1539)', async () => {
+        const { loadStoreKeyNow } = await import('@/lib/db/databaseKey');
+        await loadStoreKeyNow();
+        expect(keyRequests()).toBe(1);
+
+        await openDatabase();
+        await loadStoreKeyNow();
+        expect(keyRequests()).toBe(2);
+    });
+
     it('fails closed with the app lock on: nothing restored, nothing written', async () => {
         const { key, storage } = await queryCache();
         await openDatabase();

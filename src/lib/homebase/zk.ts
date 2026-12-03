@@ -8,7 +8,7 @@ import {
     setZkKeyStorage,
     type DotYouClient,
 } from '@homebase-id/js-lib/core';
-import { loadStoreKey, usesEncryptedDatabase } from '@/lib/db/databaseKey';
+import { loadStoreKeyNow, usesEncryptedDatabase } from '@/lib/db/databaseKey';
 import { seal, unseal } from '@/lib/db/sealed';
 import { JOURNAL_PRIVATE_DRIVE } from './config';
 
@@ -34,7 +34,7 @@ const loadDeviceKey = () =>
         return (await get<CryptoKey>(DEVICE_KEY))!;
     })());
 
-const atRestKey = () => (usesEncryptedDatabase() ? loadStoreKey() : loadDeviceKey());
+const atRestKey = () => (usesEncryptedDatabase() ? loadStoreKeyNow() : loadDeviceKey());
 
 setZkKeyStorage({
     async get(name) {

@@ -1,7 +1,7 @@
 import type { DotYouClient } from '@homebase-id/js-lib/core';
 import { JOURNAL_PEER_SUBSCRIPTION_ID } from './config';
 
-const PATH = '/notify/peer/subscriptions/push-notification';
+const PATH = '/peer/notify/subscriptions/push-notification';
 
 export interface PeerPushSubscription {
     identity: string;
@@ -9,7 +9,7 @@ export interface PeerPushSubscription {
 }
 
 /**
- * Subscriptions to a connection's peer push (odin-core `/notify/peer`). The server accepts a
+ * Subscriptions to a connection's peer push (odin-core `/api/v2/peer/notify`). The server accepts a
  * standalone push from a connection only if the recipient subscribed to it with the same id.
  * Needs the `SendPushNotifications` app permission.
  */

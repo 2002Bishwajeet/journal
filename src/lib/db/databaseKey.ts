@@ -180,6 +180,7 @@ const deriveLocalKeys = async (bytes: Uint8Array<ArrayBuffer>): Promise<LocalKey
  */
 export async function loadDatabaseKey(encrypted = usesEncryptedDatabase()): Promise<CryptoKey | null> {
   if (!encrypted) return null;
+  keyAsked = true;
   const bytes = loadKeyBytes();
   const derived = bytes.then(deriveLocalKeys);
   derived.catch(() => {});
@@ -198,6 +199,16 @@ export async function loadDatabaseKey(encrypted = usesEncryptedDatabase()): Prom
  */
 export function loadStoreKey(): Promise<CryptoKey> {
   return localKeys.then((keys) => keys.store);
+}
+
+let keyAsked = false;
+
+/**
+ * The store key on a page that may open no database, as the sign-in page (#1539): it asks the
+ * keychain itself when nothing on this page has, where loadStoreKey would wait forever.
+ */
+export function loadStoreKeyNow(): Promise<CryptoKey> {
+  return keyAsked ? loadStoreKey() : loadDatabaseKey().then(loadStoreKey);
 }
 
 /**
