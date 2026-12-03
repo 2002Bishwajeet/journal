@@ -30,7 +30,7 @@ import { stringGuidsEqual } from '@homebase-id/js-lib/helpers';
 import { documentBroadcast } from '@/lib/broadcast';
 import { suspendLiveQueries } from '@/hooks/useLiveQuery';
 import type { SyncService } from '../SyncService';
-import type { SyncContext } from './context';
+import { notesProviderOf, type SyncContext } from './context';
 import { hasChangesMissingFrom, mergeYjsDocuments, ownersFolderId, resolveNoteFolderId } from './merge';
 import { isDismissedPeerNote } from './peerNotes';
 import { onZkDrive } from '../noteDrive';
@@ -130,11 +130,7 @@ export async function pullChanges(
         for (const id of await getPullRetriesDue()) {
             if (seen.has(id)) continue;
             try {
-                const record = await getSyncRecord(id);
-                // A failed first pull left no record: look on both drives, the zero-knowledge one first
-                const zkHeader = onZkDrive(record) ? await ctx.zkNotesProvider.getNote(id, record?.authorOdinId, { decrypt: false }) : null;
-                const zk = !!zkHeader;
-                const header = zkHeader ?? (record?.zkDrive ? null : await ctx.notesProvider.getNote(id, record?.authorOdinId, { decrypt: false }));
+                const { header, zk } = await findRemoteNote(ctx, id, await getSyncRecord(id));
                 if (!header) {
                     // Gone remotely; its deletion arrives through the normal pull
                     await resolveSyncErrorsForEntity(id);
@@ -268,6 +264,20 @@ function lostNamedViewers(content: NoteFileContent, acl: AccessControlList | und
 }
 
 /**
+ * A note's file on the server, by uniqueId (#1540): on the zero-knowledge drive when it may be
+ * there (a note with no record yet may be on either), else on the journal drive.
+ */
+export async function findRemoteNote(
+    ctx: SyncContext,
+    uniqueId: string,
+    record: SyncRecord | null,
+): Promise<{ header: HomebaseFile<NoteFileContent> | null; zk: boolean }> {
+    const zkHeader = onZkDrive(record) ? await ctx.zkNotesProvider.getNote(uniqueId, record?.authorOdinId, { decrypt: false }) : null;
+    if (zkHeader || record?.zkDrive) return { header: zkHeader, zk: true };
+    return { header: await ctx.notesProvider.getNote(uniqueId, record?.authorOdinId, { decrypt: false }), zk: false };
+}
+
+/**
  * Handle a remote note (create, update, or merge).
  * Uses Yjs CRDT merge for conflict resolution.
  * `zk`: the file is on the zero-knowledge drive (#1540).
@@ -283,7 +293,7 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
     if (existingRecord?.syncStatus === 'pending_delete') return;
     // The journal drive's file of a note on the zero-knowledge drive is its public copy
     if (!zk && (remoteFile.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || existingRecord?.zkDrive)) return;
-    const notesProvider = zk ? ctx.zkNotesProvider : ctx.notesProvider;
+    const notesProvider = notesProviderOf(ctx, zk);
 
     // Share-circle members can write anywhere on the owner's drive (#730), and a peer
     // update keeps the creator as sender: a note new here that someone else created
@@ -488,7 +498,7 @@ export async function handleDeletedNote(deleted: DeletedFileRef, zk = false): Pr
     const uniqueId = deleted.fileMetadata.appData.uniqueId;
     if (!uniqueId) return;
     // A deleted public copy: the note itself is on the zero-knowledge drive
-    if (!zk && (deleted.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || (await getSyncRecord(uniqueId))?.zkDrive)) return;
+    if (!zk && (deleted.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || (isZkEnabled() && (await getSyncRecord(uniqueId))?.zkDrive))) return;
 
     await deleteSearchIndexEntry(uniqueId);
     await deleteDocumentUpdates(uniqueId);

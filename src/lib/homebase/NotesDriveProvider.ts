@@ -58,8 +58,6 @@ export interface ImageUploadData {
     naturalSize?: ImageSize;
 }
 
-const OWNER_ONLY: AccessControlList = { requiredSecurityGroup: SecurityGroupType.Owner };
-
 /** A card with no keys is left out of the public header content entirely. */
 const nonEmptyCard = (card: PublicCard): PublicCard | undefined =>
     Object.keys(card).length > 0 ? card : undefined;
@@ -102,6 +100,11 @@ export class NotesDriveProvider {
         this.#drive = drive;
         this.#zk = drivesEqual(drive, JOURNAL_PRIVATE_DRIVE);
         this.#dataType = publicCopy ? PUBLIC_COPY_DATA_TYPE : JOURNAL_DATA_TYPE;
+    }
+
+    /** The note's ACL; on the zero-knowledge drive never public, as its public copy is what's shared. */
+    #acl(content: Parameters<typeof noteAcl>[0]) {
+        return noteAcl(this.#zk ? { ...content, isPublic: false } : content);
     }
 
     /**
@@ -309,7 +312,7 @@ export class NotesDriveProvider {
             allowDistribution: false,
             appData: this.#appData(uniqueId, metadata, JSON.stringify(noteFileContent(metadata))),
             isEncrypted,
-            accessControlList: this.#zk ? OWNER_ONLY : noteAcl(metadata),
+            accessControlList: this.#acl(metadata),
         };
 
         const instructionSet: UploadInstructionSet = {
@@ -433,7 +436,7 @@ export class NotesDriveProvider {
             // A public note is stored Anonymous + unencrypted (see makeNotePublic).
             // Editing one must NOT re-encrypt it or revert the ACL to Owner, or the
             // share breaks and the SDK tries to encrypt with a key the file lacks.
-            accessControlList: this.#zk ? OWNER_ONLY : noteAcl(metadata),
+            accessControlList: this.#acl(metadata),
         };
 
         // A peer update is addressed by globalTransitId, not fileId; without it the
@@ -658,8 +661,7 @@ export class NotesDriveProvider {
                 content: JSON.stringify(existingContent),
             },
             isEncrypted,
-            // A public note on the zero-knowledge drive is only flagged so: its public copy is what's shared
-            accessControlList: this.#zk ? OWNER_ONLY : noteAcl(existingContent),
+            accessControlList: this.#acl(existingContent),
         };
 
         // UpdateLocalInstructionSet for patchFile
@@ -728,12 +730,14 @@ export class NotesDriveProvider {
     async #writePublicCopy(uniqueId: string, fileId: string, metadata: DocumentMetadata, yjsBlob: Uint8Array | undefined): Promise<void> {
         const copies = new NotesDriveProvider(this.#dotYouClient, JOURNAL_DRIVE, true);
         const publicMetadata = { ...metadata, isPublic: true };
-        const existing = await this.#publicCopy(uniqueId);
+        const [existing, header] = await Promise.all([
+            this.#publicCopy(uniqueId),
+            getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: false }),
+        ]);
         const copy = existing
             ? { fileId: existing.fileId, versionTag: existing.fileMetadata.versionTag, keys: (existing.fileMetadata.payloads ?? []).map((p) => p.key) }
             : { ...(await copies.createNote(uniqueId, publicMetadata)), keys: [] as string[] };
 
-        const header = await getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: false });
         if (!header) throw new Error(`Note ${uniqueId} not found`);
         const isImage = (key: string) => key !== PAYLOAD_KEY_CONTENT && key !== PAYLOAD_KEY_CARD_IMAGE;
         const images = (header.fileMetadata.payloads ?? []).map((p) => p.key).filter(isImage);

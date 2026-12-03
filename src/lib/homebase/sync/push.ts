@@ -28,7 +28,7 @@ import { collectImageRefs } from '@/lib/yjs/imageRefs';
 import { ydocFromUpdates } from '@/lib/yjs/loadDoc';
 import type { FolderFile, SyncRecord, SyncProgress } from '@/types';
 import type { SyncService } from '../SyncService';
-import type { SyncContext } from './context';
+import { notesProviderOf, type SyncContext } from './context';
 import { mergeYjsDocuments, ownersFolderId, resolveNoteFolderId } from './merge';
 import { isViewOnly } from '../shareTargets';
 import { onZkDrive } from '../noteDrive';
@@ -230,7 +230,7 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
     }
     // A device opted in that holds no drive key yet creates new notes on the journal drive
     const zk = onZkDrive(record, doc.metadata) && (!!record.zkDrive || (await zkDriveReady()));
-    const notesProvider = zk ? ctx.zkNotesProvider : ctx.notesProvider;
+    const notesProvider = notesProviderOf(ctx, zk);
 
     // A note the host can only view never sends a peer update (#897): the editor is read-only
     // too, so anything here came from the owner. Mark it synced so it doesn't stay pending.

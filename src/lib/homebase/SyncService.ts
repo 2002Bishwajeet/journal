@@ -20,7 +20,7 @@ import { onZkDrive } from './noteDrive';
 import type { SyncRecord, SyncProgress } from '@/types';
 import { documentBroadcast } from '@/lib/broadcast';
 import type { OnlineContextType } from '@/contexts/OnlineContext';
-import type { SyncContext } from './sync/context';
+import { notesProviderOf, type SyncContext } from './sync/context';
 import * as peer from './sync/peerNotes';
 import * as pull from './sync/pull';
 import * as push from './sync/push';
@@ -111,7 +111,7 @@ export class SyncService {
 
     /** The journal drive's, or with `zk` the zero-knowledge drive's (#1540). */
     getNoteProvider(zk = false): NotesDriveProvider {
-        return zk ? this.#ctx.zkNotesProvider : this.#ctx.notesProvider;
+        return notesProviderOf(this.#ctx, zk);
     }
 
     async ensurePeerNoteContent(
@@ -258,6 +258,11 @@ export class SyncService {
      */
     supersedeNoteHeaders(docId: string, updated: number): void {
         this.#ctx.supersededNoteHeaders.set(docId, updated);
+    }
+
+    /** A note's file on the server, on whichever drive it is (#1540). */
+    async findRemoteNote(docId: string) {
+        return pull.findRemoteNote(this.#ctx, docId, await getSyncRecord(docId));
     }
 
     /** `zk`: the file is on the zero-knowledge drive (#1540). */

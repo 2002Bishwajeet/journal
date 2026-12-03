@@ -279,7 +279,7 @@ export class FolderDriveProvider {
         // No fileId: the folder file was never uploaded, but its notes may have been
         if (fileId) await deleteFile(this.#dotYouClient, JOURNAL_DRIVE, fileId);
         // Notes are uploaded with groupId = the folder's uniqueId, not its fileId
-        for (const drive of noteDrives) await deleteFilesByGroupId(this.#dotYouClient, drive, [uniqueId]);
+        await Promise.all(noteDrives.map((drive) => deleteFilesByGroupId(this.#dotYouClient, drive, [uniqueId])));
     }
 
 

@@ -15,7 +15,10 @@ const mocks = vi.hoisted(() => ({
     sync: {} as { syncStatus: SyncStatus; lastSyncResult: SyncResult | null },
     online: { isOnline: true },
 }));
-const syncService = { getNoteProvider: () => ({ getNote: mocks.getNote }), handleRemoteNote: mocks.handleRemoteNote };
+const syncService = {
+    findRemoteNote: async (id: string) => ({ header: await mocks.getNote(id, undefined, { decrypt: false }), zk: false }),
+    handleRemoteNote: mocks.handleRemoteNote,
+};
 vi.mock('@/hooks/useSyncService', () => ({ useSyncService: () => ({ ...mocks.sync, syncService }) }));
 vi.mock('@/hooks/useOnlineContext', () => ({ useOnlineContext: () => mocks.online }));
 vi.mock('@/lib/db/queries/documents', () => ({ getSearchIndexEntry: mocks.getSearchIndexEntry }));
@@ -82,7 +85,7 @@ describe('useMissingNotePull', () => {
     it('after the sync, fetches the one note by id and stays loading until it is listed', async () => {
         const probe = await mount();
         expect(mocks.getNote).toHaveBeenCalledWith(NOTE, undefined, { decrypt: false });
-        expect(mocks.handleRemoteNote).toHaveBeenCalledWith(HEADER);
+        expect(mocks.handleRemoteNote).toHaveBeenCalledWith(HEADER, false);
         expect(probe.state()).toBe('loading');
 
         await probe.update({ isLocal: true });

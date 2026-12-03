@@ -61,13 +61,15 @@ export class InboxProcessor {
 
 
         // process both at the same time. not much changes while we are offline.
-        const results = await this.findChangesSince(
-            [FOLDER_FILE_TYPE, JOURNAL_FILE_TYPE, COLLABORATION_INVITE_FILE_TYPE],
-            sinceTime,
-        );
-        const zkNotes = isZkEnabled()
-            ? await this.findChangesSince([JOURNAL_FILE_TYPE], lastZkSyncTime ? lastZkSyncTime - BUFFER_MS : undefined, JOURNAL_PRIVATE_DRIVE) as (HomebaseFile<string> | DeletedHomebaseFile)[]
-            : [];
+        const [results, zkNotes] = await Promise.all([
+            this.findChangesSince(
+                [FOLDER_FILE_TYPE, JOURNAL_FILE_TYPE, COLLABORATION_INVITE_FILE_TYPE],
+                sinceTime,
+            ),
+            isZkEnabled()
+                ? this.findChangesSince([JOURNAL_FILE_TYPE], lastZkSyncTime ? lastZkSyncTime - BUFFER_MS : undefined, JOURNAL_PRIVATE_DRIVE) as Promise<(HomebaseFile<string> | DeletedHomebaseFile)[]>
+                : [],
+        ]);
 
         // Process and separate folder and note changes
         const folders: (HomebaseFile<string> | DeletedHomebaseFile)[] = [];

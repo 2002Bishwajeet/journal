@@ -46,11 +46,11 @@ function StageImage({ src, alt, edits }: { src: string; alt: string; edits: Imag
   return hasEdits(edits) ? (
     // The edited box fits the stage; the image fills the frame's layer
     <EditedImage edits={edits} maxHeight="var(--viewer-max-h)">
-      {isAttachment && drive ? (
+      {isAttachment ? (
         <OdinImage
           dotYouClient={dotYouClient}
           odinId={owner}
-          targetDrive={drive}
+          targetDrive={drive!}
           fileId={fileId}
           fileKey={fileKey}
           alt={alt}
@@ -61,11 +61,11 @@ function StageImage({ src, alt, edits }: { src: string; alt: string; edits: Imag
         <img src={src} alt={alt} className="block h-full w-full" />
       )}
     </EditedImage>
-  ) : isAttachment && drive ? (
+  ) : isAttachment ? (
     <OdinImage
       dotYouClient={dotYouClient}
       odinId={owner}
-      targetDrive={drive}
+      targetDrive={drive!}
       fileId={fileId}
       fileKey={fileKey}
       alt={alt}

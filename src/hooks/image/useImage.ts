@@ -172,13 +172,10 @@ export const useImage = (props: {
     const fetchDataPromise = async () => {
       let url: string;
 
-      if (odinId === localHost && header) {
-        url = await imageUrlWithHeader(dotYouClient, imageDrive, imageFileId, imageFileKey, header, size, preferObjectUrl);
-        return { url, naturalSize };
-      }
-
       if (odinId === localHost) {
-        url = await getDecryptedImageUrl(
+        url = header
+          ? await imageUrlWithHeader(dotYouClient, imageDrive, imageFileId, imageFileKey, header, size, preferObjectUrl)
+          : await getDecryptedImageUrl(
           dotYouClient,
           imageDrive,
           imageFileId,

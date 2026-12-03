@@ -16,8 +16,8 @@ export function useFileDrive(fileId: string | undefined): TargetDrive | undefine
         enabled: zk && !!fileId,
         // A file never changes drives
         staleTime: Infinity,
-        // No record names it yet (a pull writes the note before its record): look again
-        refetchInterval: (query) => (query.state.data === null ? 2000 : false),
+        // No record names it yet (a pull writes the note before its record): look again for a minute
+        refetchInterval: (query) => (query.state.data === null && query.state.dataUpdateCount < 30 ? 2000 : false),
     });
     if (!zk) return JOURNAL_DRIVE;
     return isPending ? undefined : data ? JOURNAL_PRIVATE_DRIVE : JOURNAL_DRIVE;
