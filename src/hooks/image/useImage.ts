@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 
-import { type ImageSize, type TargetDrive, DotYouClient, type SystemFileType } from '@homebase-id/js-lib/core';
+import { type ImageSize, type TargetDrive, DotYouClient, type SystemFileType, type PayloadFileHeader } from '@homebase-id/js-lib/core';
 import { getDecryptedImageUrl } from '@homebase-id/js-lib/media';
 import {
   getDecryptedImageUrlOverPeer,
   getDecryptedImageUrlOverPeerByGlobalTransitId,
 } from '@homebase-id/js-lib/peer';
 import { usePeerAccess } from '@/hooks/usePeerAccess';
+import { imageUrlWithHeader } from '@/lib/images/readWithHeader';
 
 interface ImageData {
   url: string;
@@ -58,6 +59,8 @@ export const useImage = (props: {
   systemFileType?: SystemFileType;
   lastModified?: number;
   preferObjectUrl?: boolean;
+  /** The file's header, for a file on the zero-knowledge drive (#1540) */
+  header?: PayloadFileHeader;
 }): { fetch: UseQueryResult<ImageData | undefined, Error> } => {
   const {
     dotYouClient,
@@ -72,6 +75,7 @@ export const useImage = (props: {
     systemFileType,
     lastModified,
     preferObjectUrl,
+    header,
   } = props;
 
   const localHost = dotYouClient.getHostIdentity();
@@ -167,6 +171,11 @@ export const useImage = (props: {
 
     const fetchDataPromise = async () => {
       let url: string;
+
+      if (odinId === localHost && header) {
+        url = await imageUrlWithHeader(dotYouClient, imageDrive, imageFileId, imageFileKey, header, size, preferObjectUrl);
+        return { url, naturalSize };
+      }
 
       if (odinId === localHost) {
         url = await getDecryptedImageUrl(

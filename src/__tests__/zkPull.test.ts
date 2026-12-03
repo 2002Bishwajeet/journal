@@ -7,14 +7,15 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createTestDatabase, closeTestDatabase, resetTestDatabase } from './testDb';
-import { getNotesForListByTag, getSyncRecord, saveDocumentUpdate, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
+import { getNotesForListByTag, getSyncRecord, getUnresolvedSyncErrors, saveDocumentUpdate, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
 import { fakeDotYouClient, fakeOnlineContext } from './fakes';
 
 vi.mock('@/lib/db/pglite', () => import('./pgliteMock'));
 import { setTestDb } from './pgliteMock';
 
-const { mockDsr, mockGetNotePayload, mockCreateNote, drives, zk } = vi.hoisted(() => ({
+const { mockDsr, mockGetNotePayload, mockCreateNote, mockProcessChanges, drives, zk } = vi.hoisted(() => ({
     mockDsr: vi.fn(),
+    mockProcessChanges: vi.fn(),
     mockGetNotePayload: vi.fn(),
     mockCreateNote: vi.fn(),
     drives: [] as string[],
@@ -42,7 +43,7 @@ vi.mock('@/lib/homebase/FolderDriveProvider', () => ({
     FolderDriveProvider: class FolderDriveProvider { constructor() {} },
 }));
 vi.mock('@/lib/homebase/InboxProcessor', () => ({
-    InboxProcessor: class InboxProcessor { constructor() {} },
+    InboxProcessor: class InboxProcessor { processChanges = mockProcessChanges; },
 }));
 
 import { SyncService } from '@/lib/homebase/SyncService';
@@ -50,8 +51,8 @@ import { JOURNAL_PRIVATE_DRIVE, MAIN_FOLDER_ID } from '@/lib/homebase/config';
 import type { DocumentMetadata } from '@/types';
 
 const NOTE_ID = '15401540-1540-4154-8154-000000000001';
-const header = (fileId: string) =>
-    ({ fileId, fileMetadata: { versionTag: `${fileId}-v1`, updated: 1, created: 1, appData: { uniqueId: NOTE_ID, groupId: MAIN_FOLDER_ID } } }) as never;
+const header = (fileId: string, uniqueId = NOTE_ID) =>
+    ({ fileId, fileMetadata: { versionTag: `${fileId}-v1`, updated: 1, created: 1, appData: { uniqueId, groupId: MAIN_FOLDER_ID } } }) as never;
 const sync = () => new SyncService(fakeDotYouClient(), fakeOnlineContext());
 
 beforeAll(async () => {
@@ -89,6 +90,25 @@ describe('pulling notes on the zero-knowledge drive', () => {
 
         expect(mockDsr).not.toHaveBeenCalled();
         expect((await getSyncRecord(NOTE_ID))?.remoteFileId).toBe('zk-file');
+    });
+
+    it('pulls the rest of a page when one file on it will not open', async () => {
+        const UNREADABLE_ID = '15401540-1540-4154-8154-000000000002';
+        // A file whose key header won't open comes back with no content
+        mockDsr.mockImplementation(async (file: { fileId: string }) => (file.fileId === 'unreadable' ? null : { title: 'Diary', tags: [] }));
+        mockProcessChanges.mockResolvedValue({
+            folders: [],
+            notes: [],
+            zkNotes: [header('unreadable', UNREADABLE_ID), header('zk-file')],
+            invitations: [],
+        });
+
+        const { notes } = await sync().pullChanges();
+
+        expect(notes).toBe(1);
+        expect((await getSyncRecord(NOTE_ID))?.zkDrive).toBe(true);
+        expect(await getSyncRecord(UNREADABLE_ID)).toBeNull();
+        expect((await getUnresolvedSyncErrors()).map((e) => e.entityId)).toEqual([UNREADABLE_ID]);
     });
 });
 

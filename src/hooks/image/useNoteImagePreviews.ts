@@ -1,7 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { getFileHeader, type TargetDrive } from '@homebase-id/js-lib/core';
+import { getFileHeader, type DotYouClient, type TargetDrive } from '@homebase-id/js-lib/core';
 import { useDotYouClientContext } from '@/components/auth';
 import { payloadPreviews, type PayloadPreview } from '@/lib/images/imageSize';
+
+/** One read of a note file's header, shared by its images' previews and reads. */
+const noteFileHeader = (dotYouClient: DotYouClient, fileId: string | undefined, drive: TargetDrive | undefined) => ({
+    queryKey: ['noteFileHeader', dotYouClient.getHostIdentity(), fileId],
+    queryFn: () => getFileHeader(dotYouClient, drive!, fileId!, { decrypt: true }),
+    enabled: !!fileId && !!drive,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+});
 
 /**
  * The tiny thumbnail, size and thumbnail sizes of every image payload on a note file (#1387),
@@ -12,13 +21,17 @@ import { payloadPreviews, type PayloadPreview } from '@/lib/images/imageSize';
 export function useNoteImagePreviews(fileId: string | undefined, drive: TargetDrive | undefined): Record<string, PayloadPreview> | undefined {
     const dotYouClient = useDotYouClientContext();
     return useQuery({
-        queryKey: ['noteImagePreviews', dotYouClient.getHostIdentity(), fileId],
-        queryFn: async () => {
-            const header = await getFileHeader(dotYouClient, drive!, fileId!, { decrypt: true });
-            return payloadPreviews(header?.fileMetadata.payloads);
-        },
-        enabled: !!fileId && !!drive,
-        staleTime: 5 * 60 * 1000,
-        retry: false,
+        ...noteFileHeader(dotYouClient, fileId, drive),
+        select: (header) => payloadPreviews(header?.fileMetadata.payloads),
     }).data;
+}
+
+/**
+ * The header a note file's image reads pass on (#1540): on the zero-knowledge drive a read
+ * gets no key header with its bytes, so without it each read GETs the header first. `fileId`
+ * is undefined for a file that needs none; `isLoading` holds the reads until it is here.
+ */
+export function useNoteFileHeader(dotYouClient: DotYouClient, fileId: string | undefined, drive: TargetDrive | undefined) {
+    const { data, isLoading } = useQuery(noteFileHeader(dotYouClient, fileId, drive));
+    return { header: data ?? undefined, isLoading };
 }

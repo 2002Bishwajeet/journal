@@ -59,6 +59,7 @@ export const OdinPreviewImage = forwardRef(
       lastModified,
       probablyEncrypted,
       preferObjectUrl,
+      header,
       ...props
     }: OdinPreviewImageProps,
     ref: React.Ref<HTMLImageElement>
@@ -92,7 +93,8 @@ export const OdinPreviewImage = forwardRef(
       globalTransitId,
       fileKey,
       targetDrive,
-      systemFileType
+      systemFileType,
+      header
     );
 
     // Error handling

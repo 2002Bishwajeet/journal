@@ -624,7 +624,8 @@ export class NotesDriveProvider {
         const payloadKey = `${PAYLOAD_KEY_IMAGE_PREFIX}${nextIdx}`;
         const { payload, thumbnails } = await buildImagePayload(
             image.file,
-            image.filename,
+            // A payload descriptor is plaintext to the server: no filename on the zero-knowledge drive
+            this.#zk ? undefined : image.filename,
             payloadKey,
             existingHeader.fileMetadata.isEncrypted ? getRandom16ByteArray() : undefined,
             image.naturalSize
@@ -646,7 +647,8 @@ export class NotesDriveProvider {
                 content: JSON.stringify(existingContent),
             },
             isEncrypted,
-            accessControlList: noteAcl(existingContent),
+            // A public note on the zero-knowledge drive is only flagged so: its public copy is what's shared
+            accessControlList: this.#zk ? OWNER_ONLY : noteAcl(existingContent),
         };
 
         // UpdateLocalInstructionSet for patchFile

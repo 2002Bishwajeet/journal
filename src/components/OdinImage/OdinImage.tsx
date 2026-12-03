@@ -8,6 +8,9 @@ import { OdinPayloadImage } from "./OdinPayloadImage";
 import { pickLoadSize } from "./pickLoadSize";
 import { Loader2, AlertCircle } from "lucide-react";
 import type { ImageSize } from "@homebase-id/js-lib/core";
+import { drivesEqual } from "@homebase-id/js-lib/helpers";
+import { JOURNAL_PRIVATE_DRIVE } from "@/lib/homebase/config";
+import { useNoteFileHeader } from "@/hooks/image/useNoteImagePreviews";
 
 import { useIntersection } from "@/hooks/useIntersection";
 import { useOnlineContext } from "@/hooks/useOnlineContext";
@@ -87,6 +90,17 @@ export const OdinImage = ({
   const weDontHaveSourceProps =
     !props.fileId || !props.fileKey || !props.targetDrive;
 
+  // An own file on the zero-knowledge drive: its reads wait for the header and pass it on (#1540)
+  const onZkDrive =
+    !!props.targetDrive &&
+    drivesEqual(props.targetDrive, JOURNAL_PRIVATE_DRIVE) &&
+    (!props.odinId || props.odinId === props.dotYouClient.getHostIdentity());
+  const { header, isLoading: isHeaderLoading } = useNoteFileHeader(
+    props.dotYouClient,
+    onZkDrive ? props.fileId : undefined,
+    props.targetDrive
+  );
+
   const calculateSize = () => {
     if (loadSize !== undefined) return;
 
@@ -126,7 +140,7 @@ export const OdinImage = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- calculateSize uses complex state/refs, safe to omit from deps as we only want to trigger on isTinyLoaded and isInView
   }, [isTinyLoaded, isInView]);
 
-  if (weDontHaveSourceProps) return null;
+  if (weDontHaveSourceProps || isHeaderLoading) return null;
 
   return (
     <div
@@ -164,6 +178,7 @@ export const OdinImage = ({
     >
       <OdinPreviewImage
         {...props}
+        header={header}
         previewThumbnail={previewThumbnail}
         onLoad={(
           naturalSize: ImageSize | undefined,
@@ -188,6 +203,7 @@ export const OdinImage = ({
       {loadSize === "full" ? (
         <OdinPayloadImage
           {...props}
+          header={header}
           naturalSize={naturalSize}
           probablyEncrypted={probablyEncrypted}
           style={
@@ -209,6 +225,7 @@ export const OdinImage = ({
       ) : loadSize !== undefined ? (
         <OdinThumbnailImage
           {...props}
+          header={header}
           naturalSize={naturalSize}
           probablyEncrypted={probablyEncrypted}
           loadSize={loadSize}

@@ -181,6 +181,17 @@ describe('a private note on the zero-knowledge drive', () => {
         expect(patch.metadata.appData.tags).toBeUndefined();
         expect(mockGetByUid).not.toHaveBeenCalled();
     });
+
+    it('gets an image Owner only even when flagged public, with no filename in its plaintext descriptor', async () => {
+        mockGetByUid.mockImplementation(async (_c, drive) => (drive.alias === JOURNAL_PRIVATE_DRIVE.alias ? zkHeader([]) : null));
+
+        await zkNotes().addImageToNote(NOTE_ID, 'zk-v1', { file: new Blob([new Uint8Array([1])], { type: 'application/pdf' }), filename: 'scan-of-my-passport.pdf' });
+
+        const [patch] = patches();
+        expect(patch.drive).toEqual(JOURNAL_PRIVATE_DRIVE);
+        expect(patch.metadata.accessControlList).toEqual({ requiredSecurityGroup: SecurityGroupType.Owner });
+        expect(mockPatch.mock.calls[0][4][0].descriptorContent).toBe('application/pdf');
+    });
 });
 
 describe('the public copy of a note on the zero-knowledge drive', () => {
