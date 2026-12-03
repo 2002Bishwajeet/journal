@@ -15,6 +15,8 @@ vi.mock('@/hooks/useIntersection', () => ({
     },
 }));
 vi.mock('@/hooks/useOnlineContext', () => ({ useOnlineContext: () => ({ isOnline: true }) }));
+// Not on the zero-knowledge drive: no header to wait for (#1540)
+vi.mock('@/hooks/image/useNoteImagePreviews', () => ({ useNoteFileHeader: () => ({ header: undefined, isLoading: false }) }));
 // The embedded thumbnail loads at once: report it loaded as soon as it mounts
 vi.mock('@/components/OdinImage/OdinPreviewImage', () => ({
     OdinPreviewImage: forwardRef<HTMLImageElement, { onLoad: (size: undefined, tiny: undefined) => void }>(function Preview({ onLoad }, ref) {
