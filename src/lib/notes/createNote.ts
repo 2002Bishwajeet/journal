@@ -24,7 +24,7 @@ export interface CreateNoteWithContentParams {
     title: string;
     content: string; // markdown / plain text
     folderId: string;
-    /** Tags the note starts with (a voice note made in a tag list, #1258). */
+    /** Tags the note starts with (a note made in a tag list, #1258). */
     tags?: string[];
 }
 
@@ -88,12 +88,13 @@ export async function createNoteWithContentInDb({
     title,
     content,
     folderId,
+    tags,
 }: CreateNoteWithContentParams): Promise<CreateNoteResult> {
     const ydoc = new Y.Doc();
     pushContentBlocks(ydoc.getXmlFragment('prosemirror'), content);
     const updateBlob = Y.encodeStateAsUpdate(ydoc);
     ydoc.destroy();
-    return persistNewNote({ title, folderId, updateBlob });
+    return persistNewNote({ title, folderId, tags, updateBlob });
 }
 
 /**

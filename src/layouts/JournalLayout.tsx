@@ -72,7 +72,7 @@ import { overlayEntryOpen, useOverlayHistory } from "@/hooks/useOverlayHistory";
 import { useAutoWhatsNew } from "@/hooks/useWhatsNew";
 import WhatsNewDialog from "@/components/modals/WhatsNewDialog";
 import LeftoverResetDialog from "@/components/modals/LeftoverResetDialog";
-import { useFolders, isUnknownFolderRoute, findOrCreateFolderByName, resolveNoteFolderId } from "@/hooks/useFolders";
+import { useFolders, isUnknownFolderRoute, findOrCreateFolderByName } from "@/hooks/useFolders";
 import { useThemePreference } from "@/hooks/useThemePreference";
 import { useEditorAppearance } from "@/hooks/useEditorAppearance";
 import { useDailySnapshotPrune } from "@/hooks/useDailySnapshotPrune";
@@ -277,7 +277,7 @@ export default function JournalLayout() {
 
   useTrayNewNote(noteActions.createAndOpen, folderId);
   // A voice note goes where a typed new note would: this folder, with the selected tag (#1258).
-  const voiceTarget = { folderId: resolveNoteFolderId(folderId, folders), tags: selectedTag ? [selectedTag] : [] };
+  const voiceTarget = noteActions.newNoteTarget(folderId);
   const voiceAvailable = useVoiceAvailable();
   const openVoice = useOpenVoice(voiceTarget);
   // The tray and the hotkey open the paywall when read-only; the buttons are hidden then.

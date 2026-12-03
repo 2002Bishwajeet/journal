@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
  * #1258: the voice-note entry points show only in the native app, with the premium module,
- * when a speech engine is available; opening one goes to /voice with router state that starts recording into the current folder, or to the paywall
- * when the app is read-only; the tray event does the same.
+ * when a speech engine is available; opening one goes to /voice with router state that starts
+ * recording into the current folder, or to the paywall when the app is read-only; the tray
+ * event does the same.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRoot, type Root } from 'react-dom/client';
