@@ -278,9 +278,11 @@ export default function JournalLayout() {
   useTrayNewNote(noteActions.createAndOpen, folderId);
   // A voice note goes where a typed new note would: this folder, with the selected tag (#1258).
   const voiceTarget = { folderId: resolveNoteFolderId(folderId, folders), tags: selectedTag ? [selectedTag] : [] };
-  useTrayVoice(voiceTarget);
+  const voiceAvailable = useVoiceAvailable();
   const openVoice = useOpenVoice(voiceTarget);
-  const onVoice = useVoiceAvailable() && canEdit ? openVoice : undefined;
+  // The tray and the hotkey open the paywall when read-only; the buttons are hidden then.
+  useTrayVoice(voiceAvailable ? openVoice : undefined);
+  const onVoice = voiceAvailable && canEdit ? openVoice : undefined;
   useQuitShortcut();
 
   // Keyboard shortcuts (Cmd+K for search)

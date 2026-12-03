@@ -41,7 +41,7 @@ const ENTRY = { state: { start: true, folderId: 'work', tags: ['ideas'] } };
 
 function Probe() {
     Object.assign(seen, { available: useVoiceAvailable(), open: useOpenVoice(TARGET) });
-    useTrayVoice(TARGET);
+    useTrayVoice(seen.available ? seen.open : undefined);
     return null;
 }
 

@@ -26,9 +26,9 @@ export function useDeepLinks(): void {
             // web view away: the publish dialog and Diagnostics read their resume flags at mount.
             const route = deepLinkRoute(url)!;
             if (permissionReturnRoute(url)) window.location.replace(route);
-            // Already on that screen (journal://voice while recording, #1258): a push would make Back need two presses.
-            else if (route.split('?')[0] === window.location.pathname) navigate(route, { replace: true });
-            else navigate(route);
+            // Already on that screen (journal://voice while recording, #1258): staying keeps its state, and Back
+            // still needs one press.
+            else if (route !== window.location.pathname + window.location.search) navigate(route);
         };
 
         import('@tauri-apps/plugin-deep-link')

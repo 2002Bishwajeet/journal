@@ -39,7 +39,7 @@ export function useOpenVoice(target: VoiceTarget): () => void {
     };
 }
 
-/** Desktop: the tray's "Voice note" and the voice shortcut open the capture screen too. */
-export function useTrayVoice(target: VoiceTarget): void {
-    useTrayEvent((premium, handler) => premium.listenTrayVoice(handler), useOpenVoice(target));
+/** Desktop: the tray's "Voice note" and the voice shortcut run `open`; undefined (no speech engine) ignores them. */
+export function useTrayVoice(open: (() => void) | undefined): void {
+    useTrayEvent((premium, handler) => premium.listenTrayVoice(handler), () => open?.());
 }

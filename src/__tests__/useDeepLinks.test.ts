@@ -56,11 +56,11 @@ describe('useDeepLinks', () => {
         expect(mocks.navigate).toHaveBeenCalledWith('/share/alice.dotyou.cloud/n2');
     });
 
-    it('replaces the entry when the link opens the screen already shown', async () => {
+    it('stays put when the link opens the screen already shown', async () => {
         window.history.replaceState(null, '', '/voice');
         await mount();
         await act(async () => mocks.forward!(['journal://voice']));
-        expect(mocks.navigate).toHaveBeenCalledWith('/voice', { replace: true });
+        expect(mocks.navigate).not.toHaveBeenCalled();
         window.history.replaceState(null, '', '/');
     });
 
