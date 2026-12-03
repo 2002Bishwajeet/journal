@@ -67,8 +67,9 @@ export function NoteCover({ metadata }: { metadata: DocumentMetadata }) {
   const isPeerNote = !!metadata.authorOdinId && metadata.authorOdinId !== getIdentity();
   // A peer's note, or a read-only one (view only, #897; the native trial ended, #1176).
   const canChange = !isPeerNote && !readOnly;
-  // Both covers are payloads on the note's own file
-  const drive = useFileDrive(cover && coverPayloadKey(cover.src) ? cover.src.slice("attachment://".length).split("/")[0] : undefined);
+  // Both covers are payloads on the note's own file: either uploaded one names it
+  const uploadedCover = [cover?.src, cover?.dark?.src].find((src) => src && coverPayloadKey(src));
+  const drive = useFileDrive(uploadedCover?.slice("attachment://".length).split("/")[0]);
 
   useEffect(() => {
     if (!repositioning) return;

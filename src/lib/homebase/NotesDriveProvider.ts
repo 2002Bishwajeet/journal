@@ -33,6 +33,7 @@ import {
     MAIN_FOLDER_ID,
     JOURNAL_FILE_TYPE,
     JOURNAL_DATA_TYPE,
+    PUBLIC_COPY_DATA_TYPE,
     PAYLOAD_KEY_CONTENT,
     PAYLOAD_KEY_IMAGE_PREFIX,
     PAYLOAD_KEY_CARD_IMAGE,
@@ -92,17 +93,23 @@ export class NotesDriveProvider {
     #invitations: InvitationDriveProvider;
     #drive: TargetDrive;
     #zk: boolean;
+    #dataType: number;
 
-    constructor(dotYouClient: DotYouClient, drive: TargetDrive = JOURNAL_DRIVE) {
+    /** `publicCopy`: writes the public copies of notes on the zero-knowledge drive (#1540). */
+    constructor(dotYouClient: DotYouClient, drive: TargetDrive = JOURNAL_DRIVE, publicCopy = false) {
         this.#dotYouClient = dotYouClient;
         this.#invitations = new InvitationDriveProvider(dotYouClient);
         this.#drive = drive;
         this.#zk = drivesEqual(drive, JOURNAL_PRIVATE_DRIVE);
+        this.#dataType = publicCopy ? PUBLIC_COPY_DATA_TYPE : JOURNAL_DATA_TYPE;
     }
 
-    /** The note's appData; on the zero-knowledge drive without the plaintext tag hashes (filtered locally instead). */
+    /**
+     * The note's appData; on the zero-knowledge drive without the plaintext tag hashes (filtered
+     * locally instead), and a public copy marked by its dataType so no pull takes it for a note.
+     */
     #appData(uniqueId: string, metadata: DocumentMetadata, content: string) {
-        const appData = noteAppData(uniqueId, metadata, content);
+        const appData = { ...noteAppData(uniqueId, metadata, content), dataType: this.#dataType };
         return this.#zk ? { ...appData, tags: undefined } : appData;
     }
 
@@ -486,7 +493,11 @@ export class NotesDriveProvider {
         if (!result) {
             throw new Error('Failed to update note');
         }
-        if (this.#zk && metadata.isPublic && yjsBlob && !conflicted) await this.#writePublicCopy(uniqueId, fileId, metadata, yjsBlob);
+        // The note itself is saved: a copy that fails is written again on its next save
+        if (this.#zk && metadata.isPublic && yjsBlob && !conflicted) {
+            await this.#writePublicCopy(uniqueId, fileId, metadata, yjsBlob)
+                .catch((err: unknown) => console.error(`[NotesDriveProvider] Could not update the public copy of ${uniqueId}:`, err));
+        }
 
         return {
             versionTag: result.newVersionTag,
@@ -693,8 +704,9 @@ export class NotesDriveProvider {
      * Delete a note from Homebase
      */
     async deleteNote(fileId: string, uniqueId?: string): Promise<void> {
-        await deleteFile(this.#dotYouClient, this.#drive, fileId);
+        // The public copy first: a retry after a failed copy delete finds the note still there
         if (this.#zk && uniqueId) await this.#deletePublicCopy(uniqueId);
+        await deleteFile(this.#dotYouClient, this.#drive, fileId);
     }
 
     /** The journal drive's public copy of a note on the zero-knowledge drive (#1540): the file with its uniqueId. */
@@ -714,7 +726,7 @@ export class NotesDriveProvider {
      * srcs point at the copy's own file.
      */
     async #writePublicCopy(uniqueId: string, fileId: string, metadata: DocumentMetadata, yjsBlob: Uint8Array | undefined): Promise<void> {
-        const copies = new NotesDriveProvider(this.#dotYouClient);
+        const copies = new NotesDriveProvider(this.#dotYouClient, JOURNAL_DRIVE, true);
         const publicMetadata = { ...metadata, isPublic: true };
         const existing = await this.#publicCopy(uniqueId);
         const copy = existing
@@ -808,7 +820,7 @@ export class NotesDriveProvider {
             allowDistribution: false,
             appData: {
                 fileType: JOURNAL_FILE_TYPE,
-                dataType: JOURNAL_DATA_TYPE,
+                dataType: this.#dataType,
                 uniqueId,
                 groupId: spec.groupId ?? existingAppData.groupId,
                 userDate: existingAppData.userDate,
@@ -1000,7 +1012,7 @@ export class NotesDriveProvider {
         });
         // A trashed note's share page is gone: its public copy follows it
         const copy = this.#zk && (await this.#publicCopy(uniqueId));
-        if (copy) await new NotesDriveProvider(this.#dotYouClient).setNoteArchivalStatus(uniqueId, status, copy.fileId);
+        if (copy) await new NotesDriveProvider(this.#dotYouClient, JOURNAL_DRIVE, true).setNoteArchivalStatus(uniqueId, status, copy.fileId);
         return result;
     }
 

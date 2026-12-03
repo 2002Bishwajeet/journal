@@ -14,7 +14,7 @@ import {
     markPendingDelete,
     clearOldSyncErrors,
 } from '@/lib/db';
-import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, STORAGE_KEY_LAST_SYNC } from './config';
+import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, STORAGE_KEY_LAST_SYNC, STORAGE_KEY_LAST_ZK_SYNC } from './config';
 import { isZkEnabled } from './zk';
 import { onZkDrive } from './noteDrive';
 import type { SyncRecord, SyncProgress } from '@/types';
@@ -170,7 +170,9 @@ export class SyncService {
             }
 
             // 4. Save sync timestamp
-            await saveAppState(STORAGE_KEY_LAST_SYNC, this.#ctx.inboxProcessor.getCurrentSyncTime());
+            const syncTime = this.#ctx.inboxProcessor.getCurrentSyncTime();
+            await saveAppState(STORAGE_KEY_LAST_SYNC, syncTime);
+            if (isZkEnabled()) await saveAppState(STORAGE_KEY_LAST_ZK_SYNC, syncTime);
 
             // 5. Report when the pushes and image uploads skipped for backoff can be retried (#263, #374)
             const retryTimes = (await Promise.all([getNextPushRetryAt(), getNextImageRetryAt()])).filter((t) => t !== undefined);

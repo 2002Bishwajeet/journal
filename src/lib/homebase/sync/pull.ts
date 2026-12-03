@@ -24,7 +24,7 @@ import {
 import { computeContentHash } from '@/lib/utils/hash';
 import { serializeKeyHeader } from '@/lib/utils';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
-import { MAIN_FOLDER_ID, STORAGE_KEY_LAST_SYNC } from '../config';
+import { MAIN_FOLDER_ID, PUBLIC_COPY_DATA_TYPE, STORAGE_KEY_LAST_SYNC, STORAGE_KEY_LAST_ZK_SYNC } from '../config';
 import type { NoteFileContent, SyncProgress, SyncRecord } from '@/types';
 import { stringGuidsEqual } from '@homebase-id/js-lib/helpers';
 import { documentBroadcast } from '@/lib/broadcast';
@@ -34,9 +34,10 @@ import type { SyncContext } from './context';
 import { hasChangesMissingFrom, mergeYjsDocuments, ownersFolderId, resolveNoteFolderId } from './merge';
 import { isDismissedPeerNote } from './peerNotes';
 import { onZkDrive } from '../noteDrive';
+import { isZkEnabled } from '../zk';
 
 /** The part of a deleted file the handleDeleted* methods read; websocket headers satisfy it too. */
-export type DeletedFileRef = { fileMetadata: { appData: { uniqueId?: string } } };
+export type DeletedFileRef = { fileMetadata: { appData: { uniqueId?: string; dataType?: number } } };
 
 /** Handlers pullChanges calls on the SyncService instance, so spies and overrides on it still apply. */
 type PullHandlers = Pick<SyncService,
@@ -56,7 +57,8 @@ export async function pullChanges(
     onProgress?: (progress: SyncProgress) => void,
 ): Promise<{ folders: number; notes: number }> {
     const lastSync = await getAppState<number>(STORAGE_KEY_LAST_SYNC);
-    const { folders, notes, zkNotes = [], invitations } = await ctx.inboxProcessor.processChanges(lastSync || undefined);
+    const lastZkSync = isZkEnabled() ? await getAppState<number>(STORAGE_KEY_LAST_ZK_SYNC) : null;
+    const { folders, notes, zkNotes = [], invitations } = await ctx.inboxProcessor.processChanges(lastSync || undefined, lastZkSync || undefined);
     // One COUNT per pull instead of an UPDATE per handled entity when nothing is unresolved
     const hadErrors = (await getSyncErrorCount()) > 0;
 
@@ -129,8 +131,10 @@ export async function pullChanges(
             if (seen.has(id)) continue;
             try {
                 const record = await getSyncRecord(id);
-                const zk = onZkDrive(record);
-                const header = await (zk ? ctx.zkNotesProvider : ctx.notesProvider).getNote(id, record?.authorOdinId, { decrypt: false });
+                // A failed first pull left no record: look on both drives, the zero-knowledge one first
+                const zkHeader = onZkDrive(record) ? await ctx.zkNotesProvider.getNote(id, record?.authorOdinId, { decrypt: false }) : null;
+                const zk = !!zkHeader;
+                const header = zkHeader ?? (record?.zkDrive ? null : await ctx.notesProvider.getNote(id, record?.authorOdinId, { decrypt: false }));
                 if (!header) {
                     // Gone remotely; its deletion arrives through the normal pull
                     await resolveSyncErrorsForEntity(id);
@@ -278,7 +282,7 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
     // Deleted here; the remote delete is still being retried (#265)
     if (existingRecord?.syncStatus === 'pending_delete') return;
     // The journal drive's file of a note on the zero-knowledge drive is its public copy
-    if (!zk && existingRecord?.zkDrive) return;
+    if (!zk && (remoteFile.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || existingRecord?.zkDrive)) return;
     const notesProvider = zk ? ctx.zkNotesProvider : ctx.notesProvider;
 
     // Share-circle members can write anywhere on the owner's drive (#730), and a peer
@@ -484,7 +488,7 @@ export async function handleDeletedNote(deleted: DeletedFileRef, zk = false): Pr
     const uniqueId = deleted.fileMetadata.appData.uniqueId;
     if (!uniqueId) return;
     // A deleted public copy: the note itself is on the zero-knowledge drive
-    if (!zk && (await getSyncRecord(uniqueId))?.zkDrive) return;
+    if (!zk && (deleted.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || (await getSyncRecord(uniqueId))?.zkDrive)) return;
 
     await deleteSearchIndexEntry(uniqueId);
     await deleteDocumentUpdates(uniqueId);

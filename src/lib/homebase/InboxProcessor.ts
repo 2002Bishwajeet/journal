@@ -50,9 +50,10 @@ export class InboxProcessor {
     /**
      * Process changes since last sync time.
      * @param lastSyncTime - Unix timestamp of last successful sync (ms)
+     * @param lastZkSyncTime - The same for the zero-knowledge drive (#1540): none pulls it all
      * @returns All folder and note changes (including deletions)
      */
-    async processChanges(lastSyncTime?: number): Promise<InboxProcessResult> {
+    async processChanges(lastSyncTime?: number, lastZkSyncTime?: number): Promise<InboxProcessResult> {
         // Add buffer to account for clock skew and ensure we don't miss changes
         const sinceTime = lastSyncTime ? lastSyncTime - BUFFER_MS : undefined;
 
@@ -65,7 +66,7 @@ export class InboxProcessor {
             sinceTime,
         );
         const zkNotes = isZkEnabled()
-            ? await this.findChangesSince([JOURNAL_FILE_TYPE], sinceTime, JOURNAL_PRIVATE_DRIVE) as (HomebaseFile<string> | DeletedHomebaseFile)[]
+            ? await this.findChangesSince([JOURNAL_FILE_TYPE], lastZkSyncTime ? lastZkSyncTime - BUFFER_MS : undefined, JOURNAL_PRIVATE_DRIVE) as (HomebaseFile<string> | DeletedHomebaseFile)[]
             : [];
 
         // Process and separate folder and note changes

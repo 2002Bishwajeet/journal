@@ -32,6 +32,7 @@ import type { SyncContext } from './context';
 import { mergeYjsDocuments, ownersFolderId, resolveNoteFolderId } from './merge';
 import { isViewOnly } from '../shareTargets';
 import { onZkDrive } from '../noteDrive';
+import { zkDriveReady } from '../zk';
 
 // When this tab last sent the owner an edit push, per note. In memory only: a reload may push once more (#746).
 const EDIT_PUSH_WINDOW_MS = 15 * 60 * 1000;
@@ -227,7 +228,8 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
         await deleteSyncRecord(record.localId);
         return;
     }
-    const zk = onZkDrive(record, doc.metadata);
+    // A device opted in that holds no drive key yet creates new notes on the journal drive
+    const zk = onZkDrive(record, doc.metadata) && (!!record.zkDrive || (await zkDriveReady()));
     const notesProvider = zk ? ctx.zkNotesProvider : ctx.notesProvider;
 
     // A note the host can only view never sends a peer update (#897): the editor is read-only

@@ -56,6 +56,8 @@ export const JOURNAL_TEST_PUSH_TYPE_ID = 'e4a7c2d9-3b1f-4c86-9a05-6d2e8f1b7c34';
 // Drive constants per spec
 export const JOURNAL_FILE_TYPE = 605;
 export const JOURNAL_DATA_TYPE = 706;
+/** The public copy on the journal drive of a note on the zero-knowledge drive (#1540): never pulled as a note. */
+export const PUBLIC_COPY_DATA_TYPE = 726; // JOURNAL_DATA_TYPE + 20
 
 export const FOLDER_FILE_TYPE = 606;
 export const FOLDER_DATA_TYPE = 707;
@@ -128,4 +130,6 @@ export const PAYLOAD_KEY_AGENT_GRANTS = 'jrnl_grt';
 export const STORAGE_KEY_AUTH_TOKEN = 'BX0900';
 export const STORAGE_KEY_SHARED_SECRET = 'APSS';
 export const STORAGE_KEY_LAST_SYNC = 'LAST_SYNC';
+/** The zero-knowledge drive's own pull cursor (#1540): a device that opts in later pulls it all once. */
+export const STORAGE_KEY_LAST_ZK_SYNC = 'LAST_ZK_SYNC';
 

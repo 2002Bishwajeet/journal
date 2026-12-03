@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { TargetDrive } from '@homebase-id/js-lib/core';
-import { JOURNAL_DRIVE } from '@/lib/homebase/config';
-import { fileDrive } from '@/lib/homebase/noteDrive';
+import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
+import { isZkFile } from '@/lib/db';
 import { isZkEnabled } from '@/lib/homebase/zk';
 
 /**
@@ -10,12 +10,15 @@ import { isZkEnabled } from '@/lib/homebase/zk';
  */
 export function useFileDrive(fileId: string | undefined): TargetDrive | undefined {
     const zk = isZkEnabled();
-    const { data } = useQuery({
+    const { data, isPending } = useQuery({
         queryKey: ['fileDrive', fileId],
-        queryFn: () => fileDrive(fileId!),
+        queryFn: () => isZkFile(fileId!),
         enabled: zk && !!fileId,
         // A file never changes drives
         staleTime: Infinity,
+        // No record names it yet (a pull writes the note before its record): look again
+        refetchInterval: (query) => (query.state.data === null ? 2000 : false),
     });
-    return zk ? data : JOURNAL_DRIVE;
+    if (!zk) return JOURNAL_DRIVE;
+    return isPending ? undefined : data ? JOURNAL_PRIVATE_DRIVE : JOURNAL_DRIVE;
 }

@@ -7,21 +7,22 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createTestDatabase, closeTestDatabase, resetTestDatabase } from './testDb';
-import { getNotesForListByTag, getSyncRecord, getUnresolvedSyncErrors, saveDocumentUpdate, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
+import { getNotesForListByTag, getSyncRecord, getUnresolvedSyncErrors, recordSyncError, saveAppState, saveDocumentUpdate, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
 import { fakeDotYouClient, fakeOnlineContext } from './fakes';
 
 vi.mock('@/lib/db/pglite', () => import('./pgliteMock'));
 import { setTestDb } from './pgliteMock';
 
-const { mockDsr, mockGetNotePayload, mockCreateNote, mockProcessChanges, drives, zk } = vi.hoisted(() => ({
+const { mockDsr, mockGetNotePayload, mockCreateNote, mockProcessChanges, mockGetNote, drives, zk } = vi.hoisted(() => ({
     mockDsr: vi.fn(),
+    mockGetNote: vi.fn(),
     mockProcessChanges: vi.fn(),
     mockGetNotePayload: vi.fn(),
     mockCreateNote: vi.fn(),
     drives: [] as string[],
-    zk: { enabled: false },
+    zk: { enabled: false, ready: true },
 }));
-vi.mock('@/lib/homebase/zk', () => ({ isZkEnabled: () => zk.enabled }));
+vi.mock('@/lib/homebase/zk', () => ({ isZkEnabled: () => zk.enabled, zkDriveReady: async () => zk.ready }));
 vi.mock('@/lib/homebase/NotesDriveProvider', () => ({
     NotesDriveProvider: class NotesDriveProvider {
         #alias: string;
@@ -33,6 +34,7 @@ vi.mock('@/lib/homebase/NotesDriveProvider', () => ({
             return mockDsr(...args);
         };
         getNotePayload = mockGetNotePayload;
+        getNote = (...args: unknown[]) => mockGetNote(this.#alias, ...args);
         createNote = (...args: unknown[]) => {
             drives.push(this.#alias);
             return mockCreateNote(...args);
@@ -47,7 +49,7 @@ vi.mock('@/lib/homebase/InboxProcessor', () => ({
 }));
 
 import { SyncService } from '@/lib/homebase/SyncService';
-import { JOURNAL_PRIVATE_DRIVE, MAIN_FOLDER_ID } from '@/lib/homebase/config';
+import { JOURNAL_PRIVATE_DRIVE, MAIN_FOLDER_ID, PUBLIC_COPY_DATA_TYPE, STORAGE_KEY_LAST_SYNC } from '@/lib/homebase/config';
 import type { DocumentMetadata } from '@/types';
 
 const NOTE_ID = '15401540-1540-4154-8154-000000000001';
@@ -55,8 +57,10 @@ const header = (fileId: string, uniqueId = NOTE_ID) =>
     ({ fileId, fileMetadata: { versionTag: `${fileId}-v1`, updated: 1, created: 1, appData: { uniqueId, groupId: MAIN_FOLDER_ID } } }) as never;
 const sync = () => new SyncService(fakeDotYouClient(), fakeOnlineContext());
 
+let testDb: Awaited<ReturnType<typeof createTestDatabase>>;
 beforeAll(async () => {
-    setTestDb(await createTestDatabase());
+    testDb = await createTestDatabase();
+    setTestDb(testDb);
 });
 afterAll(async () => {
     await closeTestDatabase();
@@ -65,8 +69,11 @@ beforeEach(async () => {
     vi.clearAllMocks();
     drives.length = 0;
     zk.enabled = false;
+    zk.ready = true;
     await resetTestDatabase();
     mockCreateNote.mockResolvedValue({ fileId: 'new-file', versionTag: 'new-v1' });
+    mockGetNote.mockResolvedValue(null);
+    mockProcessChanges.mockResolvedValue({ folders: [], notes: [], zkNotes: [], invitations: [] });
     mockDsr.mockResolvedValue({ title: 'Diary', tags: [] });
     const doc = new Y.Doc();
     doc.getText('body').insert(0, 'Body');
@@ -90,6 +97,39 @@ describe('pulling notes on the zero-knowledge drive', () => {
 
         expect(mockDsr).not.toHaveBeenCalled();
         expect((await getSyncRecord(NOTE_ID))?.remoteFileId).toBe('zk-file');
+    });
+
+    it('skips a public copy by its dataType, before any record says the note is on the zero-knowledge drive', async () => {
+        const copy = header('copy-file') as { fileMetadata: { appData: Record<string, unknown> } };
+        copy.fileMetadata.appData.dataType = PUBLIC_COPY_DATA_TYPE;
+
+        await sync().handleRemoteNote(copy as never);
+
+        expect(mockDsr).not.toHaveBeenCalled();
+        expect(await getSyncRecord(NOTE_ID)).toBeNull();
+    });
+
+    it('retries a failed first pull on the journal drive when the note is not on the zero-knowledge drive', async () => {
+        zk.enabled = true;
+        await recordSyncError(NOTE_ID, 'note', 'pull', 'could not read');
+        await testDb.query('UPDATE sync_errors SET next_retry_at = NULL');
+        mockGetNote.mockImplementation(async (alias: string) => (alias === 'journal drive' ? header('journal-file') : null));
+
+        await sync().pullChanges();
+
+        expect(mockGetNote.mock.calls.map(([alias]) => alias)).toEqual([JOURNAL_PRIVATE_DRIVE.alias, 'journal drive']);
+        const record = await getSyncRecord(NOTE_ID);
+        expect(record?.remoteFileId).toBe('journal-file');
+        expect(record?.zkDrive).toBe(false);
+    });
+
+    it('pulls the whole zero-knowledge drive on a device that opted in after its last sync', async () => {
+        zk.enabled = true;
+        await saveAppState(STORAGE_KEY_LAST_SYNC, 1000);
+
+        await sync().pullChanges();
+
+        expect(mockProcessChanges).toHaveBeenCalledWith(1000, undefined);
     });
 
     it('pulls the rest of a page when one file on it will not open', async () => {
@@ -145,6 +185,15 @@ describe('pushing a new note with private notes on', () => {
 
         expect(drives).toEqual([JOURNAL_PRIVATE_DRIVE.alias]);
         expect((await getSyncRecord(NOTE_ID))?.zkDrive).toBe(true);
+    });
+
+    it('creates a note on the journal drive while this device holds no key for the zero-knowledge drive', async () => {
+        zk.enabled = true;
+        zk.ready = false;
+        await pending({});
+
+        expect(drives).toEqual(['journal drive']);
+        expect((await getSyncRecord(NOTE_ID))?.zkDrive).toBe(false);
     });
 
     it('creates a note shared with people on the journal drive, where its ACL can name them', async () => {

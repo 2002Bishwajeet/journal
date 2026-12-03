@@ -141,11 +141,11 @@ export async function markOnZkDrive(localId: string): Promise<void> {
     await db.query('UPDATE sync_records SET zk_drive = TRUE WHERE local_id = $1', [localId]);
 }
 
-/** Whether this remote file is a note on the zero-knowledge drive (#1540). */
-export async function isZkFile(remoteFileId: string): Promise<boolean> {
+/** Whether this remote file is a note on the zero-knowledge drive (#1540); null while no record names it. */
+export async function isZkFile(remoteFileId: string): Promise<boolean | null> {
     const db = await getDatabase();
     const result = await db.query<{ zk_drive: boolean }>('SELECT zk_drive FROM sync_records WHERE remote_file_id = $1', [remoteFileId]);
-    return result.rows.some((row) => row.zk_drive);
+    return result.rows.length ? result.rows.some((row) => row.zk_drive) : null;
 }
 
 /**

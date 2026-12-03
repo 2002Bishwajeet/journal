@@ -38,7 +38,7 @@ vi.mock('@/lib/db/pglite', () => import('./pgliteMock'));
 import { setTestDb } from './pgliteMock';
 
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
-import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
+import { JOURNAL_DATA_TYPE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, PUBLIC_COPY_DATA_TYPE } from '@/lib/homebase/config';
 import { fileDrive, noteDrive, onZkDrive } from '@/lib/homebase/noteDrive';
 import { getSyncRecord, isZkFile, markOnZkDrive, upsertSyncRecord } from '@/lib/db';
 import { retargetAttachments } from '@/lib/yjs/imageRefs';
@@ -261,15 +261,32 @@ describe('the public copy of a note on the zero-knowledge drive', () => {
         expect(mockDelete).toHaveBeenCalledWith(client, JOURNAL_DRIVE, COPY_FILE);
     });
 
-    it('is deleted with the note', async () => {
+    it('is deleted with the note, first, so a retry after it failed still finds the note', async () => {
         mockGetByUid.mockImplementation(async (_c, drive) => (drive.alias === JOURNAL_DRIVE.alias ? copyHeader([]) : null));
 
         await zkNotes().deleteNote(ZK_FILE, NOTE_ID);
 
         expect(mockDelete.mock.calls.map(([, drive, fileId]) => [drive, fileId])).toEqual([
-            [JOURNAL_PRIVATE_DRIVE, ZK_FILE],
             [JOURNAL_DRIVE, COPY_FILE],
+            [JOURNAL_PRIVATE_DRIVE, ZK_FILE],
         ]);
+    });
+
+    it('is marked by its dataType, so no pull takes it for a note', async () => {
+        await zkNotes().createNote(NOTE_ID, meta({ isPublic: true }), blobWithImage(ZK_FILE));
+
+        const copy = uploads().find((u) => u.drive.alias === JOURNAL_DRIVE.alias);
+        expect(copy?.metadata.appData.dataType).toBe(PUBLIC_COPY_DATA_TYPE);
+        expect(uploads().find((u) => u.drive.alias === JOURNAL_PRIVATE_DRIVE.alias)?.metadata.appData.dataType).toBe(JOURNAL_DATA_TYPE);
+    });
+
+    it('failing to update leaves the note saved', async () => {
+        mockGetByUid.mockRejectedValue(new Error('offline'));
+        const keyHeader = zkHeader([]).sharedSecretEncryptedKeyHeader;
+
+        const result = await zkNotes().updateNote(NOTE_ID, ZK_FILE, 'zk-v1', meta({ isPublic: true }), undefined, undefined, new Uint8Array([1]), keyHeader as never);
+
+        expect(result.versionTag).toBe('patched-v');
     });
 });
 
