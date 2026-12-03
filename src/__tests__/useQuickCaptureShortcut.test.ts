@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
     setShortcut: vi.fn<(s: string) => Promise<QuickCaptureState>>(),
 }));
 
-vi.mock('@premium', () => ({ quickCapture: { state: mocks.state, setShortcut: mocks.setShortcut, hide: vi.fn() } }));
+vi.mock('@premium', () => ({ quickCapture: { state: mocks.state, setShortcut: mocks.setShortcut, setVoiceShortcut: vi.fn(), openVoice: vi.fn(), hide: vi.fn() } }));
 
 import { useQuickCaptureShortcut } from '@/hooks/useQuickCaptureShortcut';
 
@@ -28,7 +28,7 @@ function Probe() {
 
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
-const x11: QuickCaptureState = { shortcut: 'CmdOrCtrl+Shift+J', session: 'x11', error: null };
+const x11: QuickCaptureState = { shortcut: 'CmdOrCtrl+Shift+J', session: 'x11', error: null, voiceShortcut: null, voiceError: null };
 
 beforeEach(() => {
     mocks.state.mockReset();

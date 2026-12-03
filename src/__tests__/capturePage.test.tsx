@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   createNoteWithContent: vi.fn(async () => ({ docId: "new", folderId: "main" })),
 }));
 
-vi.mock("@premium", () => ({ quickCapture: { state: vi.fn(), setShortcut: vi.fn(), hide: mocks.hide } }));
+vi.mock("@premium", () => ({ quickCapture: { state: vi.fn(), setShortcut: vi.fn(), setVoiceShortcut: vi.fn(), openVoice: vi.fn(), hide: mocks.hide } }));
+vi.mock("@/hooks/useVoiceEntry", () => ({ useVoiceAvailable: () => false }));
 vi.mock("@/hooks/useNotes", () => ({
   useNotes: () => ({ createNoteWithContent: { mutateAsync: mocks.createNoteWithContent } }),
 }));

@@ -12,6 +12,7 @@ const SCHEME = 'journal:';
  * Pages Function HTML with no in-app screen. `journal://auth/finalize` is the
  * YouAuth callback of the native sign-in (`startSignIn` in native.ts); it has no
  * https form, so a web link can't stand in for it. `journal://today` opens today's note.
+ * `journal://voice` (and its https form) opens the voice-note capture screen and starts recording (`/voice?start=1`).
  * `journal://permissions/return?to=/path` is where an extend-permissions page sends the user
  * back (`permissionReturnUrl` in native.ts); it opens `/path`, if that is an app path.
  */
@@ -35,6 +36,8 @@ export function deepLinkRoute(link: string): string | null {
     const isAuthCallback = url.protocol === SCHEME && parts.join('/') === 'auth/finalize';
     // The daily reminder's link (REMINDER_URL in reminderSchedule.ts): today's note.
     const isToday = url.protocol === SCHEME && parts.join('/') === 'today';
+    // journal://voice (the tray, the shortcut, a widget) opens the capture screen and starts recording (#1258).
+    if (parts.join('/') === 'voice') return '/voice?start=1';
     if (!isNotePage && !isSharedScreen && !isAuthCallback && !isToday) return null;
     return `/${parts.join('/')}${url.search}${url.hash}`;
 }

@@ -1,7 +1,7 @@
 import { useBackTo } from "@/hooks/useBackTo";
 import { useCanEdit } from "@/hooks/useCanEdit";
 import { ReadOnlyBanner } from "@/components/license/ReadOnlyBanner";
-import { ArchiveRestore, Trash2, Archive, RefreshCw, FileText, Hash, Plus, Users } from "lucide-react";
+import { ArchiveRestore, Trash2, Archive, RefreshCw, FileText, Hash, Mic, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PSEUDO_FOLDERS } from "@/lib/homebase/config";
@@ -37,6 +37,8 @@ interface NoteListPaneProps {
   onRemoveFromList: (note: NoteListEntry) => void;
   /** Phones have no Shared row in the sidebar, so the Shared list carries Refresh. */
   sharedPull?: ReturnType<typeof useSharedPull>;
+  /** Starts a voice note (#1258); set only where the native app can record one. */
+  onVoice?: () => void;
 }
 
 /** Middle pane: the note list, or the Trash/Archive management views. */
@@ -59,6 +61,7 @@ export function NoteListPane({
   onMoveToFolder,
   onRemoveFromList,
   sharedPull,
+  onVoice,
 }: NoteListPaneProps) {
   const backTo = useBackTo();
   // Read-only (#1176): Trash and Archive list their notes with no actions, and no view offers New.
@@ -80,6 +83,12 @@ export function NoteListPane({
         <Button onClick={createNote} aria-label={`New note in ${viewLabel ?? "this folder"}`} className="h-11 rounded-full px-5 text-[15px]">
           <Plus className="size-5" aria-hidden />
           New note
+        </Button>
+      )}
+      {onVoice && (
+        <Button variant="outline" onClick={onVoice} className="h-11 rounded-full px-5 text-[15px]">
+          <Mic className="size-5" aria-hidden />
+          Voice note
         </Button>
       )}
     </EmptyState>
@@ -170,6 +179,7 @@ export function NoteListPane({
           onCreateNote={createNote}
           emptyState={emptyState}
           showNewButton={!isPhone}
+          onVoice={onVoice}
           onDeleteNote={noteActions.deleteAndSelectNeighbour}
           onShareNote={onShareNote}
           onMoveToFolder={onMoveToFolder}

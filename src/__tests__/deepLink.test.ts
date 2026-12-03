@@ -16,6 +16,10 @@ describe('deepLinkRoute', () => {
         [`journal://save-shared?identity=alice.dotyou.cloud&file=${NOTE}`, `/save-shared?identity=alice.dotyou.cloud&file=${NOTE}`],
         ['journal://auth/finalize?identity=alice.dotyou.cloud&public_key=k&salt=s&state=%2F', '/auth/finalize?identity=alice.dotyou.cloud&public_key=k&salt=s&state=%2F'],
         ['journal://today', '/today'],
+        ['journal://voice', '/voice?start=1'],
+        ['journal:///voice', '/voice?start=1'],
+        ['https://journal.cloudx.run/voice', '/voice?start=1'],
+        ['journal://voice?src=widget', '/voice?start=1'],
     ])('opens %s at %s', (link, route) => {
         expect(deepLinkRoute(link)).toBe(route);
     });
@@ -28,6 +32,7 @@ describe('deepLinkRoute', () => {
         ['the auth callback', 'https://journal.cloudx.run/auth/finalize?code=1'],
         ['another auth path', 'journal://auth/other?code=1'],
         ['today on the web', 'https://journal.cloudx.run/today'],
+        ['a voice sub-path', 'journal://voice/other'],
         ['the home page', 'https://journal.cloudx.run/'],
         ['another host', `https://evil.example/share/alice.dotyou.cloud/${NOTE}`],
         ['a lookalike host', `https://journal.cloudx.run.evil.example/share/alice.dotyou.cloud/${NOTE}`],

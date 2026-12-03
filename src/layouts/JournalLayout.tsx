@@ -27,6 +27,7 @@ import {
   useDocumentTitle,
 } from "@/hooks";
 import { useTrayNewNote } from "@/hooks/useTrayNewNote";
+import { useOpenVoice, useTrayVoice, useVoiceAvailable } from "@/hooks/useVoiceEntry";
 import { useQuitShortcut } from "@/hooks/useQuitShortcut";
 import { useAISupported } from "@/hooks/useAISupported";
 import { LicenseGate } from "@/components/license/License";
@@ -275,6 +276,9 @@ export default function JournalLayout() {
   }, [canEdit, openToday, findToday, navigate, location.pathname, sidebarOverlayOpen, setSidebarRequested]);
 
   useTrayNewNote(noteActions.createAndOpen, folderId);
+  useTrayVoice();
+  const openVoice = useOpenVoice();
+  const onVoice = useVoiceAvailable() ? openVoice : undefined;
   useQuitShortcut();
 
   // Keyboard shortcuts (Cmd+K for search)
@@ -447,6 +451,7 @@ export default function JournalLayout() {
         onShareNote={openShare}
         onMoveToFolder={setMoveNote}
         onRemoveFromList={removeSharedNote}
+        onVoice={onVoice}
       />
 
       <EditorPane
@@ -517,7 +522,7 @@ export default function JournalLayout() {
         </>
       )}
 
-      {showFab && canEdit && <NewNoteFab onClick={() => void noteActions.createAndOpen(folderId)} />}
+      {showFab && canEdit && <NewNoteFab onClick={() => void noteActions.createAndOpen(folderId)} onVoice={onVoice} />}
       {showTabBar && (
         <MobileTabBar
           activeTab={tabs.activeTab}
