@@ -311,18 +311,21 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         return;
     }
 
-    const content = await notesProvider.dsrToContent(remoteFile, true,);
+    // Use senderOdinId for peer-based fetches when the note is from another identity
+    const authorOdinId = existingRecord?.authorOdinId
+        || remoteFile.fileMetadata.senderOdinId
+        || remoteFile.fileMetadata.originalAuthor;
+
+    // A peer's note on their zero-knowledge drive opens through its share (#1542)
+    const content = await notesProvider.dsrToContent(remoteFile, true, authorOdinId);
     if (!content) {
         // Throw so the pull loop records a sync error and retries this note (#147)
         throw new Error('Could not read remote note content');
     }
     const noteTitle = content?.title || 'Untitled';
 
-    // Get remote Yjs blob — use senderOdinId for peer-based fetch when note is from another identity
+    // Get remote Yjs blob
     const lastModified = remoteFile.fileMetadata.updated;
-    const authorOdinId = existingRecord?.authorOdinId
-        || remoteFile.fileMetadata.senderOdinId
-        || remoteFile.fileMetadata.originalAuthor;
 
     // Without its named viewers the owner's note is open to everyone with access to the
     // drive: put them back at once. Throws, so the pull retries, if that fails.

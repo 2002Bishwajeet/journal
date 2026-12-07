@@ -88,6 +88,8 @@ export const JOURNAL_PRIVATE_DRIVE: TargetDrive = {
     alias: '05ccb3a80d2741f5af7b3a333379f703',
     type: '6ba39b9bc6fd4d38a65dca916cf5cea3',
 };
+/** Its permanent slug and type slug: a circle's key is sealed to each member's drive of this slug (#1542). */
+export const JOURNAL_PRIVATE_DRIVE_SLUG = 'private-notes';
 
 /** Attributes the journal drive needs for peer notifications (#848); Homebase reads `IsCollaborativeChannel` on a share push. */
 export const JOURNAL_DRIVE_ATTRIBUTES: Record<string, string> = { IsCollaborativeChannel: 'true' };

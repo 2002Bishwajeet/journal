@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
     fetchMembersOfCircle: vi.fn(),
     sendSharePush: vi.fn(),
     zkEnabled: false,
+    /** The drive alias each NotesDriveProvider was made for. */
+    drives: [] as string[],
 }));
 vi.mock('@/lib/homebase/zk', () => ({ isZkEnabled: () => mocks.zkEnabled }));
 vi.mock('@homebase-id/js-lib/network', () => ({ fetchMembersOfCircle: mocks.fetchMembersOfCircle }));
@@ -53,6 +55,9 @@ vi.mock('@/lib/homebase/ShareCircleProvider', () => ({
 }));
 vi.mock('@/lib/homebase/NotesDriveProvider', () => ({
     NotesDriveProvider: class {
+        constructor(_client: unknown, drive: { alias: string }) {
+            mocks.drives.push(drive.alias);
+        }
         makeNoteCollaborative = mocks.makeNoteCollaborative;
         revokeNoteCollaboration = mocks.revokeNoteCollaboration;
     },
@@ -63,6 +68,8 @@ vi.mock('@/lib/homebase/SharePushProvider', () => ({
     },
 }));
 vi.mock('@/lib/homebase/config', () => ({
+    JOURNAL_DRIVE: { alias: 'journal' },
+    JOURNAL_PRIVATE_DRIVE: { alias: 'private' },
     MAIN_FOLDER_ID: 'main',
     COLLABORATIVE_FOLDER_ID: 'collab',
     ownerConsoleDriveUrl: (root: string) => `${root}/owner/apps/console/drives/alias_type`,
@@ -89,13 +96,15 @@ beforeEach(() => {
     localStorage.clear();
     mocks.calls = [];
     mocks.zkEnabled = false;
+    mocks.drives = [];
     mocks.flushAndSyncNote.mockImplementation(record('flush'));
     mocks.getSyncRecord.mockImplementation(async () => { mocks.calls.push('record'); return { remoteFileId: 'file-1' }; });
     // The provider runs the enrollment between the ACL upload and the invite
     mocks.makeNoteCollaborative.mockImplementation(async (...args: unknown[]) => {
         mocks.calls.push('provider');
-        await (args[4] as () => Promise<void>)();
+        await (args[4] as (() => Promise<void>) | undefined)?.();
         mocks.calls.push('invite');
+        return { versionTag: 'v2' };
     });
     mocks.ensureShareCircle.mockImplementation(async () => {
         mocks.calls.push('circle');
@@ -431,36 +440,69 @@ describe('share', () => {
     });
 });
 
-describe('share: private notes on the zero-knowledge drive (#1540)', () => {
-    it('refuses a note on the zero-knowledge drive, before anything is shared', async () => {
+describe('share: private notes through Private Share (#1542)', () => {
+    it('shares a note on the zero-knowledge drive there, without Journal\'s circles', async () => {
         mocks.getSyncRecord.mockResolvedValue({ remoteFileId: 'zk-file', zkDrive: true });
         mocks.notes = [note('n1', { folderId: 'f1' })];
         const { api, unmount } = await mountHook();
-        let shared = true;
-        await act(async () => { shared = (await api().share('n1', { circles: CIRCLES, odinIds: [] })).shared; });
+        let shared = false;
+        await act(async () => { shared = (await api().share('n1', { circles: [CIRCLES[0]], viewerCircles: [CIRCLES[1]], odinIds: [] })).shared; });
 
-        expect(shared).toBe(false);
-        expect(mocks.makeNoteCollaborative).not.toHaveBeenCalled();
+        expect(shared).toBe(true);
+        expect(mocks.drives).toEqual(['private']);
+        expect(mocks.makeNoteCollaborative).toHaveBeenCalledWith(
+            'n1',
+            expect.objectContaining({ circleIds: ['c1'], viewerCircleIds: ['c2'], recipients: ['a.id', 'b.id'] }),
+            'me.id', 'zk-file', undefined,
+        );
+        expect(mocks.ensureShareCircle).not.toHaveBeenCalled();
         expect(mocks.enroll).not.toHaveBeenCalled();
-        expect(mocks.sendSharePush).not.toHaveBeenCalled();
-        expect(mocks.updateNote).not.toHaveBeenCalled();
-        expect(mocks.toastError).toHaveBeenCalledWith("Private notes can't be shared with people yet");
+        expect(mocks.enrollViewers).not.toHaveBeenCalled();
+        expect(mocks.sendSharePush).toHaveBeenCalledWith('n1', ['a.id', 'b.id'], []);
+        expect(mocks.updateNote).toHaveBeenCalledWith({ docId: 'n1', metadata: expect.objectContaining({ isCollaborative: true, circleIds: ['c1'], viewerCircleIds: ['c2'] }) });
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('Note shared');
         await unmount();
     });
 
-    it('refuses a note not on the server yet, which would go to the zero-knowledge drive', async () => {
+    it('shares a new note, created on the zero-knowledge drive, there', async () => {
         mocks.zkEnabled = true;
         mocks.getSyncRecord.mockResolvedValue({ remoteFileId: undefined });
         const { api, unmount } = await mountHook();
-        let shared = true;
-        await act(async () => { shared = (await api().share('n1', { circles: CIRCLES, odinIds: [] })).shared; });
+        await act(async () => { await api().share('n1', { circles: CIRCLES, odinIds: [] }); });
 
-        expect(shared).toBe(false);
-        expect(mocks.makeNoteCollaborative).not.toHaveBeenCalled();
+        expect(mocks.drives).toEqual(['private']);
         await unmount();
     });
 
-    it('updates the sharing of a note on the journal drive with private notes on', async () => {
+    it('refuses to name a person on a private note, before anything is shared', async () => {
+        mocks.getSyncRecord.mockResolvedValue({ remoteFileId: 'zk-file', zkDrive: true });
+        const { api, unmount } = await mountHook();
+        let shared = true;
+        await act(async () => { shared = (await api().share('n1', { circles: CIRCLES, odinIds: ['sam.id'] })).shared; });
+
+        expect(shared).toBe(false);
+        expect(mocks.makeNoteCollaborative).not.toHaveBeenCalled();
+        expect(mocks.sendSharePush).not.toHaveBeenCalled();
+        expect(mocks.toastError).toHaveBeenCalledWith('Private notes can be shared with circles only');
+        await unmount();
+    });
+
+    it('names the members who need private notes before they can open it, and still saves the share', async () => {
+        mocks.getSyncRecord.mockResolvedValue({ remoteFileId: 'zk-file', zkDrive: true });
+        mocks.makeNoteCollaborative.mockResolvedValue({ versionTag: 'v2', unsealed: ['a.id', 'b.id'] });
+        mocks.notes = [note('n1', { folderId: 'f1' })];
+        const { api, unmount } = await mountHook();
+        let shared = false;
+        await act(async () => { shared = (await api().share('n1', { circles: CIRCLES, odinIds: [] })).shared; });
+
+        expect(shared).toBe(true);
+        expect(mocks.toastError).toHaveBeenCalledWith('a.id, b.id can open this note once they turn on private notes and you share it again.');
+        expect(mocks.updateNote).toHaveBeenCalled();
+        await unmount();
+    });
+
+    // Mixed versions: notes shared before opting in keep the ACL model
+    it('updates the sharing of a note on the journal drive the old way with private notes on', async () => {
         mocks.zkEnabled = true;
         mocks.notes = [note('n1', { folderId: 'f1', isCollaborative: true, circleIds: ['c1'] })];
         const { api, unmount } = await mountHook();
@@ -468,7 +510,23 @@ describe('share: private notes on the zero-knowledge drive (#1540)', () => {
         await act(async () => { shared = (await api().share('n1', { circles: CIRCLES, odinIds: [] })).shared; });
 
         expect(shared).toBe(true);
-        expect(mocks.makeNoteCollaborative).toHaveBeenCalled();
+        expect(mocks.drives).toEqual(['journal']);
+        expect(mocks.calls).toEqual(['flush', 'record', 'provider', 'circle', 'enroll', 'invite', 'metadata']);
+        await unmount();
+    });
+
+    it('revokes a note on the zero-knowledge drive there, leaving Journal\'s circles alone', async () => {
+        mocks.getSyncRecord.mockResolvedValue({ remoteFileId: 'zk-file', zkDrive: true });
+        const { api, unmount } = await mountHook();
+        let revoked = false;
+        await act(async () => { revoked = await api().revoke(note('s', { folderId: 'f1', circleIds: ['c1'], recipients: ['a.id'] })); });
+
+        expect(revoked).toBe(true);
+        expect(mocks.drives).toEqual(['private']);
+        expect(mocks.revokeNoteCollaboration).toHaveBeenCalledWith('s', 'me.id', ['a.id'], 'f1');
+        expect(mocks.sendSharePush).toHaveBeenCalledWith('s', [], ['a.id']);
+        expect(mocks.unenroll).not.toHaveBeenCalled();
+        expect(mocks.unenrollViewers).not.toHaveBeenCalled();
         await unmount();
     });
 });
@@ -604,7 +662,7 @@ describe('revoke', () => {
         await act(async () => api().revoke(note('s', { folderId: 'shared' })));
 
         expect(mocks.supersedeNoteHeaders).toHaveBeenCalledWith('s', 2000);
-        expect(mocks.calls).toEqual(['revoke', 'supersede', 'metadata']);
+        expect(mocks.calls).toEqual(['record', 'revoke', 'supersede', 'metadata']);
         await unmount();
     });
 

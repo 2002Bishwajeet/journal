@@ -11,7 +11,8 @@ type NoteRecord = Pick<SyncRecord, 'zkDrive' | 'remoteFileId'> | null | undefine
  * Whether a note's file is on the zero-knowledge drive (#1540): a note stays on the drive it was
  * created on, and one not on the server yet is created there once the identity opted in to private
  * notes. Notes created before stay on the journal drive until they are moved (#1541), and so does a
- * note shared with people (its ACL names them; sharing on the private drive is #1542).
+ * note created already shared with people (its ACL names them; a note on the private drive is shared
+ * through Private Share instead, #1542).
  */
 export const onZkDrive = (
     record: NoteRecord,
