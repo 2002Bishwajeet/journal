@@ -16,8 +16,6 @@ export interface NoteSummary {
     excludeFromAI?: boolean;
     /** The note or its folder is locked (#1427): agents never see it. */
     locked?: boolean;
-    /** The app couldn't take in the agent's last write yet (#1543). */
-    mergeError?: string;
 }
 
 export interface ReadDeps {
@@ -26,7 +24,8 @@ export interface ReadDeps {
     listFolders(): Promise<{ id: string; name: string; isPublic?: boolean }[]>;
     listNotes(): Promise<NoteSummary[]>;
     /** With `targets`, a link to a note not in it is only its label in the markdown (#561). */
-    getNote(id: string, targets?: readonly LinkTarget[]): Promise<{ summary: NoteSummary; markdown: string } | null>;
+    /** `mergeError`: the app couldn't take in the agent's last write yet (#1543). */
+    getNote(id: string, targets?: readonly LinkTarget[]): Promise<{ summary: NoteSummary; markdown: string; mergeError?: string } | null>;
     /** Ranked full-text hits with a short snippet. When absent, `searchNotes` scans note bodies instead. */
     searchNotes?(query: string, limit: number, filters?: SearchFilters): Promise<{ summary: NoteSummary; snippet: string }[]>;
     /** The note's plain text, for searching. When absent, `searchNotes` searches `getNote(...).markdown`. Never called for an ungranted note. */
@@ -127,8 +126,7 @@ export async function getNote(deps: ReadDeps, params: { id: string }): Promise<N
     const access = noteAccess(grants, result.summary);
     if (access === 'none') throw new Error(`Note not found: ${params.id}`);
 
-    const { mergeError } = result.summary;
-    return { ...toListResult(result.summary, access), markdown: result.markdown, ...(mergeError && { mergeError }) };
+    return { ...toListResult(result.summary, access), markdown: result.markdown, mergeError: result.mergeError };
 }
 
 /** Lower-case, without diacritics: `Café` and `cafe` compare equal. */

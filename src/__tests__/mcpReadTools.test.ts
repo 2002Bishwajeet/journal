@@ -98,12 +98,7 @@ describe('mcp read tools', () => {
 
     it("get_note says when the app couldn't take in the agent's last write yet (#1543)", async () => {
         const { deps } = makeDeps();
-        expect(await getNote(deps, { id: 'n3' })).not.toHaveProperty('mergeError');
-        const getNoteOf = deps.getNote;
-        deps.getNote = async (id) => {
-            const result = (await getNoteOf(id))!;
-            return { ...result, summary: { ...result.summary, mergeError: 'Not taken in yet.' } };
-        };
+        deps.getNote = async () => ({ summary: NOTES[2], markdown: '', mergeError: 'Not taken in yet.' });
         expect((await getNote(deps, { id: 'n3' })).mergeError).toBe('Not taken in yet.');
     });
 

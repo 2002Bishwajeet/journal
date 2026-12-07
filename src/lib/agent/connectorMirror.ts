@@ -234,15 +234,15 @@ async function mergeAgentEdit(
     return changed;
 }
 
-const passRequests = new EventTarget();
+const passListeners = new Set<() => void>();
 
 /** An agent wrote on the connector drive (the app's socket saw it): run a pass now, not after the next sync. */
-export const requestConnectorPass = () => void passRequests.dispatchEvent(new Event('pass'));
+export const requestConnectorPass = () => passListeners.forEach((listener) => listener());
 
-/** Calls `listener` on each requestConnectorPass; resolves to the unsubscribe. */
+/** Calls `listener` on each requestConnectorPass; returns the unsubscribe. */
 export function onConnectorPassRequest(listener: () => void): () => void {
-    passRequests.addEventListener('pass', listener);
-    return () => passRequests.removeEventListener('pass', listener);
+    passListeners.add(listener);
+    return () => void passListeners.delete(listener);
 }
 
 /** `run`, one at a time: a call while it runs queues exactly one more run after it, never drops it. */

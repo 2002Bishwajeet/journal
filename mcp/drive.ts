@@ -242,10 +242,9 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
         };
     }
 
-    async function getNote(id: string, targets?: readonly LinkTarget[]): Promise<{ summary: NoteSummary; markdown: string } | null> {
+    async function getNote(id: string, targets?: readonly LinkTarget[]) {
         const [note, index] = await Promise.all([fetchNoteForEdit(id), loadIndex()]);
-        const mergeError = index.notes[id]?.mergeError;
-        return note ? { summary: { ...note.summary, ...(mergeError && { mergeError }) }, markdown: toMarkdown(note.doc, targets) } : null;
+        return note && { summary: note.summary, markdown: toMarkdown(note.doc, targets), mergeError: index.notes[id]?.mergeError };
     }
 
     /** A note's plain text for search, kept until the note changes. */
