@@ -48,6 +48,7 @@ import type { NoteFileContent, DocumentMetadata } from '@/types';
 type AppNotificationOptions = NonNullable<UpdateInstructionSet['appNotificationOptions']> & { collapseId?: string };
 import { buildPublicCard, sameCardImageFrom, type CardImageFrom, type PublicCard } from '@/lib/share/publicCard';
 import { parseAttachmentSrc } from '@/lib/utils/attachmentSrc';
+import { sameBytes } from '@/lib/utils';
 import { noteAcl, noteAppData, noteFileContent, sharedAcl } from './noteUploadMetadata';
 import { buildContentPayloads, buildImagePayload } from './noteImagePayloads';
 import { retargetAttachments } from '@/lib/yjs/imageRefs';
@@ -775,12 +776,13 @@ export class NotesDriveProvider {
         const imagesOf = (file: HomebaseFile<NoteFileContent>) => keysOf(file).filter((key) => key !== PAYLOAD_KEY_CONTENT);
         const hasContent = (file: HomebaseFile<NoteFileContent>) => keysOf(file).includes(PAYLOAD_KEY_CONTENT);
         const asString = (content: unknown) => (typeof content === 'string' ? content : JSON.stringify(content));
+        const readContent = (drive: NotesDriveProvider, file: HomebaseFile<NoteFileContent>) =>
+            hasContent(file) ? drive.getNotePayload(file.fileId, undefined, file.fileMetadata.updated) : Promise.resolve(null);
 
+        const [blob, existing] = await Promise.all([readContent(source, from), this.getNote(uniqueId, undefined, { decrypt: true })]);
         // A read that failed must not pass for a note without content: its old file is deleted after this
-        const blob = await source.getNotePayload(from.fileId, undefined, from.fileMetadata.updated);
         if (!blob && hasContent(from)) throw new Error(`Could not read note ${uniqueId}`);
-
-        let target = await this.getNote(uniqueId, undefined, { decrypt: true });
+        let target = existing;
         const finished = target?.fileMetadata.appData.dataType === this.#dataType;
         const { appData } = (finished ? target! : from).fileMetadata;
         const content = asString(appData.content);
@@ -804,7 +806,7 @@ export class NotesDriveProvider {
             if (!created) throw new Error(`Failed to copy note ${uniqueId}`);
             target = await this.#fetchHeader(uniqueId, created.file.fileId);
         }
-        const there = hasContent(target) ? await this.getNotePayload(target.fileId, undefined, target.fileMetadata.updated) : null;
+        const there = await readContent(this, target);
         if (hasContent(target) && !there) throw new Error(`Could not read the copy of note ${uniqueId}`);
         const merged = blob && there ? Y.mergeUpdates([there, blob]) : (blob ?? there);
         const yjsBlob = merged ? retargetAttachments(merged, from.fileId, target.fileId) : undefined;
@@ -825,21 +827,23 @@ export class NotesDriveProvider {
         if (!result) throw new Error(`Failed to copy note ${uniqueId}`);
 
         // Read it back: the same header, the same images with their thumbnails, and the Yjs content just written
-        const copy = await this.#fetchHeader(uniqueId, target.fileId);
+        const [copy, now] = await Promise.all([
+            this.#fetchHeader(uniqueId, target.fileId),
+            source.getNote(uniqueId, undefined, { decrypt: false }),
+        ]);
         const thumbs = (file: HomebaseFile<NoteFileContent>, key: string) => file.fileMetadata.payloads?.find((p) => p.key === key)?.thumbnails?.length ?? 0;
         const copied = copy.fileMetadata.appData;
         const keys = imagesOf(copy);
-        const copiedBlob = hasContent(copy) ? await this.getNotePayload(copy.fileId, undefined, copy.fileMetadata.updated) : null;
+        const copiedBlob = await readContent(this, copy);
         const matches =
             asString(copied.content) === content &&
             copied.groupId === appData.groupId && copied.userDate === appData.userDate && (copied.archivalStatus ?? 0) === (appData.archivalStatus ?? 0) &&
             keys.length === images.length && images.every((key) => keys.includes(key)) &&
             imagesOf(from).every((key) => thumbs(copy, key) >= thumbs(from, key)) &&
-            copiedBlob?.length === yjsBlob?.length && (!yjsBlob || yjsBlob.every((byte, i) => byte === copiedBlob![i]));
+            (yjsBlob && copiedBlob ? sameBytes(yjsBlob, copiedBlob) : !yjsBlob && !copiedBlob);
         if (!matches) throw new Error(`The copy of note ${uniqueId} doesn't match it`);
 
         // Edited or deleted on `source` since it was read: the next run copies that
-        const now = await source.getNote(uniqueId, undefined, { decrypt: false });
         if (now?.fileMetadata.versionTag !== from.fileMetadata.versionTag) throw new Error(`Note ${uniqueId} changed while it was being moved`);
         if (!finished) {
             const done = await patchFile(

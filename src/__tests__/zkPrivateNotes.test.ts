@@ -400,8 +400,9 @@ describe('copying a note of the journal drive to the zero-knowledge drive (#1541
         expect(patches().map((p) => p.metadata.appData.dataType)).toEqual([MOVING_COPY_DATA_TYPE, JOURNAL_DATA_TYPE]);
         const readBack = mockGetPayload.mock.invocationCallOrder[mockGetPayload.mock.calls.findIndex(([, drive, , key]) => isZk(drive) && key === 'jrnl_txt')];
         const recheck = mockGetByUid.mock.invocationCallOrder[mockGetByUid.mock.calls.findLastIndex(([, drive]) => !isZk(drive))];
-        expect(readBack).toBeLessThan(recheck);
-        expect(recheck).toBeLessThan(mockPatch.mock.invocationCallOrder[1]);
+        const [fill, finish] = mockPatch.mock.invocationCallOrder;
+        expect(Math.min(readBack, recheck)).toBeGreaterThan(fill);
+        expect(Math.max(readBack, recheck)).toBeLessThan(finish);
         expect(copyFile!.appData.dataType).toBe(JOURNAL_DATA_TYPE);
     });
 
