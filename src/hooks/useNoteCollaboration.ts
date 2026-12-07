@@ -4,10 +4,10 @@ import { useDotYouClientContext } from '@/components/auth';
 import { useSyncService } from '@/hooks/useSyncService';
 import { useNotes } from '@/hooks/useNotes';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
-import { onZkDrive } from '@/lib/homebase/noteDrive';
+import { notesProviderFor, onZkDrive } from '@/lib/homebase/noteDrive';
 import { ShareCircleProvider, type EnrollResult } from '@/lib/homebase/ShareCircleProvider';
 import { SharePushProvider } from '@/lib/homebase/SharePushProvider';
-import { ownerConsoleDriveUrl } from '@/lib/homebase/config';
+import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, ownerConsoleDriveUrl } from '@/lib/homebase/config';
 import { getRecipientsOfOwnNotes, getSyncRecord } from '@/lib/db';
 import { normalizeOdinId, sharedNoteFolderId } from '@/lib/homebase/shareTargets';
 import { dismissPeerNote } from '@/lib/homebase/sync/peerNotes';
@@ -54,13 +54,15 @@ function reportEnrollment(results: EnrollResult[]) {
 /**
  * Removes the people in `candidates` who no longer have any of the owner's notes shared
  * with them: editors (`recipients`) from the share circle, viewers (named, or through a
- * viewers' circle) from the viewers' circle (#897, #682).
+ * viewers' circle) from the viewers' circle (#897, #682). With `zk`, from the private
+ * drive's circles instead (#1542).
  */
 async function unenrollUnshared(
     shareCircle: ShareCircleProvider,
     ownerOdinId: string,
     candidates: string[],
     role: 'editors' | 'viewers' = 'editors',
+    zk = false,
 ) {
     if (candidates.length === 0) return;
     try {
@@ -68,10 +70,23 @@ async function unenrollUnshared(
         const stillShared = new Set((await Promise.all(keys.map((key) => getRecipientsOfOwnNotes(ownerOdinId, key)))).flat());
         const unshared = candidates.filter((odinId) => odinId !== ownerOdinId && !stillShared.has(odinId));
         if (unshared.length === 0) return;
-        await (role === 'viewers' ? shareCircle.unenrollViewers(unshared) : shareCircle.unenroll(unshared));
+        if (zk) await shareCircle.unenrollPrivate(unshared, role);
+        else await (role === 'viewers' ? shareCircle.unenrollViewers(unshared) : shareCircle.unenroll(unshared));
     } catch (err) {
         console.error('[ShareCircle] Could not remove people from the share circle:', err);
     }
+}
+
+/** {@link unenrollUnshared} for the editors and the viewers a note no longer names. */
+async function unenrollDropped(
+    shareCircle: ShareCircleProvider,
+    ownerOdinId: string,
+    { recipients = [], odinIds = [], viewerRecipients = [] }: Pick<NoteListEntry['metadata'], 'recipients' | 'odinIds' | 'viewerRecipients'>,
+    zk: boolean,
+    keep: { editors: string[]; viewers: string[] } = { editors: [], viewers: [] },
+) {
+    await unenrollUnshared(shareCircle, ownerOdinId, recipients.filter((r) => !keep.editors.includes(r)), 'editors', zk);
+    await unenrollUnshared(shareCircle, ownerOdinId, [...odinIds, ...viewerRecipients].filter((v) => !keep.viewers.includes(v)), 'viewers', zk);
 }
 
 /**
@@ -131,14 +146,14 @@ export function useNoteCollaboration() {
             const viewerRecipients = membersOf(memberLists.slice(circles.length))
                 .filter((r) => r !== editorOdinId && !recipients.includes(r));
 
-            const provider = new NotesDriveProvider(dotYouClient);
             const shareCircle = new ShareCircleProvider(dotYouClient);
             const editors = recipients.filter((r) => r !== editorOdinId);
             const viewers = [...new Set([...odinIds, ...viewerRecipients])];
 
             // Recipients get drive access through Journal's own circles before the push
             // sends them to the note: editors Read and Write, viewers Read only (#897).
-            // A failure here doesn't stop the share (#730).
+            // A failure here doesn't stop the share (#730). On the zero-knowledge drive the
+            // provider gives them the private drive's circles (#1542).
             let canEdit = true;
             const enrollRecipients = async () => {
                 try {
@@ -166,18 +181,20 @@ export function useNoteCollaboration() {
             // The note may have just been created by the flush above: pass its fileId,
             // since a fresh note's uniqueId lookup can 404 (#293)
             const record = await getSyncRecord(noteId);
-            // A note on the zero-knowledge drive is Owner only: sharing it with people comes with #1542
-            if (onZkDrive(record, previous)) {
-                toast.error("Private notes can't be shared with people yet");
-                return { shared: false };
-            }
-            await provider.makeNoteCollaborative(
+            // A note on the zero-knowledge drive is shared through Private Share (#1542)
+            const zk = onZkDrive(record, previous);
+            const provider = new NotesDriveProvider(dotYouClient, zk ? JOURNAL_PRIVATE_DRIVE : JOURNAL_DRIVE);
+            const { unsealed = [], failed = [] } = await provider.makeNoteCollaborative(
                 noteId,
                 { circleIds, odinIds, recipients, viewerCircleIds, viewerRecipients, folderId },
                 editorOdinId,
                 record?.remoteFileId,
-                enrollRecipients,
+                zk ? undefined : enrollRecipients,
             );
+            if (unsealed.length > 0) {
+                toast.error(`${unsealed.join(', ')} can open this note once they turn on private notes and you share it again.`);
+            }
+            if (failed.length > 0) toast.error(`Couldn't share the note with ${failed.join(', ')}.`);
 
             // Best-effort and never throws: the people just added get a share push (#745),
             // the people just removed an unshare push (#1494)
@@ -209,11 +226,7 @@ export function useNoteCollaboration() {
                         lastEditedBy: editorOdinId,
                     },
                 });
-                const dropped = (existingNote.metadata.recipients ?? []).filter((r) => !recipients.includes(r));
-                await unenrollUnshared(shareCircle, editorOdinId, dropped);
-                const droppedViewers = [...(existingNote.metadata.odinIds ?? []), ...(existingNote.metadata.viewerRecipients ?? [])]
-                    .filter((v) => !viewers.includes(v));
-                await unenrollUnshared(shareCircle, editorOdinId, droppedViewers, 'viewers');
+                await unenrollDropped(shareCircle, editorOdinId, existingNote.metadata, zk, { editors: recipients, viewers });
             } else {
                 console.warn(
                     '[ShareNote] Note not found locally, remote ACL updated but local state may be stale',
@@ -239,7 +252,8 @@ export function useNoteCollaboration() {
     const revoke = async (note: NoteListEntry | null): Promise<boolean> => {
         if (!note || !dotYouClient) return false;
         try {
-            const provider = new NotesDriveProvider(dotYouClient);
+            const record = await getSyncRecord(note.docId);
+            const provider = notesProviderFor(dotYouClient, record);
             const editorOdinId = dotYouClient.getHostIdentity() || '';
             const folderId = sharedNoteFolderId(note.metadata.folderId);
             const { previousUpdated } = await provider.revokeNoteCollaboration(
@@ -271,14 +285,7 @@ export function useNoteCollaboration() {
                     lastEditedBy: editorOdinId,
                 },
             });
-            const shareCircle = new ShareCircleProvider(dotYouClient);
-            await unenrollUnshared(shareCircle, editorOdinId, note.metadata.recipients ?? []);
-            await unenrollUnshared(
-                shareCircle,
-                editorOdinId,
-                [...(note.metadata.odinIds ?? []), ...(note.metadata.viewerRecipients ?? [])],
-                'viewers',
-            );
+            await unenrollDropped(new ShareCircleProvider(dotYouClient), editorOdinId, note.metadata, onZkDrive(record));
             toast.success('Sharing stopped');
             return true;
         } catch (err) {

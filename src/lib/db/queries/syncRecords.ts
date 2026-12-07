@@ -144,7 +144,7 @@ export async function markOnZkDrive(localId: string): Promise<void> {
 /**
  * The identity's own notes still on the journal drive, newest first, for the move to the
  * zero-knowledge drive (#1541): synced ones, as a note with unpushed edits moves on a later run.
- * Public notes stay where they are; `shared` ones, synced or not, wait for Private Share (#1542).
+ * Public notes stay where they are; `shared` ones, synced or not, move through Private Share once everyone can open them (#1542).
  */
 export async function getNotesToMoveToZk(hostIdentity: string): Promise<Array<{ id: string; title: string; shared: boolean }>> {
     const db = await getDatabase();

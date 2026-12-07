@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => ({
     queryBatchOverPeer: vi.fn(),
     GetNotifications: vi.fn(),
     MarkNotificationsAsRead: vi.fn(),
+    getDrivePublicKey: vi.fn(),
+    zk: { enabled: false, ready: true },
 }));
+vi.mock('@/lib/homebase/zk', () => ({ isZkEnabled: () => mocks.zk.enabled, zkDriveReady: async () => mocks.zk.ready }));
 vi.mock('@homebase-id/js-lib/network', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@homebase-id/js-lib/network')>()),
     getConnections: mocks.getConnections,
@@ -29,6 +32,7 @@ vi.mock('@homebase-id/js-lib/core', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@homebase-id/js-lib/core')>()),
     GetNotifications: mocks.GetNotifications,
     MarkNotificationsAsRead: mocks.MarkNotificationsAsRead,
+    getDrivePublicKey: mocks.getDrivePublicKey,
 }));
 vi.mock('@/components/auth', () => ({ useDotYouClientContext: () => client }));
 
@@ -36,7 +40,7 @@ import { pullOwnerNow, revalidateOwner } from '@/lib/homebase/sync/sharedPull';
 import { dismissPeerNote, handleInvitation } from '@/lib/homebase/sync/peerNotes';
 import { refreshSharedNotes } from '@/hooks/useSharedPull';
 import { getSearchIndexEntry, getSharedNoteOwners, getSyncRecord } from '@/lib/db';
-import { JOURNAL_APP_ID, JOURNAL_PUSH_TYPE_SHARE } from '@/lib/homebase/config';
+import { JOURNAL_APP_ID, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, JOURNAL_PUSH_TYPE_SHARE } from '@/lib/homebase/config';
 import type { SyncContext } from '@/lib/homebase/sync/context';
 import type { DotYouClient, HomebaseFile } from '@homebase-id/js-lib/core';
 import type { NoteFileContent } from '@/types';
@@ -73,20 +77,26 @@ const forbidden = () => Object.assign(new Error('403'), { response: { status: 40
 
 /** What each owner's drive returns to the host; an Error makes that owner's query and reads fail. */
 let drives: Record<string, HomebaseFile[] | Error>;
+/** The same for each owner's zero-knowledge drive (#1542). */
+let zkDrives: Record<string, HomebaseFile[] | Error>;
 
 function ctx(): SyncContext {
-    const find = (uniqueId: string, owner?: string) => {
-        const files = drives[owner ?? ''];
-        if (files instanceof Error) throw files;
-        return files?.find((f) => f.fileMetadata.appData.uniqueId === uniqueId) ?? null;
-    };
-    return {
-        hostIdentity: HOST,
-        notesProvider: {
+    const provider = (of: () => typeof drives) => {
+        const find = (uniqueId: string, owner?: string) => {
+            const files = of()[owner ?? ''];
+            if (files instanceof Error) throw files;
+            return files?.find((f) => f.fileMetadata.appData.uniqueId === uniqueId) ?? null;
+        };
+        return {
             dsrToContent: vi.fn(async (file: HomebaseFile) => file.fileMetadata.appData.content),
             getNote: vi.fn(async (uniqueId: string, owner?: string) => find(uniqueId, owner)),
             getNotePayload: vi.fn(async () => null),
-        },
+        };
+    };
+    return {
+        hostIdentity: HOST,
+        notesProvider: provider(() => drives),
+        zkNotesProvider: provider(() => zkDrives),
     } as unknown as SyncContext;
 }
 
@@ -102,13 +112,16 @@ beforeEach(async () => {
     vi.clearAllMocks();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     drives = { [OWNER]: [] };
+    zkDrives = {};
+    mocks.zk.enabled = false;
+    mocks.zk.ready = true;
     // 50 connections: none of them may be asked unless there is a reason
     mocks.getConnections.mockResolvedValue({
         results: Array.from({ length: 50 }, (_, i) => ({ odinId: `c${i}.dotyou.cloud` })),
         cursor: undefined,
     });
-    mocks.queryBatchOverPeer.mockImplementation(async (_client: DotYouClient, owner: string) => {
-        const files = drives[owner];
+    mocks.queryBatchOverPeer.mockImplementation(async (_client: DotYouClient, owner: string, params: { targetDrive: { alias: string } }) => {
+        const files = (params.targetDrive.alias === JOURNAL_PRIVATE_DRIVE.alias ? zkDrives : drives)[owner];
         if (files instanceof Error) throw files;
         return { includeMetadataHeader: true, cursorState: `cursor-${owner}`, searchResults: files ?? [] };
     });
@@ -241,6 +254,121 @@ describe('pullOwnerNow', () => {
         await pull(ctx(), OTHER);
 
         expect(await getSearchIndexEntry(SHARED)).not.toBeNull();
+    });
+});
+
+// #1542: an owner with private notes shares them through Private Share, from their zero-knowledge drive
+describe('pullOwnerNow: Private Share', () => {
+    const ZK_NOTE = '66666666-6666-4666-8666-666666666666';
+    const notFound = () => Object.assign(new Error('404'), { response: { status: 404 } });
+    const queriedDrives = () => mocks.queryBatchOverPeer.mock.calls.map((call) => call[2].targetDrive.alias);
+
+    beforeEach(() => {
+        mocks.zk.enabled = true;
+        mocks.getDrivePublicKey.mockResolvedValue({ sharingModel: 'selectiveShare', isZeroKnowledge: true });
+    });
+
+    it('imports a note shared through Private Share, recorded as on the zero-knowledge drive', async () => {
+        drives[OWNER] = [sharedNote()];
+        zkDrives[OWNER] = [sharedNote(ZK_NOTE)];
+        const c = ctx();
+
+        await pull(c);
+
+        expect((await getSyncRecord(ZK_NOTE))?.zkDrive).toBe(true);
+        expect((await getSyncRecord(SHARED))?.zkDrive).toBe(false);
+        expect(c.zkNotesProvider.getNote).toHaveBeenCalledWith(ZK_NOTE, OWNER, { decrypt: false });
+        expect(c.zkNotesProvider.dsrToContent).toHaveBeenCalledWith(zkDrives[OWNER][0], true, OWNER);
+        expect((await getSearchIndexEntry(ZK_NOTE))?.metadata).toMatchObject({ isCollaborative: true, authorOdinId: OWNER });
+    });
+
+    // #1541: the owner moved a note shared with the host to their zero-knowledge drive
+    it('follows a note the owner moved there: the record takes the new file and the drive', async () => {
+        drives[OWNER] = [sharedNote()];
+        const c = ctx();
+        await pull(c);
+        expect((await getSyncRecord(SHARED))?.zkDrive).toBe(false);
+
+        drives[OWNER] = [];
+        zkDrives[OWNER] = [{ ...sharedNote(), fileId: 'zk-file', fileMetadata: { ...sharedNote().fileMetadata, versionTag: 'v2', globalTransitId: 'zk-gtid' } } as unknown as HomebaseFile];
+        vi.mocked(c.zkNotesProvider.getNotePayload).mockResolvedValue(new Uint8Array([0, 0]));
+        await pull(c);
+
+        expect(await getSyncRecord(SHARED)).toMatchObject({ zkDrive: true, remoteFileId: 'zk-file', globalTransitId: 'zk-gtid' });
+        expect(await getSearchIndexEntry(SHARED)).not.toBeNull();
+    });
+
+    it('still imports it when the host has no access to the journal drive', async () => {
+        drives[OWNER] = forbidden();
+        zkDrives[OWNER] = [sharedNote(ZK_NOTE)];
+
+        await pull(ctx());
+
+        expect(await getSearchIndexEntry(ZK_NOTE)).not.toBeNull();
+    });
+
+    it('finds nothing on a zero-knowledge drive the host has no share on', async () => {
+        drives[OWNER] = [sharedNote()];
+        zkDrives[OWNER] = forbidden();
+
+        await pull(ctx());
+
+        expect(await getSearchIndexEntry(SHARED)).not.toBeNull();
+    });
+
+    it('drops a note whose share the owner withdrew', async () => {
+        zkDrives[OWNER] = [sharedNote(ZK_NOTE)];
+        await pull(ctx());
+        zkDrives[OWNER] = [];
+
+        await pull(ctx());
+
+        expect(await getSearchIndexEntry(ZK_NOTE)).toBeNull();
+    });
+
+    it("checks it on the owner's zero-knowledge drive when the owner unshares (#1494)", async () => {
+        zkDrives[OWNER] = [sharedNote(ZK_NOTE)];
+        await pull(ctx());
+        zkDrives[OWNER] = [];
+        const c = ctx();
+
+        await revalidateOwner(c, OWNER);
+
+        expect(c.zkNotesProvider.getNote).toHaveBeenCalledWith(ZK_NOTE, OWNER, { decrypt: false });
+        expect(c.notesProvider.getNote).not.toHaveBeenCalled();
+        expect(await getSearchIndexEntry(ZK_NOTE)).toBeNull();
+    });
+
+    // Mixed versions: an owner who hasn't opted in shares the old way only
+    it('queries only the journal drive of an owner without private notes', async () => {
+        mocks.getDrivePublicKey.mockRejectedValue(notFound());
+        drives[OWNER] = [sharedNote()];
+
+        await pull(ctx());
+
+        expect(mocks.getDrivePublicKey).toHaveBeenCalledWith(client, OWNER, expect.any(String), 'private-notes');
+        expect(queriedDrives()).toEqual([JOURNAL_DRIVE.alias]);
+        expect(await getSearchIndexEntry(SHARED)).not.toBeNull();
+    });
+
+    it('queries only the journal drive while this device has no private-notes key, or the host never opted in', async () => {
+        mocks.zk.ready = false;
+        await pull(ctx());
+        mocks.zk.enabled = false;
+        await pull(ctx());
+
+        expect(mocks.getDrivePublicKey).not.toHaveBeenCalled();
+        expect(queriedDrives()).not.toContain(JOURNAL_PRIVATE_DRIVE.alias);
+    });
+
+    it('rejects, keeping what it has, when the owner does not answer for their drive', async () => {
+        zkDrives[OWNER] = [sharedNote(ZK_NOTE)];
+        await pull(ctx());
+        mocks.getDrivePublicKey.mockRejectedValue(new Error('offline'));
+
+        await expect(pull(ctx())).rejects.toThrow(OWNER);
+
+        expect(await getSearchIndexEntry(ZK_NOTE)).not.toBeNull();
     });
 });
 

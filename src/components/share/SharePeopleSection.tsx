@@ -325,6 +325,12 @@ export function SharePeopleSection({ access, grantPermissionsUrl, disabledReason
                     );
                 })}
             </ul>
+            {/* Nothing is re-keyed on a removal (#1542) */}
+            {entries.length > 0 && (
+                <p className="text-xs text-muted-foreground text-pretty">
+                    Removing someone stops their access from now on. It doesn't take back what they've already opened.
+                </p>
+            )}
         </section>
     );
 }

@@ -313,18 +313,21 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         return;
     }
 
-    const content = await notesProvider.dsrToContent(remoteFile, true,);
+    // Use senderOdinId for peer-based fetches when the note is from another identity
+    const authorOdinId = existingRecord?.authorOdinId
+        || remoteFile.fileMetadata.senderOdinId
+        || remoteFile.fileMetadata.originalAuthor;
+
+    // A peer's note on their zero-knowledge drive opens through its share (#1542)
+    const content = await notesProvider.dsrToContent(remoteFile, true, authorOdinId);
     if (!content) {
         // Throw so the pull loop records a sync error and retries this note (#147)
         throw new Error('Could not read remote note content');
     }
     const noteTitle = content?.title || 'Untitled';
 
-    // Get remote Yjs blob — use senderOdinId for peer-based fetch when note is from another identity
+    // Get remote Yjs blob
     const lastModified = remoteFile.fileMetadata.updated;
-    const authorOdinId = existingRecord?.authorOdinId
-        || remoteFile.fileMetadata.senderOdinId
-        || remoteFile.fileMetadata.originalAuthor;
 
     // Without its named viewers the owner's note is open to everyone with access to the
     // drive: put them back at once. Throws, so the pull retries, if that fails.
@@ -507,8 +510,11 @@ export async function handleDeletedNote(ctx: SyncContext, deleted: DeletedFileRe
         const record = await getSyncRecord(uniqueId);
         // Its public copy's delete
         if (record?.zkDrive) return;
-        // Moved to the zero-knowledge drive (#1541), maybe by another device: the old file's delete isn't the note's
-        const moved = record && (await ctx.zkNotesProvider.getNote(uniqueId, undefined, { decrypt: false }));
+        // Moved to the zero-knowledge drive (#1541), maybe by another device, or by the owner of a note shared
+        // with us (#1542, read over peer): the old file's delete isn't the note's
+        const moved = record && (record.authorOdinId && record.authorOdinId !== ctx.hostIdentity
+            ? await ctx.zkNotesProvider.getNote(uniqueId, record.authorOdinId, { decrypt: false }).catch(() => null)
+            : await ctx.zkNotesProvider.getNote(uniqueId, undefined, { decrypt: false }));
         if (moved && moved.fileMetadata.appData.dataType !== MOVING_COPY_DATA_TYPE) return handleRemoteNote(ctx, moved, true);
     }
 

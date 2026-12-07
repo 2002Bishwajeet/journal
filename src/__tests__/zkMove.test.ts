@@ -16,8 +16,10 @@ import { setTestDb } from './pgliteMock';
 
 type Header = { fileId: string; fileMetadata: { versionTag: string; updated: number; created: number; appData: { uniqueId: string; groupId: string; content: string; dataType: number } } };
 
-const { mockGetNote, mockCopy, mockDelete, mockDsr, mockGetNotePayload, remote, zk } = vi.hoisted(() => ({
+const { mockGetNote, mockCopy, mockDelete, mockDsr, mockGetNotePayload, mockCanShare, mockShare, remote, zk } = vi.hoisted(() => ({
     mockGetNote: vi.fn(),
+    mockCanShare: vi.fn(),
+    mockShare: vi.fn(),
     mockCopy: vi.fn(),
     mockDelete: vi.fn(),
     mockDsr: vi.fn(),
@@ -33,11 +35,13 @@ vi.mock('@/lib/homebase/NotesDriveProvider', () => ({
         constructor(_client: unknown, drive?: { alias: string }) {
             this.#drive = drive?.alias === '05ccb3a80d2741f5af7b3a333379f703' ? 'zk' : 'journal';
         }
-        getNote = (uniqueId: string, _author: unknown, options: { decrypt?: boolean }) => mockGetNote(this.#drive, uniqueId, options);
+        getNote = (uniqueId: string, author: unknown, options: { decrypt?: boolean }) => mockGetNote(this.#drive, uniqueId, options, author);
         copyNoteFrom = (_source: unknown, from: Header) => mockCopy(from);
         deleteNote = (fileId: string) => mockDelete(this.#drive, fileId);
         dsrToContent = mockDsr;
         getNotePayload = mockGetNotePayload;
+        canSharePrivately = mockCanShare;
+        makeNoteCollaborative = mockShare;
     },
 }));
 vi.mock('@/lib/homebase/FolderDriveProvider', () => ({
@@ -104,6 +108,8 @@ beforeEach(async () => {
     mockDelete.mockResolvedValue(undefined);
     mockDsr.mockImplementation(async (file: Header) => JSON.parse(file.fileMetadata.appData.content));
     mockGetNotePayload.mockResolvedValue(BODY);
+    mockCanShare.mockResolvedValue(false);
+    mockShare.mockResolvedValue({ versionTag: 'v2', unsealed: [], failed: [] });
 });
 
 describe('moving the notes from before the opt-in to the zero-knowledge drive', () => {
@@ -155,23 +161,64 @@ describe('moving the notes from before the opt-in to the zero-knowledge drive', 
         expect(await progress()).toEqual({ moved: 0, total: 0, failed: [], notMoved: [] });
     });
 
-    it('lists shared notes as not moved yet and leaves them on the journal drive', async () => {
-        await seed(1, { isCollaborative: true, odinIds: ['sam.dotyou.cloud'] });
+    // #1542: a shared note moves once everyone it's shared with can open it through Private Share
+    const SHARED = { title: 'Diary', isCollaborative: true, recipients: ['sam.dotyou.cloud'], odinIds: ['pip.dotyou.cloud'], circleIds: ['c1'] };
 
-        await sync().moveNotesToZk();
+    it('lists a shared note as not moved yet while someone it\'s shared with has no private notes, and tries it once per launch', async () => {
+        await seed(1, { isCollaborative: true, odinIds: ['pip.dotyou.cloud'] });
+        remote.journal[id(1)] = header('old-1', id(1), SHARED);
+        const service = sync();
 
+        await service.moveNotesToZk();
+
+        expect(mockCanShare).toHaveBeenCalledWith(['sam.dotyou.cloud', 'pip.dotyou.cloud']);
+        expect(copied()).toEqual([]);
+        expect(deleted()).toEqual([]);
+        expect(await progress()).toEqual({ moved: 0, total: 0, failed: [], notMoved: [{ id: id(1), title: 'Note 1' }] });
+
+        mockGetNote.mockClear();
+        await service.moveNotesToZk();
         expect(mockGetNote).not.toHaveBeenCalled();
-        expect((await getSyncRecord(id(1)))?.zkDrive).toBe(false);
         expect(await progress()).toEqual({ moved: 0, total: 0, failed: [], notMoved: [{ id: id(1), title: 'Note 1' }] });
     });
 
-    it('lists a shared note with unpushed edits as not moved yet too', async () => {
+    it('moves a shared note once everyone can open it privately: shares the copy with them, then deletes the old file', async () => {
+        await seed(1, { isCollaborative: true, odinIds: ['pip.dotyou.cloud'] });
+        remote.journal[id(1)] = header('old-1', id(1), SHARED);
+        mockCanShare.mockResolvedValue(true);
+        mockDelete.mockImplementation(async () => { expect(mockShare).toHaveBeenCalled(); });
+
+        await sync().moveNotesToZk();
+
+        expect(copied()).toEqual([id(1)]);
+        expect(mockShare).toHaveBeenCalledWith(id(1), expect.objectContaining({
+            circleIds: ['c1'], recipients: ['sam.dotyou.cloud'], odinIds: ['pip.dotyou.cloud'], folderId: MAIN_FOLDER_ID,
+        }), expect.any(String), 'zk-1');
+        expect(deleted()).toEqual(['journal/old-1']);
+        expect((await getSyncRecord(id(1)))?.zkDrive).toBe(true);
+    });
+
+    it('keeps the old file of a shared note whose copy couldn\'t be shared with everyone, for a retry', async () => {
+        await seed(1, { isCollaborative: true });
+        remote.journal[id(1)] = header('old-1', id(1), SHARED);
+        mockCanShare.mockResolvedValue(true);
+        mockShare.mockResolvedValue({ versionTag: 'v2', unsealed: [], failed: ['sam.dotyou.cloud'] });
+
+        await sync().moveNotesToZk();
+
+        expect(deleted()).toEqual([]);
+        expect((await getSyncRecord(id(1)))?.zkDrive).toBe(false);
+        expect((await progress())?.failed).toEqual([{ id: id(1), title: 'Note 1' }]);
+    });
+
+    it('leaves a shared note with unpushed edits for a later run', async () => {
         await seed(1, { isCollaborative: true, odinIds: ['sam.dotyou.cloud'] });
         await updateSyncStatus(id(1), 'pending');
 
         await sync().moveNotesToZk();
 
-        expect(await progress()).toEqual({ moved: 0, total: 0, failed: [], notMoved: [{ id: id(1), title: 'Note 1' }] });
+        expect(mockGetNote).not.toHaveBeenCalled();
+        expect((await getSyncRecord(id(1)))?.zkDrive).toBe(false);
     });
 
     it('moves the rest when one note fails, keeps the failed one where it was, and moves it on a retry', async () => {
@@ -214,7 +261,7 @@ describe('moving the notes from before the opt-in to the zero-knowledge drive', 
 
     it('lists a note only the server knows is shared as not moved yet, and leaves it', async () => {
         await seed(1);
-        remote.journal[id(1)] = header('old-1', id(1), { title: 'Diary', isCollaborative: true });
+        remote.journal[id(1)] = header('old-1', id(1), SHARED);
 
         await sync().moveNotesToZk();
 
@@ -302,6 +349,18 @@ describe('moving the notes from before the opt-in to the zero-knowledge drive', 
 
         await sync().handleDeletedNote({ fileMetadata: { appData: { uniqueId: id(1) } } });
 
+        expect(await getSearchIndexEntry(id(1))).not.toBeNull();
+        expect((await getSyncRecord(id(1)))).toMatchObject({ remoteFileId: 'zk-1', zkDrive: true });
+    });
+
+    // #1542: a note shared with the host, which its owner moved and shared again through Private Share
+    it('keeps a note shared with the host whose owner moved it, reading the copy from the owner', async () => {
+        await seed(1);
+        await upsertSyncRecord({ localId: id(1), entityType: 'note', remoteFileId: 'old-1', syncStatus: 'synced', authorOdinId: 'frodo.dotyou.cloud' });
+
+        await sync().handleDeletedNote({ fileMetadata: { appData: { uniqueId: id(1) } } });
+
+        expect(mockGetNote).toHaveBeenCalledWith('zk', id(1), { decrypt: false }, 'frodo.dotyou.cloud');
         expect(await getSearchIndexEntry(id(1))).not.toBeNull();
         expect((await getSyncRecord(id(1)))).toMatchObject({ remoteFileId: 'zk-1', zkDrive: true });
     });
