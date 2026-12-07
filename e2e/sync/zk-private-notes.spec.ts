@@ -58,7 +58,8 @@ test('a private note lives on the private drive, and only its public copy on the
     const written = (json: object) => {
       writes.push({ method, alias, path });
       versions[alias] = `${fileId}-v${writes.length}`;
-      return route.fulfill({ json: { newVersionTag: versions[alias], file: { fileId }, globalTransitId: null, recipientStatus: {}, ...json } });
+      // The v2 drive API answers with a top-level fileId; the SDK builds `file` from it
+      return route.fulfill({ json: { newVersionTag: versions[alias], fileId, globalTransitId: null, recipientStatus: {}, ...json } });
     };
 
     if (method === 'POST' && path === '') {
