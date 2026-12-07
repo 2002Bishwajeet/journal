@@ -8,7 +8,7 @@
  */
 import type { DotYouClient, HomebaseFile, NewHomebaseFile, NewMediaFile } from '@homebase-id/js-lib/core';
 import { SecurityGroupType } from '@homebase-id/js-lib/core';
-import { makeSlug } from '@homebase-id/js-lib/helpers';
+import { hashGuidId, makeSlug } from '@homebase-id/js-lib/helpers';
 import {
     BlogConfig,
     getPostByGlobalTransitId,
@@ -159,10 +159,7 @@ export async function buildFeedArticle(input: FeedArticleInput): Promise<BuiltFe
 export type SourcedArticle = Article & { sourceNote?: string };
 
 /** A one-way, fixed stand-in for note `noteId` on its public feed post. */
-export async function sourceNoteMarker(noteId: string): Promise<string> {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`journal-feed-post:${noteId}`));
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
+export const sourceNoteMarker = (noteId: string) => hashGuidId(noteId, 'journal-feed-post');
 
 /**
  * Publishes note `noteId`'s article on the public channel and returns the post's global transit

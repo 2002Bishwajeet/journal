@@ -14,7 +14,7 @@ vi.mock('@homebase-id/js-lib/core', async (importOriginal) => ({
 }));
 
 import { ConnectorDriveProvider, MAX_REQUESTS_LISTED } from '@/lib/homebase/ConnectorDriveProvider';
-import { AGENT_ACCESS_REQUEST_DATA_TYPE } from '@/lib/homebase/config';
+import { AGENT_REQUEST_DATA_TYPES } from '@/lib/homebase/config';
 
 const share = { kind: 'share', noteId: 'n', share: { access: 'public', by: 'agent:x', at: 1 } };
 const file = (i: number, content: unknown) => ({
@@ -46,7 +46,7 @@ describe('ConnectorDriveProvider.listRequests', () => {
 
         const { requests, invalid } = await new ConnectorDriveProvider(fakeDotYouClient()).listRequests('access');
 
-        expect(mockQueryBatch.mock.calls[0][1]).toMatchObject({ dataType: [AGENT_ACCESS_REQUEST_DATA_TYPE] });
+        expect(mockQueryBatch.mock.calls[0][1]).toMatchObject({ dataType: [AGENT_REQUEST_DATA_TYPES.access] });
         expect(requests.map((r) => r.request)).toEqual([access]);
         // A share request filed as an access request is junk
         expect(invalid).toEqual(['f2']);

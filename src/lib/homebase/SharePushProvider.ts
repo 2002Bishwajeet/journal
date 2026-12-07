@@ -32,6 +32,7 @@ const PUSHES = {
 } as const;
 
 const SWEEP_AFTER_MS = 60 * 60 * 1000;
+const SWEEP_PAGE = 100;
 
 /**
  * The owner's share push (#745) and unshare push (#1494). A local upload with only
@@ -61,17 +62,22 @@ export class SharePushProvider {
     /**
      * Deletes the share push files older clients wrote unencrypted, which every app token could
      * read (#1543). Only those older than an hour, so a push still in the outbox goes out. Safe to
-     * run any number of times, and again after an old client writes more. Never throws.
+     * run any number of times; it runs after each sign-in's first sync. Never throws.
      */
     async sweepPlainMarkers(now = Date.now()): Promise<void> {
         try {
-            const { searchResults } = await queryBatch(
-                this.#dotYouClient,
-                { targetDrive: JOURNAL_DRIVE, fileType: [SHARE_PUSH_FILE_TYPE] },
-                { maxRecords: 1000, includeMetadataHeader: false }
-            );
-            const stale = searchResults.filter((f) => !f.fileMetadata.isEncrypted && now - f.fileMetadata.created > SWEEP_AFTER_MS);
-            await Promise.all(stale.map((f) => deleteFile(this.#dotYouClient, JOURNAL_DRIVE, f.fileId)));
+            let cursorState: string | undefined;
+            for (;;) {
+                const page = await queryBatch(
+                    this.#dotYouClient,
+                    { targetDrive: JOURNAL_DRIVE, fileType: [SHARE_PUSH_FILE_TYPE] },
+                    { maxRecords: SWEEP_PAGE, cursorState, sorting: 'createdDate', ordering: 'oldestFirst', includeMetadataHeader: false }
+                );
+                const old = page.searchResults.filter((f) => now - f.fileMetadata.created > SWEEP_AFTER_MS);
+                for (const f of old) if (!f.fileMetadata.isEncrypted) await deleteFile(this.#dotYouClient, JOURNAL_DRIVE, f.fileId);
+                if (old.length < SWEEP_PAGE || !page.cursorState || page.cursorState === cursorState) return;
+                cursorState = page.cursorState;
+            }
         } catch (error) {
             console.warn('[SharePush] Could not sweep old push files:', error);
         }

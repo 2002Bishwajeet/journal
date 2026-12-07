@@ -22,8 +22,7 @@ import {
     CONNECTOR_INDEX_UNIQUE_ID,
     PAYLOAD_KEY_CONNECTOR_INDEX,
     AGENT_REQUEST_FILE_TYPE,
-    AGENT_REQUEST_DATA_TYPE,
-    AGENT_ACCESS_REQUEST_DATA_TYPE,
+    AGENT_REQUEST_DATA_TYPES,
 } from './config';
 import {
     EMPTY_INDEX,
@@ -37,16 +36,14 @@ import {
 } from '@/lib/agent/connector';
 import { getNewId } from '@/lib/utils';
 
-export interface StoredRequest {
+export interface StoredRequest<K extends AgentRequest['kind'] = AgentRequest['kind']> {
     fileId: string;
     /** When the server made the file, in ms since the epoch (not the agent's own `at`). */
     created: number;
-    request: AgentRequest;
+    request: Extract<AgentRequest, { kind: K }>;
 }
 
 const OWNER_ONLY = { requiredSecurityGroup: SecurityGroupType.Owner };
-
-const requestDataType = (kind: AgentRequest['kind']) => (kind === 'access' ? AGENT_ACCESS_REQUEST_DATA_TYPE : AGENT_REQUEST_DATA_TYPE);
 
 /** The most request files one listing reads, oldest first: an agent that floods the drive can't make a pass unbounded. */
 export const MAX_REQUESTS_LISTED = 200;
@@ -147,14 +144,14 @@ export class ConnectorDriveProvider {
      * (never a fetch per file), and the files there that aren't requests of that kind, for the app
      * to delete. Each kind is listed on its own, so a flood of one never hides the other.
      */
-    async listRequests(kind: AgentRequest['kind']): Promise<{ requests: StoredRequest[]; invalid: string[] }> {
-        const requests: StoredRequest[] = [];
+    async listRequests<K extends AgentRequest['kind']>(kind: K): Promise<{ requests: StoredRequest<K>[]; invalid: string[] }> {
+        const requests: StoredRequest<K>[] = [];
         const invalid: string[] = [];
         let cursorState: string | undefined;
         for (let listed = 0; listed < MAX_REQUESTS_LISTED; listed += REQUEST_PAGE) {
             const page = await queryBatch(
                 this.#client,
-                { targetDrive: JOURNAL_CONNECTOR_DRIVE, fileType: [AGENT_REQUEST_FILE_TYPE], dataType: [requestDataType(kind)] },
+                { targetDrive: JOURNAL_CONNECTOR_DRIVE, fileType: [AGENT_REQUEST_FILE_TYPE], dataType: [AGENT_REQUEST_DATA_TYPES[kind]] },
                 { maxRecords: REQUEST_PAGE, includeMetadataHeader: true, cursorState, sorting: 'createdDate', ordering: 'oldestFirst' }
             );
             for (const file of page.searchResults) {
@@ -162,7 +159,7 @@ export class ConnectorDriveProvider {
                     ? await getContentFromHeaderOrPayload<unknown>(this.#client, JOURNAL_CONNECTOR_DRIVE, file, true).catch(() => null)
                     : null;
                 const request = parseRequest(content);
-                if (request?.kind === kind) requests.push({ fileId: file.fileId, created: file.fileMetadata.created, request });
+                if (request?.kind === kind) requests.push({ fileId: file.fileId, created: file.fileMetadata.created, request: request as Extract<AgentRequest, { kind: K }> });
                 else invalid.push(file.fileId);
             }
             if (page.searchResults.length < REQUEST_PAGE || !page.cursorState || page.cursorState === cursorState) break;
@@ -170,14 +167,13 @@ export class ConnectorDriveProvider {
         }
         return { requests, invalid };
     }
-    /** A new request, or with `fileId` a request written over that one. */
-    async saveRequest(request: AgentRequest, fileId?: string): Promise<void> {
+    async saveRequest(request: AgentRequest): Promise<void> {
         const metadata: UploadFileMetadata = {
             allowDistribution: false,
             appData: {
-                uniqueId: fileId ? undefined : getNewId(),
+                uniqueId: getNewId(),
                 fileType: AGENT_REQUEST_FILE_TYPE,
-                dataType: requestDataType(request.kind),
+                dataType: AGENT_REQUEST_DATA_TYPES[request.kind],
                 ...(request.kind === 'share' && { groupId: request.noteId }),
                 content: JSON.stringify(request),
             },
@@ -186,7 +182,7 @@ export class ConnectorDriveProvider {
         };
         const result = await uploadFile(
             this.#client,
-            { transferIv: getRandom16ByteArray(), storageOptions: { drive: JOURNAL_CONNECTOR_DRIVE, overwriteFileId: fileId } },
+            { transferIv: getRandom16ByteArray(), storageOptions: { drive: JOURNAL_CONNECTOR_DRIVE } },
             metadata,
             [],
             [],

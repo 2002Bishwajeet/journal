@@ -197,6 +197,7 @@ describe('SharePushProvider.sweepPlainMarkers', () => {
         await new SharePushProvider(client).sweepPlainMarkers(now);
 
         expect(mocks.queryBatch.mock.calls[0][1]).toEqual({ targetDrive: JOURNAL_DRIVE, fileType: [SHARE_PUSH_FILE_TYPE] });
+        expect(mocks.queryBatch.mock.calls[0][2]).toMatchObject({ sorting: 'createdDate', ordering: 'oldestFirst' });
         expect(mocks.deleteFile.mock.calls).toEqual([[client, JOURNAL_DRIVE, 'old-plain']]);
     });
 

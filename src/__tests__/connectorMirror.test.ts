@@ -95,7 +95,10 @@ function fakeDrive() {
         deleteCopy: async (fileId) => {
             for (const [id, { copy }] of copies) if (copy.fileId === fileId) copies.delete(id);
         },
-        listRequests: async (kind) => ({ requests: requests.filter((r) => r.request.kind === kind), invalid: kind === 'share' ? invalid : [] }),
+        listRequests: async <K extends AgentRequest['kind']>(kind: K) => ({
+            requests: requests.filter((r) => r.request.kind === kind) as unknown as StoredRequest<K>[],
+            invalid: kind === 'share' ? invalid : [],
+        }),
         deleteRequest: async (fileId) => {
             requests = requests.filter((r) => r.fileId !== fileId);
             invalid = invalid.filter((id) => id !== fileId);

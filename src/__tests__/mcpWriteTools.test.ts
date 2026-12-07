@@ -422,11 +422,21 @@ describe('write tools: metadata and attribution', () => {
         expect(creates[0].metadata.tags).toEqual(['a', 'b']);
     });
 
-    it('create_note in a shared folder creates the note public, as the app does (#618)', async () => {
+    it('create_note in a shared folder creates the note public, as the app does (#618), once agents may share notes', async () => {
         const { deps, creates } = makeDrive();
         deps.listFolders = async () => FOLDERS.map((f) => (f.id === 'FW' ? { ...f, isPublic: true } : f));
+        const grants = await deps.loadGrants();
+        deps.loadGrants = async () => ({ ...grants, allowShareRequests: true });
         await createNote(deps, { title: 'T', markdown: 'b', folderId: 'FW' });
         expect(creates[0].metadata).toMatchObject({ isPublic: true, shareIndexable: true });
+    });
+
+    it('create_note in a shared folder keeps the note private until the owner lets agents share notes (#1543)', async () => {
+        const { deps, creates } = makeDrive();
+        deps.listFolders = async () => FOLDERS.map((f) => (f.id === 'FW' ? { ...f, isPublic: true } : f));
+        const result = await createNote(deps, { title: 'T', markdown: 'b', folderId: 'FW' });
+        expect(creates[0].metadata.isPublic).toBeUndefined();
+        expect(result.note ?? '').not.toContain('public');
     });
 });
 
@@ -1179,6 +1189,8 @@ describe('write tools: leak guards (#948)', () => {
     it('create_note into a shared folder says the note is public', async () => {
         const { deps } = makeDrive();
         sharedFolder(deps);
+        const grants = await deps.loadGrants();
+        deps.loadGrants = async () => ({ ...grants, allowShareRequests: true });
         const result = await createNote(deps, { title: 'T', markdown: 'Body', folderId: 'FW' });
         expect(result.note).toContain('This note is public');
     });
@@ -1186,6 +1198,8 @@ describe('write tools: leak guards (#948)', () => {
     it('a note created with an image in a shared folder also says so', async () => {
         const { deps } = makeDrive();
         sharedFolder(deps);
+        const grants = await deps.loadGrants();
+        deps.loadGrants = async () => ({ ...grants, allowShareRequests: true });
         const result = await createNote(deps, { title: 'T', markdown: `![x](${webp})`, folderId: 'FW' });
         expect(result.note).toContain('This note is public');
     });

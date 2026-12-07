@@ -381,8 +381,9 @@ export async function createNote(
         excludeFromAI: false,
         isPinned: false,
         lastEditedBy: agentEditor(deps.clientName()),
-        // A note created in a shared folder starts public, as in the app (#618).
-        ...newNoteShareFields(folder),
+        // A note created in a shared folder starts public, as in the app (#618), once the owner let
+        // agents share notes; until then the app takes it in private
+        ...(grants.allowShareRequests && newNoteShareFields(folder)),
     };
     const images = await loadBodyImages(deps, params.markdown);
     // Built before anything is created, so a note link that can't be resolved fails the call first.

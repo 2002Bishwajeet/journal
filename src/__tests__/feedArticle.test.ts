@@ -198,7 +198,7 @@ describe('saveFeedPost', () => {
 
     it('marks the source note with a fixed, one-way stand-in', async () => {
         const marker = await sourceNoteMarker('note-1');
-        expect(marker).toMatch(/^[0-9a-f]{64}$/);
+        expect(marker).not.toContain('note-1');
         expect(await sourceNoteMarker('note-1')).toBe(marker);
         expect(await sourceNoteMarker('note-2')).not.toBe(marker);
     });

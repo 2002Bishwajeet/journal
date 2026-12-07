@@ -75,7 +75,7 @@ export interface ConnectorStore {
     writeCopy(id: string, record: SyncRecord, metadata: DocumentMetadata, yjsBlob: Uint8Array, expected: string | null): Promise<string>;
     deleteCopy(fileId: string): Promise<void>;
     /** The oldest requests of `kind` (at most MAX_REQUESTS_LISTED), and the files there that aren't requests of that kind. */
-    listRequests(kind: AgentRequest['kind']): Promise<{ requests: StoredRequest[]; invalid: string[] }>;
+    listRequests<K extends AgentRequest['kind']>(kind: K): Promise<{ requests: StoredRequest<K>[]; invalid: string[] }>;
     deleteRequest(fileId: string): Promise<void>;
 }
 
@@ -346,7 +346,6 @@ export const MAX_ACCESS_REQUESTS = 20;
 /** Refused share requests remembered for get_sharing. */
 export const MAX_REFUSALS = 100;
 
-type ShareAgentRequest = Extract<AgentRequest, { kind: 'share' }>;
 
 const logError = (what: string) => (err: unknown) => console.error(`[connector] Could not ${what}:`, err);
 
@@ -360,7 +359,7 @@ export async function runConnectorPass(
     grants: AgentGrants,
     host: string,
     now = Date.now()
-): Promise<{ accessRequests: StoredRequest[]; changed: boolean }> {
+): Promise<{ accessRequests: StoredRequest<'access'>[]; changed: boolean }> {
     const [{ state, fileId, versionTag }, published, copies, shareFiles, accessFiles] = await Promise.all([
         store.loadState(),
         store.loadIndex(),
@@ -405,18 +404,18 @@ export async function runConnectorPass(
     // 2. Requests. Each share request is deleted once handled, its refusal kept in the state for
     // get_sharing; files that aren't requests, share requests failing for a week and access
     // requests past the cap are deleted too.
-    const fresh = (r: StoredRequest) => now - r.created <= REQUEST_TTL_MS;
-    const shares = shareFiles.requests.filter((r): r is StoredRequest & { request: ShareAgentRequest } => r.request.kind === 'share');
+    const fresh = (r: { created: number }) => now - r.created <= REQUEST_TTL_MS;
     const accessRequests = accessFiles.requests;
     const refusals: Record<string, Refusal> = { ...state.refused };
-    const refuse = ({ noteId, share }: ShareAgentRequest, reason: string) => void (refusals[noteId] = { share, reason, at: now });
+    const refuse = ({ noteId, share }: StoredRequest<'share'>['request'], reason: string) => void (refusals[noteId] = { share, reason, at: now });
     const dropped = [...shareFiles.invalid, ...accessFiles.invalid, ...accessRequests.slice(MAX_ACCESS_REQUESTS).map((r) => r.fileId)];
-    for (const stored of shares) {
+    const waiting: StoredRequest<'share'>[] = [];
+    for (const stored of shareFiles.requests) {
         // Refused as it was parsed (malformed)
         if (stored.request.refused) refuse(stored.request, stored.request.refused);
         if (stored.request.refused || !fresh(stored)) dropped.push(stored.fileId);
+        else waiting.push(stored);
     }
-    const waiting = shares.filter((r) => fresh(r) && !r.request.refused);
     for (const { fileId: requestFileId, request } of waiting.slice(0, MAX_SHARES_PER_PASS)) {
         try {
             const note = local.notes.get(request.noteId);
