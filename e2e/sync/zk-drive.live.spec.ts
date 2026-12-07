@@ -66,7 +66,8 @@ const sharedWithMe = (page: Page) => page.getByRole('button', { name: /Shared wi
 
 /**
  * Clicks through the identity's consent pages until the page is back on the app. The console asks
- * for the password when its session has lapsed, and again before it hands over the private drives' key.
+ * for the password when its session has lapsed, before it creates the private drive (the extend-permissions page),
+ * and again before it hands over the private drives' key.
  * Then drops the console's cookie, which would ride on the app's /api/v2 calls on this shared site (ci-bootstrap.ts).
  */
 async function consent(page: Page, identity: string, passwordFile: string): Promise<void> {

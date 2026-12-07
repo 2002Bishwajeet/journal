@@ -48,7 +48,7 @@ export const journalDriveRequest: TargetDriveAccessRequest = {
 
 // The zero-knowledge drive for private notes (#1539), asked for only after the user opts in. ZK drives
 // refuse anonymous reads, subscriptions and the collaborative-channel attribute, so it has none.
-const journalPrivateDriveRequest: TargetDriveAccessRequest = {
+export const journalPrivateDriveRequest: TargetDriveAccessRequest = {
     ...JOURNAL_PRIVATE_DRIVE,
     name: 'Journal Private Notes',
     description: 'Your private notes, encrypted with a key only your devices hold',

@@ -36,6 +36,7 @@ vi.mock('@homebase-id/js-lib/core', async (importOriginal) => {
         },
         // The token's drive grants, from GET /auth/context: none here.
         refreshZkDriveKeys: vi.fn(async () => {}),
+        getSecurityContext: vi.fn(),
     };
 });
 vi.mock('@/components/auth', () => ({ useDotYouClientContext: () => client }));
@@ -47,9 +48,10 @@ vi.mock('@homebase-id/js-lib/auth', async (importOriginal) => ({
     finalizeAuthentication: mocks.finalize,
 }));
 
-import { DotYouClient, ApiType, refreshZkDriveKeys } from '@homebase-id/js-lib/core';
+import { DotYouClient, ApiType, getSecurityContext, refreshZkDriveKeys } from '@homebase-id/js-lib/core';
 import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
-import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
+import { zkSignInUrl } from '@/hooks/useZkOptIn';
+import { JOURNAL_APP_ID, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { forgetZkKeys, isZkEnabled, isZkOptedIn, loadZkStatus, optInToZk, zkAppKeySaver } from '@/lib/homebase/zk';
 import { PRIVATE_NOTES_OFFER, PrivateNotesBanner, PrivateNotesRow } from '@/components/auth/PrivateNotesBanner';
 
@@ -95,6 +97,34 @@ describe('the sign-in request', () => {
         expect(drives[1].at).toBeUndefined();
         // Connections are never granted it through a circle.
         expect(JSON.parse(params.permission_request).cd).not.toContain(JOURNAL_PRIVATE_DRIVE.alias);
+    });
+});
+
+describe('the sign-in that turns them on', () => {
+    const AUTH_URL = 'https://frodo.example.com/api/owner/v1/youauth/authorize?zk_app_key=1&state=x';
+    const contextGranting = (...drives: (typeof JOURNAL_DRIVE)[]) =>
+        vi.mocked(getSecurityContext).mockResolvedValue({
+            permissionContext: {
+                permissionGroups: [{ driveGrants: drives.map((drive) => ({ permissionedDrive: { drive, permission: [] } })) }],
+            },
+        } as unknown as Awaited<ReturnType<typeof getSecurityContext>>);
+
+    it('first asks for the private drive on the extend-permissions page, which goes on to the sign-in', async () => {
+        // A registered app's sign-in grants no new drive: Homebase grants drives only at registration
+        contextGranting(JOURNAL_DRIVE);
+        const url = new URL(await zkSignInUrl(client, AUTH_URL));
+
+        expect(url.origin + url.pathname).toBe('https://frodo.example.com/owner/appupdate');
+        expect(url.searchParams.get('appId')).toBe(JOURNAL_APP_ID);
+        expect(url.searchParams.get('return')).toBe(AUTH_URL);
+        const drives = JSON.parse(url.searchParams.get('d')!) as Record<string, unknown>[];
+        expect(drives).toEqual([expect.objectContaining({ a: JOURNAL_PRIVATE_DRIVE.alias, sm: 'selectiveShare', ds: 'private-notes' })]);
+    });
+
+    it('signs in straight away when the token already has the private drive', async () => {
+        contextGranting(JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE);
+
+        expect(await zkSignInUrl(client, AUTH_URL)).toBe(AUTH_URL);
     });
 });
 
