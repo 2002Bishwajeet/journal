@@ -450,7 +450,7 @@ describe('share', () => {
 });
 
 describe('share: private notes through Private Share (#1542)', () => {
-    it('shares a note on the zero-knowledge drive there, giving its people the private drive first', async () => {
+    it('shares a note on the zero-knowledge drive there, without Journal\'s journal-drive circles', async () => {
         mocks.getSyncRecord.mockResolvedValue({ remoteFileId: 'zk-file', zkDrive: true });
         mocks.notes = [note('n1', { folderId: 'f1' })];
         const { api, unmount } = await mountHook();
@@ -462,9 +462,8 @@ describe('share: private notes through Private Share (#1542)', () => {
         expect(mocks.makeNoteCollaborative).toHaveBeenCalledWith(
             'n1',
             expect.objectContaining({ circleIds: ['c1'], viewerCircleIds: ['c2'], odinIds: ['sam.id'], recipients: ['a.id', 'b.id'] }),
-            'me.id', 'zk-file', expect.any(Function),
+            'me.id', 'zk-file', undefined,
         );
-        expect(mocks.enrollPrivate).toHaveBeenCalledWith(['a.id', 'b.id'], expect.arrayContaining(['sam.id']));
         expect(mocks.ensureShareCircle).not.toHaveBeenCalled();
         expect(mocks.enroll).not.toHaveBeenCalled();
         expect(mocks.enrollViewers).not.toHaveBeenCalled();

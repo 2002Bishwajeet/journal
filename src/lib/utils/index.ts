@@ -7,6 +7,11 @@ import { jsonStringify64 } from "@homebase-id/js-lib/helpers";
 // Re-export Homebase SDK utilities for convenience
 export { getNewId, tryJsonParse, base64ToUint8Array, uint8ArrayToBase64, stringToUint8Array, byteArrayToString } from '@homebase-id/js-lib/helpers';
 
+/** Whether two byte arrays hold the same bytes. */
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
 // shadcn/ui className utility
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))

@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   getPublicNote: vi.fn(async () => ({ title: "Shared", content: "Hi" })),
 }));
 
+// The private notes offer needs a query client and the identity's opt-in state (#1539)
+vi.mock("@/components/auth/PrivateNotesBanner", () => ({ PrivateNotesBanner: () => null, PrivateNotesRow: () => null }));
 vi.mock("@/lib/billing", () => ({ openPaywall: mocks.openPaywall }));
 vi.mock("@/hooks/useVoiceEntry", () => ({ useVoiceAvailable: () => false }));
 vi.mock("@/components/ui/dropdown-menu", () => ({

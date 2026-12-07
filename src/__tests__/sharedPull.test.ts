@@ -282,6 +282,22 @@ describe('pullOwnerNow: Private Share', () => {
         expect((await getSearchIndexEntry(ZK_NOTE))?.metadata).toMatchObject({ isCollaborative: true, authorOdinId: OWNER });
     });
 
+    // #1541: the owner moved a note shared with the host to their zero-knowledge drive
+    it('follows a note the owner moved there: the record takes the new file and the drive', async () => {
+        drives[OWNER] = [sharedNote()];
+        const c = ctx();
+        await pull(c);
+        expect((await getSyncRecord(SHARED))?.zkDrive).toBe(false);
+
+        drives[OWNER] = [];
+        zkDrives[OWNER] = [{ ...sharedNote(), fileId: 'zk-file', fileMetadata: { ...sharedNote().fileMetadata, versionTag: 'v2', globalTransitId: 'zk-gtid' } } as unknown as HomebaseFile];
+        vi.mocked(c.zkNotesProvider.getNotePayload).mockResolvedValue(new Uint8Array([0, 0]));
+        await pull(c);
+
+        expect(await getSyncRecord(SHARED)).toMatchObject({ zkDrive: true, remoteFileId: 'zk-file', globalTransitId: 'zk-gtid' });
+        expect(await getSearchIndexEntry(SHARED)).not.toBeNull();
+    });
+
     it('still imports it when the host has no access to the journal drive', async () => {
         drives[OWNER] = forbidden();
         zkDrives[OWNER] = [sharedNote(ZK_NOTE)];

@@ -141,6 +141,29 @@ export async function markOnZkDrive(localId: string): Promise<void> {
     await db.query('UPDATE sync_records SET zk_drive = TRUE WHERE local_id = $1', [localId]);
 }
 
+/**
+ * The identity's own notes still on the journal drive, newest first, for the move to the
+ * zero-knowledge drive (#1541): synced ones, as a note with unpushed edits moves on a later run.
+ * Public notes stay where they are; `shared` ones, synced or not, wait for Private Share (#1542).
+ */
+export async function getNotesToMoveToZk(hostIdentity: string): Promise<Array<{ id: string; title: string; shared: boolean }>> {
+    const db = await getDatabase();
+    const result = await db.query<{ id: string; title: string; shared: boolean }>(
+        `SELECT n.id, n.title, n.shared FROM (
+           SELECT r.local_id AS id, s.title, COALESCE((s.metadata->>'isCollaborative')::boolean, false) AS shared,
+                  r.sync_status, r.remote_file_id, s.updated_at
+           FROM sync_records r JOIN search_index s ON s.doc_id = r.local_id
+           WHERE r.entity_type = 'note' AND NOT r.zk_drive AND r.sync_status <> 'pending_delete'
+             AND (r.author_odin_id IS NULL OR r.author_odin_id = $1)
+             AND NOT COALESCE((s.metadata->>'isPublic')::boolean, false)
+         ) n
+         WHERE n.shared OR (n.sync_status = 'synced' AND n.remote_file_id IS NOT NULL)
+         ORDER BY n.updated_at DESC`,
+        [hostIdentity]
+    );
+    return result.rows;
+}
+
 /** Whether this remote file is a note on the zero-knowledge drive (#1540); null while no record names it. */
 export async function isZkFile(remoteFileId: string): Promise<boolean | null> {
     const db = await getDatabase();

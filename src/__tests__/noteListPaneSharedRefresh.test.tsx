@@ -6,6 +6,8 @@ import { MemoryRouter } from "react-router-dom";
 import { NoteListPane } from "@/components/layout/NoteListPane";
 import { PSEUDO_FOLDERS } from "@/lib/homebase/config";
 
+// The private notes offer needs a query client and the identity's opt-in state (#1539)
+vi.mock("@/components/auth/PrivateNotesBanner", () => ({ PrivateNotesBanner: () => null, PrivateNotesRow: () => null }));
 vi.mock("@/components/layout/NoteList", () => ({
   default: ({ trailing }: { trailing?: React.ReactNode }) => <div>{trailing}</div>,
 }));

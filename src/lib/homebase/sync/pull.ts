@@ -24,7 +24,7 @@ import {
 import { computeContentHash } from '@/lib/utils/hash';
 import { serializeKeyHeader } from '@/lib/utils';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
-import { MAIN_FOLDER_ID, PUBLIC_COPY_DATA_TYPE, STORAGE_KEY_LAST_SYNC, STORAGE_KEY_LAST_ZK_SYNC } from '../config';
+import { MAIN_FOLDER_ID, MOVING_COPY_DATA_TYPE, PUBLIC_COPY_DATA_TYPE, STORAGE_KEY_LAST_SYNC, STORAGE_KEY_LAST_ZK_SYNC } from '../config';
 import type { NoteFileContent, SyncProgress, SyncRecord } from '@/types';
 import { stringGuidsEqual } from '@homebase-id/js-lib/helpers';
 import { documentBroadcast } from '@/lib/broadcast';
@@ -293,6 +293,8 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
     if (existingRecord?.syncStatus === 'pending_delete') return;
     // The journal drive's file of a note on the zero-knowledge drive is its public copy
     if (!zk && (remoteFile.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || existingRecord?.zkDrive)) return;
+    // A note's copy while it moves to the zero-knowledge drive: not a note until it is checked (#1541)
+    if (remoteFile.fileMetadata.appData.dataType === MOVING_COPY_DATA_TYPE) return;
     const notesProvider = notesProviderOf(ctx, zk);
 
     // Share-circle members can write anywhere on the owner's drive (#730), and a peer
@@ -497,11 +499,24 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
 /**
  * Handle a deleted note from remote. `zk`: the file was on the zero-knowledge drive (#1540).
  */
-export async function handleDeletedNote(deleted: DeletedFileRef, zk = false): Promise<void> {
+export async function handleDeletedNote(ctx: SyncContext, deleted: DeletedFileRef, zk = false): Promise<void> {
     const uniqueId = deleted.fileMetadata.appData.uniqueId;
     if (!uniqueId) return;
     // A deleted public copy: the note itself is on the zero-knowledge drive
-    if (!zk && (deleted.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || (isZkEnabled() && (await getSyncRecord(uniqueId))?.zkDrive))) return;
+    if (!zk && deleted.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE) return;
+    // An unfinished copy of a moving note (#1541)
+    if (zk && deleted.fileMetadata.appData.dataType === MOVING_COPY_DATA_TYPE) return;
+    if (!zk && isZkEnabled()) {
+        const record = await getSyncRecord(uniqueId);
+        // Its public copy's delete
+        if (record?.zkDrive) return;
+        // Moved to the zero-knowledge drive (#1541), maybe by another device, or by the owner of a note shared
+        // with us (#1542, read over peer): the old file's delete isn't the note's
+        const moved = record && (record.authorOdinId && record.authorOdinId !== ctx.hostIdentity
+            ? await ctx.zkNotesProvider.getNote(uniqueId, record.authorOdinId, { decrypt: false }).catch(() => null)
+            : await ctx.zkNotesProvider.getNote(uniqueId, undefined, { decrypt: false }));
+        if (moved && moved.fileMetadata.appData.dataType !== MOVING_COPY_DATA_TYPE) return handleRemoteNote(ctx, moved, true);
+    }
 
     await deleteSearchIndexEntry(uniqueId);
     await deleteDocumentUpdates(uniqueId);

@@ -17,6 +17,7 @@ const sdk = vi.hoisted(() => ({
     withdrawShare: vi.fn(),
     getShares: vi.fn(),
     personalCircle: vi.fn(),
+    enrollPrivate: vi.fn(),
     sealCircleKeyToMembers: vi.fn(),
     getUnsealedCircleMembers: vi.fn(),
     decryptKeyHeaderOverPeer: vi.fn(),
@@ -47,7 +48,7 @@ vi.mock('@homebase-id/js-lib/peer', async (importOriginal) => ({
     getContentFromHeaderOrPayloadOverPeer: sdk.getContentFromHeaderOrPayloadOverPeer,
 }));
 vi.mock('@/lib/homebase/ShareCircleProvider', () => ({
-    ShareCircleProvider: class { personalCircle = sdk.personalCircle; },
+    ShareCircleProvider: class { personalCircle = sdk.personalCircle; enrollPrivate = sdk.enrollPrivate; },
 }));
 vi.mock('@/lib/homebase/InvitationDriveProvider', () => ({
     InvitationDriveProvider: class { deleteInvitation = vi.fn(); },
@@ -125,13 +126,13 @@ describe('owner: sharing a note on the zero-knowledge drive', () => {
         expect(sdk.withdrawShare).not.toHaveBeenCalled();
     });
 
-    it('gives the people the drive (beforeInvite) before any share, which the server needs first', async () => {
+    it('gives the people the private drive\'s circles before any share, which the server needs first', async () => {
         sdk.getFileHeaderByUniqueId.mockResolvedValue(header({}));
-        const beforeInvite = vi.fn();
 
-        await zk().makeNoteCollaborative(NOTE_ID, share, HOST, undefined, beforeInvite);
+        await zk().makeNoteCollaborative(NOTE_ID, share, HOST);
 
-        expect(beforeInvite.mock.invocationCallOrder[0]).toBeLessThan(sdk.shareFiles.mock.invocationCallOrder[0]);
+        expect(sdk.enrollPrivate).toHaveBeenCalledWith(['sam.id'], ['pip.id']);
+        expect(sdk.enrollPrivate.mock.invocationCallOrder[0]).toBeLessThan(sdk.shareFiles.mock.invocationCallOrder[0]);
     });
 
     it('shares with someone who edits and views once, with Write, and never with the owner', async () => {

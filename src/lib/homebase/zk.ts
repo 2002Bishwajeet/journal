@@ -69,19 +69,11 @@ setZkKeyStorage({
 
 const optInKey = (identity: string) => OPT_IN_PREFIX + normalizeOdinId(identity);
 
-/** An e2e spec turned private notes on (#1540). */
+/** An e2e spec's private drive, whose token holds no drive key (#1540). */
 const isE2eZk = () => import.meta.env.MODE === 'e2e' && readString(E2E_SWITCH) === '1';
 
-/**
- * Off until the existing notes move to the private drive (#1541 removes it): no offer, no ZK sign-in.
- * An e2e spec can turn it on (#1540).
- */
-export const zkPrivateNotesBuilt = () =>
-    import.meta.env.VITE_ZK_PRIVATE_NOTES === 'true' || isE2eZk();
-
 /** The identity chose private notes on this device: its sign-ins ask for the zero-knowledge app key. */
-export const isZkOptedIn = (identity: string) =>
-    zkPrivateNotesBuilt() && readString(optInKey(identity)) === '1';
+export const isZkOptedIn = (identity: string) => readString(optInKey(identity)) === '1';
 
 export const optInToZk = (identity: string) => writeString(optInKey(identity), '1');
 

@@ -38,7 +38,7 @@ vi.mock('@/lib/db/pglite', () => import('./pgliteMock'));
 import { setTestDb } from './pgliteMock';
 
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
-import { JOURNAL_DATA_TYPE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, PUBLIC_COPY_DATA_TYPE } from '@/lib/homebase/config';
+import { JOURNAL_DATA_TYPE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, MOVING_COPY_DATA_TYPE, PUBLIC_COPY_DATA_TYPE } from '@/lib/homebase/config';
 import { fileDrive, noteDrive, onZkDrive } from '@/lib/homebase/noteDrive';
 import { getSyncRecord, isZkFile, markOnZkDrive, upsertSyncRecord } from '@/lib/db';
 import { retargetAttachments } from '@/lib/yjs/imageRefs';
@@ -305,5 +305,184 @@ describe('retargetAttachments', () => {
             'attachment://b/jrnl_img5',
         ]);
         expect(getCover(out)?.src).toBe('attachment://c/jrnl_img1');
+    });
+});
+
+describe('copying a note of the journal drive to the zero-knowledge drive (#1541)', () => {
+    const OLD_FILE = 'old-file';
+    const CONTENT = JSON.stringify({ title: 'Diary', tags: ['health'], isPinned: true });
+    const KEY_HEADER = zkHeader([]).sharedSecretEncryptedKeyHeader;
+    const IMAGES = ['jrnl_img0', 'jrnl_img1'];
+    const thumb = { pixelWidth: 20, pixelHeight: 20, contentType: 'image/webp' };
+    const journalNote = (versionTag = 'old-v1') => ({
+        fileId: OLD_FILE,
+        fileMetadata: {
+            versionTag,
+            isEncrypted: true,
+            created: 1,
+            updated: 5,
+            appData: { uniqueId: NOTE_ID, groupId: 'folder-1', userDate: 123, archivalStatus: 2, tags: ['tag-id'], content: CONTENT },
+            payloads: [
+                { key: 'jrnl_txt', contentType: 'application/octet-stream', lastModified: 5, thumbnails: [] },
+                ...IMAGES.map((key) => ({ key, contentType: 'image/png', lastModified: 3, thumbnails: [thumb] })),
+            ],
+        },
+    });
+    // The copy on the zero-knowledge drive as the server holds it; null until it is made
+    type Copy = { versionTag: number; appData: Record<string, unknown>; keys: string[]; thumbs?: string[]; blob?: Uint8Array };
+    // The same bytes each read, as the drive gives them
+    const oldBlob = blobWithImage(OLD_FILE);
+    let copyFile: Copy | null;
+    // The note's versionTag on the journal drive when it is looked at again
+    let journalVersion: string;
+    const copyHeader = (file: Copy) => ({
+        fileId: ZK_FILE,
+        fileMetadata: { versionTag: `zk-v${file.versionTag}`, updated: 9, appData: file.appData, payloads: file.keys.map((key) => ({ key, thumbnails: file.thumbs?.includes(key) ? [thumb] : [] })) },
+        sharedSecretEncryptedKeyHeader: KEY_HEADER,
+    });
+    const copy = () => zkNotes().copyNoteFrom(new NotesDriveProvider(client), journalNote() as never);
+    const srcsOf = (blob: Uint8Array) => {
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, blob);
+        return [...doc.getXmlFragment('prosemirror').toArray().map((n) => (n as Y.XmlElement).getAttribute('src')).filter(Boolean), getCover(doc)?.src];
+    };
+    const textOf = (blob: Uint8Array) => {
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, blob);
+        return doc.getText('edits').toString();
+    };
+    const isZk = (drive: { alias: string }) => drive.alias === JOURNAL_PRIVATE_DRIVE.alias;
+
+    beforeEach(() => {
+        copyFile = null;
+        journalVersion = 'old-v1';
+        mockUpload.mockImplementation(async (_c, _i, metadata) => {
+            copyFile = { versionTag: 1, appData: metadata.appData, keys: [] };
+            return { file: { fileId: ZK_FILE }, newVersionTag: 'zk-v1' };
+        });
+        mockPatch.mockImplementation(async (_c, _k, _i, metadata, payloads: Array<{ key: string; payload: Blob }>, thumbnails?: Array<{ key: string }>, toDelete?: Array<{ key: string }>) => {
+            const file = copyFile!;
+            file.versionTag++;
+            file.appData = metadata.appData;
+            const content = payloads.find((p) => p.key === 'jrnl_txt');
+            if (content) file.blob = new Uint8Array(await content.payload.arrayBuffer());
+            file.keys = [...new Set([...file.keys, ...payloads.map((p) => p.key)])].filter((key) => !toDelete?.some((d) => d.key === key));
+            file.thumbs = [...(file.thumbs ?? []), ...(thumbnails ?? []).map((t) => t.key)];
+            return { newVersionTag: `zk-v${file.versionTag}` };
+        });
+        mockGetHeader.mockImplementation(async (_c, drive) => (isZk(drive) && copyFile ? copyHeader(copyFile) : null));
+        mockGetByUid.mockImplementation(async (_c, drive) => (isZk(drive) ? copyFile && copyHeader(copyFile) : journalNote(journalVersion)));
+        mockGetPayload.mockImplementation(async (_c, drive, _f, key) => {
+            if (key !== 'jrnl_txt') return { bytes: new Uint8Array([7]) };
+            return isZk(drive) ? copyFile?.blob && { bytes: copyFile.blob } : { bytes: oldBlob };
+        });
+        mockGetThumb.mockResolvedValue({ bytes: new Uint8Array([8]) });
+    });
+
+    it('writes it encrypted and Owner only under a new key, with its content, folder, date and trash state, and no tag ids', async () => {
+        expect(await copy()).toBe(ZK_FILE);
+
+        expect(uploads()).toHaveLength(1);
+        const [{ drive, metadata }] = uploads();
+        expect(drive).toEqual(JOURNAL_PRIVATE_DRIVE);
+        expect(metadata.isEncrypted).toBe(true);
+        expect(mockUpload.mock.calls[0][5]).toBe(true);
+        expect(metadata.accessControlList).toEqual({ requiredSecurityGroup: SecurityGroupType.Owner });
+        expect(metadata.appData).toMatchObject({ uniqueId: NOTE_ID, groupId: 'folder-1', userDate: 123, archivalStatus: 2, content: CONTENT });
+        expect(metadata.appData.tags).toBeUndefined();
+        expect(mockDelete).not.toHaveBeenCalled();
+    });
+
+    it('is no note to pull until it was read back and the note is unchanged, then becomes one', async () => {
+        await copy();
+
+        expect(uploads()[0].metadata.appData.dataType).toBe(MOVING_COPY_DATA_TYPE);
+        expect(patches().map((p) => p.metadata.appData.dataType)).toEqual([MOVING_COPY_DATA_TYPE, JOURNAL_DATA_TYPE]);
+        const readBack = mockGetPayload.mock.invocationCallOrder[mockGetPayload.mock.calls.findIndex(([, drive, , key]) => isZk(drive) && key === 'jrnl_txt')];
+        const recheck = mockGetByUid.mock.invocationCallOrder[mockGetByUid.mock.calls.findLastIndex(([, drive]) => !isZk(drive))];
+        const [fill, finish] = mockPatch.mock.invocationCallOrder;
+        expect(Math.min(readBack, recheck)).toBeGreaterThan(fill);
+        expect(Math.max(readBack, recheck)).toBeLessThan(finish);
+        expect(copyFile!.appData.dataType).toBe(JOURNAL_DATA_TYPE);
+    });
+
+    it('fills the copy with the images, their thumbnails and the Yjs content, whose image srcs name the copy', async () => {
+        await copy();
+
+        const [patch] = patches();
+        expect(patch.drive).toEqual(JOURNAL_PRIVATE_DRIVE);
+        expect(patch.fileId).toBe(ZK_FILE);
+        expect(patch.keyHeader).toBe(KEY_HEADER);
+        expect(patch.keys).toEqual(['jrnl_txt', ...IMAGES]);
+        expect(mockPatch.mock.calls[0][5]).toHaveLength(2);
+        expect(srcsOf(copyFile!.blob!)).toEqual([`attachment://${ZK_FILE}/jrnl_img0`, `attachment://${ZK_FILE}/jrnl_img1`]);
+    });
+
+    it('throws, and leaves the copy unfinished, when the copy read back does not match the note', async () => {
+        mockGetPayload.mockImplementation(async (_c, drive, _f, key) => ({
+            bytes: key === 'jrnl_txt' && !isZk(drive) ? blobWithImage(OLD_FILE) : new Uint8Array([7]),
+        }));
+
+        await expect(copy()).rejects.toThrow("doesn't match");
+        expect(copyFile!.appData.dataType).toBe(MOVING_COPY_DATA_TYPE);
+    });
+
+    it('throws, and leaves the copy unfinished, when an image lost its thumbnails on the way', async () => {
+        mockGetThumb.mockResolvedValue(null);
+
+        await expect(copy()).rejects.toThrow("doesn't match");
+        expect(copyFile!.appData.dataType).toBe(MOVING_COPY_DATA_TYPE);
+    });
+
+    it("throws before writing anything when the note's Yjs content can't be read, so the old file is never deleted for an empty copy", async () => {
+        mockGetPayload.mockImplementation(async (_c, _drive, _f, key) => (key === 'jrnl_txt' ? null : { bytes: new Uint8Array([7]) }));
+
+        await expect(copy()).rejects.toThrow('Could not read note');
+        expect(mockUpload).not.toHaveBeenCalled();
+        expect(mockPatch).not.toHaveBeenCalled();
+    });
+
+    it('throws, and leaves the copy unfinished, when the note was edited on the journal drive while it was copied', async () => {
+        journalVersion = 'edited-elsewhere';
+
+        await expect(copy()).rejects.toThrow('changed while it was being moved');
+        expect(copyFile!.appData.dataType).toBe(MOVING_COPY_DATA_TYPE);
+    });
+
+    it('finishes a copy left by an earlier try, without a second file or the images it already has', async () => {
+        copyFile = { versionTag: 1, appData: { uniqueId: NOTE_ID, content: CONTENT, dataType: MOVING_COPY_DATA_TYPE }, keys: [...IMAGES, 'jrnl_img9'], thumbs: IMAGES };
+
+        expect(await copy()).toBe(ZK_FILE);
+
+        expect(mockUpload).not.toHaveBeenCalled();
+        const [patch] = patches();
+        expect(patch.keys).toEqual(['jrnl_txt']);
+        expect(patch.toDelete).toEqual(['jrnl_img9']);
+        expect(mockGetPayload.mock.calls.filter(([, drive, , key]) => !isZk(drive) && key !== 'jrnl_txt')).toEqual([]);
+        expect(copyFile!.appData).toMatchObject({ groupId: 'folder-1', dataType: JOURNAL_DATA_TYPE });
+    });
+
+    it('merges into a copy another device already finished and edited, keeping its header and images', async () => {
+        const there = new Y.Doc();
+        Y.applyUpdate(there, retargetAttachments(oldBlob, OLD_FILE, ZK_FILE));
+        there.getText('edits').insert(0, 'Written there after the move');
+        const renamed = JSON.stringify({ title: 'Renamed there' });
+        copyFile = {
+            versionTag: 3,
+            appData: { uniqueId: NOTE_ID, groupId: 'folder-2', content: renamed, dataType: JOURNAL_DATA_TYPE },
+            keys: ['jrnl_txt', ...IMAGES, 'jrnl_img5'],
+            thumbs: [...IMAGES, 'jrnl_img5'],
+            blob: Y.encodeStateAsUpdate(there),
+        };
+
+        expect(await copy()).toBe(ZK_FILE);
+
+        expect(mockUpload).not.toHaveBeenCalled();
+        expect(patches()).toHaveLength(1);
+        expect(patches()[0].toDelete).toBeUndefined();
+        expect(copyFile!.keys.sort()).toEqual(['jrnl_img0', 'jrnl_img1', 'jrnl_img5', 'jrnl_txt']);
+        expect(copyFile!.appData).toMatchObject({ content: renamed, groupId: 'folder-2', dataType: JOURNAL_DATA_TYPE });
+        expect(textOf(copyFile!.blob!)).toBe('Written there after the move');
+        expect(srcsOf(copyFile!.blob!)).toEqual([`attachment://${ZK_FILE}/jrnl_img0`, `attachment://${ZK_FILE}/jrnl_img1`]);
     });
 });

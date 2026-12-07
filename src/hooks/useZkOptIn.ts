@@ -2,6 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
 import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
+import { useLiveQuery } from '@/hooks/useLiveQuery';
+import { useSyncService } from '@/hooks/useSyncService';
+import { ZK_MOVE_KEY, type ZkMoveProgress } from '@/lib/homebase/sync/zkMove';
 import { loadZkStatus } from '@/lib/homebase/zk';
 import { startSignIn } from '@/lib/native';
 
@@ -34,4 +37,16 @@ export function useZkOptIn() {
     };
 
     return { status, signIn };
+}
+
+const ZK_MOVE_SQL = 'SELECT value FROM app_state WHERE key = $1';
+
+/** The move of the older notes to private notes (#1541), as its last run left it, and a retry. */
+export function useZkMove() {
+    const { syncService } = useSyncService();
+    const { data } = useLiveQuery<{ value: ZkMoveProgress }>(ZK_MOVE_SQL, [ZK_MOVE_KEY], 'zk_move');
+    const retry = () => {
+        syncService?.moveNotesToZk().catch((err: unknown) => console.error('[zk] Could not move the notes:', err));
+    };
+    return { progress: data[0]?.value, retry };
 }

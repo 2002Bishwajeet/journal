@@ -152,15 +152,11 @@ export function useNoteCollaboration() {
 
             // Recipients get drive access through Journal's own circles before the push
             // sends them to the note: editors Read and Write, viewers Read only (#897).
-            // A failure here doesn't stop the share (#730). On the zero-knowledge drive,
-            // the private drive's circles (#1542).
+            // A failure here doesn't stop the share (#730). On the zero-knowledge drive the
+            // provider gives them the private drive's circles (#1542).
             let canEdit = true;
-            const enrollRecipients = async (zk: boolean) => {
+            const enrollRecipients = async () => {
                 try {
-                    if (zk) {
-                        reportEnrollment(await shareCircle.enrollPrivate(editors, viewers));
-                        return;
-                    }
                     if (editors.length > 0) {
                         ({ canEdit } = await shareCircle.ensureShareCircle());
                         reportEnrollment(await shareCircle.enroll(editors));
@@ -193,7 +189,7 @@ export function useNoteCollaboration() {
                 { circleIds, odinIds, recipients, viewerCircleIds, viewerRecipients, folderId },
                 editorOdinId,
                 record?.remoteFileId,
-                () => enrollRecipients(zk),
+                zk ? undefined : enrollRecipients,
             );
             if (unsealed.length > 0) {
                 toast.error(`${unsealed.join(', ')} can open this note once they turn on private notes and you share it again.`);

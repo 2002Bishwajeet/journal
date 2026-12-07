@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { NoteListPane } from "@/components/layout/NoteListPane";
 
+// The private notes offer needs a query client and the identity's opt-in state (#1539)
+vi.mock("@/components/auth/PrivateNotesBanner", () => ({ PrivateNotesBanner: () => null, PrivateNotesRow: () => null }));
 vi.mock("@/components/layout/NoteList", () => ({
   default: ({ onBack, backLabel }: { onBack?: () => void; backLabel?: string }) => (
     <div>{onBack && <button onClick={onBack}>{backLabel ?? "Back to notes"}</button>}</div>

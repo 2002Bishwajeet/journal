@@ -12,7 +12,9 @@ import {
     getSharedNoteIds,
     getAppState,
     saveAppState,
+    markOnZkDrive,
 } from '@/lib/db';
+import { isZkEnabled } from '../zk';
 import { computeContentHash } from '@/lib/utils/hash';
 import { serializeKeyHeader } from '@/lib/utils';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
@@ -139,7 +141,7 @@ export async function revalidatePeerNote(
     if (!authorOdinId || authorOdinId === ctx.hostIdentity) return 'skipped';
 
     const record = await getSyncRecord(docId);
-    const notesProvider = notesProviderOf(ctx, !!record?.zkDrive);
+    let notesProvider = notesProviderOf(ctx, !!record?.zkDrive);
     let header;
     try {
         header = await notesProvider.getNote(docId, authorOdinId, { decrypt: false });
@@ -147,10 +149,17 @@ export async function revalidatePeerNote(
         // The owner answered 403/404: the share is revoked. Anything else (offline, 5xx) keeps the copy.
         const status = classifyPeerFetchError(err);
         if (status !== 'forbidden' && status !== 'notfound') return 'skipped';
-        await removeLocalPeerNote(docId);
-        return 'removed';
     }
-    // A successful call with no header is a 404: the owner no longer has the note shared with us
+    // Gone from the journal drive: the owner may have moved it to their zero-knowledge drive and
+    // shared it there (#1541, #1542). The note then follows it; the record takes the new file below.
+    if (!header && !record?.zkDrive && isZkEnabled()) {
+        header = await ctx.zkNotesProvider.getNote(docId, authorOdinId, { decrypt: false }).catch(() => null);
+        if (header) {
+            notesProvider = ctx.zkNotesProvider;
+            await markOnZkDrive(docId);
+        }
+    }
+    // No header (a 403 or 404): the owner no longer has the note shared with us
     if (!header) {
         await removeLocalPeerNote(docId);
         return 'removed';

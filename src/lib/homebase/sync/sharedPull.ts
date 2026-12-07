@@ -1,6 +1,6 @@
 import { getDrivePublicKey, type DotYouClient, type HomebaseFile } from '@homebase-id/js-lib/core';
 import { queryBatchOverPeer } from '@homebase-id/js-lib/peer';
-import { getSharedNoteIdsFrom } from '@/lib/db';
+import { getSharedNoteIdsFrom, getSyncRecord } from '@/lib/db';
 import type { NoteFileContent } from '@/types';
 import { JOURNAL_APP_SLUG, JOURNAL_DRIVE, JOURNAL_FILE_TYPE, JOURNAL_PRIVATE_DRIVE, JOURNAL_PRIVATE_DRIVE_SLUG } from '../config';
 import { isZkEnabled, zkDriveReady } from '../zk';
@@ -63,7 +63,9 @@ export function pullOwnerNow(ctx: SyncContext, client: DotYouClient, owner: stri
             throw new Error(`${owner} did not answer`, { cause: error });
         }
         for (const [uniqueId, { title, updated, zk }] of shared) {
-            await bootstrapCollaborativeNote(ctx, uniqueId, owner, title, '', new Date(updated).toISOString(), zk);
+            // Moved to the owner's zero-knowledge drive (#1541): the copy here follows it there
+            if (zk && (await getSyncRecord(uniqueId))?.zkDrive === false) await revalidatePeerNote(ctx, uniqueId, owner);
+            else await bootstrapCollaborativeNote(ctx, uniqueId, owner, title, '', new Date(updated).toISOString(), zk);
         }
         for (const docId of await getSharedNoteIdsFrom(owner)) {
             if (!shared.has(docId)) await removeLocalPeerNote(docId);

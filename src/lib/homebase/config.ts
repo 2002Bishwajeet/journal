@@ -58,6 +58,8 @@ export const JOURNAL_FILE_TYPE = 605;
 export const JOURNAL_DATA_TYPE = 706;
 /** The public copy on the journal drive of a note on the zero-knowledge drive (#1540): never pulled as a note. */
 export const PUBLIC_COPY_DATA_TYPE = 726; // JOURNAL_DATA_TYPE + 20
+/** A note's copy on the zero-knowledge drive while it moves there (#1541): a note only once it is checked, never pulled before. */
+export const MOVING_COPY_DATA_TYPE = 736; // JOURNAL_DATA_TYPE + 30
 
 export const FOLDER_FILE_TYPE = 606;
 export const FOLDER_DATA_TYPE = 707;
