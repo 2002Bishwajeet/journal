@@ -253,15 +253,19 @@ test('private notes on the ZK drive: opt in, move, public copy, Private Share an
         // sync ends): no reloads, which would cut that pass off every time
         const granted = ids[1];
         let copyFileId = '';
+        let grants = '';
+        let mirrorState = '';
         await expect(async () => {
             const [copy] = await files.files('connector', [granted]);
             expect(copy).toBeDefined();
             copyFileId = copy.fileId;
+            // The pass saves its state after the copies
+            const journal = await files.files('journal', [AGENT_GRANTS_UNIQUE_ID, CONNECTOR_STATE_UNIQUE_ID]);
+            const fileOf = (uniqueId: string) => journal.find((f) => plainId(f.uniqueId) === plainId(uniqueId))?.fileId;
+            grants = fileOf(AGENT_GRANTS_UNIQUE_ID)!;
+            mirrorState = fileOf(CONNECTOR_STATE_UNIQUE_ID)!;
+            expect(grants && mirrorState).toBeTruthy();
         }).toPass({ timeout: 180_000, intervals: [2_000] });
-        const [grants] = await files.files('journal', [AGENT_GRANTS_UNIQUE_ID]);
-        const [mirrorState] = await files.files('journal', [CONNECTOR_STATE_UNIQUE_ID]);
-        expect(grants).toBeDefined();
-        expect(mirrorState).toBeDefined();
 
         // Sign in as the Journal MCP, with its own grant, in a second tab; the token stays in the first
         const authUrl = await page.evaluate(() => window.__journalE2E!.startMcpLogin());
@@ -280,7 +284,7 @@ test('private notes on the ZK drive: opt in, move, public copy, Private Share an
         expect(await files.mcpRead('connector', copyFileId)).toBe(200);
         // The same note on the private drive, and the encrypted Owner-only files on the journal drive
         expect(REFUSED).toContain(await files.mcpRead('private', zkFile(granted)));
-        expect(REFUSED).toContain(await files.mcpRead('journal', grants.fileId));
-        expect(REFUSED).toContain(await files.mcpRead('journal', mirrorState.fileId));
+        expect(REFUSED).toContain(await files.mcpRead('journal', grants));
+        expect(REFUSED).toContain(await files.mcpRead('journal', mirrorState));
     });
 });
