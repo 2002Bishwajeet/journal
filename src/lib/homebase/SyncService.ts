@@ -27,6 +27,7 @@ import * as push from './sync/push';
 import * as images from './sync/imageUploads';
 import * as merge from './sync/merge';
 import * as sharedPull from './sync/sharedPull';
+import * as zkMove from './sync/zkMove';
 import { describeSyncError, type SyncErrorInfo } from './sync/syncErrorInfo';
 import { didSyncFail, isOutageError } from './sync/syncOutcome';
 
@@ -271,7 +272,12 @@ export class SyncService {
     }
 
     async handleDeletedNote(deleted: pull.DeletedFileRef, zk = false): Promise<void> {
-        return pull.handleDeletedNote(deleted, zk);
+        return pull.handleDeletedNote(this.#ctx, deleted, zk);
+    }
+
+    /** Move the identity's older notes to the zero-knowledge drive (#1541); joins a move already running. */
+    moveNotesToZk(): Promise<void> {
+        return zkMove.moveNotesToZk(this.#ctx, this);
     }
 
     async mergeYjsDocuments(docId: string, remoteBlob: Uint8Array): Promise<Uint8Array> {

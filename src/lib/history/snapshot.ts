@@ -2,13 +2,10 @@ import * as Y from 'yjs';
 import { saveSnapshot, getSnapshots, getLatestSnapshotVector, deleteSnapshots } from '@/lib/db';
 import { proseOnly } from '@/lib/previewText';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
+import { sameBytes } from '@/lib/utils';
 import { selectSnapshotsToPrune } from './retention';
 
 const THROTTLE_MS = 5 * 60_000;
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-    return a.length === b.length && a.every((byte, i) => byte === b[i]);
-}
 
 /**
  * Save the doc's full state as a version-history snapshot, then prune old ones.

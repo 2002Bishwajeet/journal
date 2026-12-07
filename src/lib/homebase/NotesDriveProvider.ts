@@ -21,6 +21,7 @@ import {
     type ImageSize,
     type TargetDrive,
 } from '@homebase-id/js-lib/core';
+import * as Y from 'yjs';
 import {
     getFileHeaderOverPeerByUniqueId,
     getPayloadBytesOverPeer,
@@ -34,6 +35,7 @@ import {
     JOURNAL_FILE_TYPE,
     JOURNAL_DATA_TYPE,
     PUBLIC_COPY_DATA_TYPE,
+    MOVING_COPY_DATA_TYPE,
     PAYLOAD_KEY_CONTENT,
     PAYLOAD_KEY_IMAGE_PREFIX,
     PAYLOAD_KEY_CARD_IMAGE,
@@ -46,6 +48,7 @@ import type { NoteFileContent, DocumentMetadata } from '@/types';
 type AppNotificationOptions = NonNullable<UpdateInstructionSet['appNotificationOptions']> & { collapseId?: string };
 import { buildPublicCard, sameCardImageFrom, type CardImageFrom, type PublicCard } from '@/lib/share/publicCard';
 import { parseAttachmentSrc } from '@/lib/utils/attachmentSrc';
+import { sameBytes } from '@/lib/utils';
 import { noteAcl, noteAppData, noteFileContent, sharedAcl } from './noteUploadMetadata';
 import { buildContentPayloads, buildImagePayload } from './noteImagePayloads';
 import { retargetAttachments } from '@/lib/yjs/imageRefs';
@@ -755,6 +758,104 @@ export class NotesDriveProvider {
             undefined,
             { payloads, thumbnails, toDeletePayloads: stale.length > 0 ? stale.map((key) => ({ key })) : undefined },
         );
+    }
+
+    /**
+     * Copy one of `source`'s notes here under its uniqueId, with a new key (#1541: a private note of
+     * the journal drive to the zero-knowledge drive): its header content, folder, date, archival
+     * status, images and Yjs content, whose image srcs then name the new file. The copy is written as
+     * MOVING_COPY_DATA_TYPE, which pull ignores, then read back and compared, and only becomes a note
+     * once it matches and the note is unchanged on `source`. A copy left by an earlier try is
+     * finished rather than duplicated; one another device already finished may hold edits made
+     * since, so it keeps its header and images and its Yjs content is merged, never overwritten.
+     * Returns the copy's file id; throws when it doesn't match or the note changed meanwhile.
+     */
+    async copyNoteFrom(source: NotesDriveProvider, from: HomebaseFile<NoteFileContent>): Promise<string> {
+        const uniqueId = from.fileMetadata.appData.uniqueId!;
+        const keysOf = (file: HomebaseFile<NoteFileContent>) => (file.fileMetadata.payloads ?? []).map((p) => p.key);
+        const imagesOf = (file: HomebaseFile<NoteFileContent>) => keysOf(file).filter((key) => key !== PAYLOAD_KEY_CONTENT);
+        const hasContent = (file: HomebaseFile<NoteFileContent>) => keysOf(file).includes(PAYLOAD_KEY_CONTENT);
+        const asString = (content: unknown) => (typeof content === 'string' ? content : JSON.stringify(content));
+        const readContent = (drive: NotesDriveProvider, file: HomebaseFile<NoteFileContent>) =>
+            hasContent(file) ? drive.getNotePayload(file.fileId, undefined, file.fileMetadata.updated) : Promise.resolve(null);
+
+        const [blob, existing] = await Promise.all([readContent(source, from), this.getNote(uniqueId, undefined, { decrypt: true })]);
+        // A read that failed must not pass for a note without content: its old file is deleted after this
+        if (!blob && hasContent(from)) throw new Error(`Could not read note ${uniqueId}`);
+        let target = existing;
+        const finished = target?.fileMetadata.appData.dataType === this.#dataType;
+        const { appData } = (finished ? target! : from).fileMetadata;
+        const content = asString(appData.content);
+        const metadata = (versionTag: string | undefined, dataType: number): UploadFileMetadata => ({
+            versionTag,
+            allowDistribution: false,
+            appData: {
+                fileType: JOURNAL_FILE_TYPE,
+                dataType,
+                uniqueId,
+                groupId: appData.groupId,
+                userDate: appData.userDate,
+                archivalStatus: appData.archivalStatus,
+                content,
+            },
+            isEncrypted: true,
+            accessControlList: { requiredSecurityGroup: SecurityGroupType.Owner },
+        });
+        if (!target) {
+            const created = await uploadFile(this.#dotYouClient, { transferIv: getRandom16ByteArray(), storageOptions: { drive: this.#drive } }, metadata(undefined, MOVING_COPY_DATA_TYPE), [], [], true);
+            if (!created) throw new Error(`Failed to copy note ${uniqueId}`);
+            target = await this.#fetchHeader(uniqueId, created.file.fileId);
+        }
+        const there = await readContent(this, target);
+        if (hasContent(target) && !there) throw new Error(`Could not read the copy of note ${uniqueId}`);
+        const merged = blob && there ? Y.mergeUpdates([there, blob]) : (blob ?? there);
+        const yjsBlob = merged ? retargetAttachments(merged, from.fileId, target.fileId) : undefined;
+        const have = imagesOf(target);
+        const images = finished ? [...new Set([...have, ...imagesOf(from)])] : imagesOf(from);
+        const stale = have.filter((key) => !images.includes(key));
+        const { payloads, thumbnails } = await source.#readAllPayloads(from, images.filter((key) => !have.includes(key)));
+        const dataType = finished ? this.#dataType : MOVING_COPY_DATA_TYPE;
+        const result = await patchFile(
+            this.#dotYouClient,
+            target.sharedSecretEncryptedKeyHeader,
+            { locale: 'local', file: { fileId: target.fileId, targetDrive: this.#drive }, versionTag: target.fileMetadata.versionTag },
+            metadata(target.fileMetadata.versionTag, dataType),
+            [...buildContentPayloads(yjsBlob, true), ...payloads],
+            thumbnails,
+            stale.length > 0 ? stale.map((key) => ({ key })) : undefined,
+        );
+        if (!result) throw new Error(`Failed to copy note ${uniqueId}`);
+
+        // Read it back: the same header, the same images with their thumbnails, and the Yjs content just written
+        const [copy, now] = await Promise.all([
+            this.#fetchHeader(uniqueId, target.fileId),
+            source.getNote(uniqueId, undefined, { decrypt: false }),
+        ]);
+        const thumbs = (file: HomebaseFile<NoteFileContent>, key: string) => file.fileMetadata.payloads?.find((p) => p.key === key)?.thumbnails?.length ?? 0;
+        const copied = copy.fileMetadata.appData;
+        const keys = imagesOf(copy);
+        const copiedBlob = await readContent(this, copy);
+        const matches =
+            asString(copied.content) === content &&
+            copied.groupId === appData.groupId && copied.userDate === appData.userDate && (copied.archivalStatus ?? 0) === (appData.archivalStatus ?? 0) &&
+            keys.length === images.length && images.every((key) => keys.includes(key)) &&
+            imagesOf(from).every((key) => thumbs(copy, key) >= thumbs(from, key)) &&
+            (yjsBlob && copiedBlob ? sameBytes(yjsBlob, copiedBlob) : !yjsBlob && !copiedBlob);
+        if (!matches) throw new Error(`The copy of note ${uniqueId} doesn't match it`);
+
+        // Edited or deleted on `source` since it was read: the next run copies that
+        if (now?.fileMetadata.versionTag !== from.fileMetadata.versionTag) throw new Error(`Note ${uniqueId} changed while it was being moved`);
+        if (!finished) {
+            const done = await patchFile(
+                this.#dotYouClient,
+                copy.sharedSecretEncryptedKeyHeader,
+                { locale: 'local', file: { fileId: copy.fileId, targetDrive: this.#drive }, versionTag: copy.fileMetadata.versionTag },
+                metadata(copy.fileMetadata.versionTag, this.#dataType),
+                [],
+            );
+            if (!done) throw new Error(`Failed to copy note ${uniqueId}`);
+        }
+        return copy.fileId;
     }
 
     async #fetchHeader(uniqueId: string, fileId?: string) {

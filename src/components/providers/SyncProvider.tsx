@@ -189,6 +189,11 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         scheduleRetry(Math.max(result.nextRetryAt - Date.now(), 1000));
       }
 
+      // Private notes (#1541): after a sync that worked, move what's left of the older notes
+      if (!result.failed) {
+        syncService.moveNotesToZk().catch((error) => console.error("[SyncProvider] Moving notes to private notes failed:", error));
+      }
+
       // Once per sign-in, after a pull that worked: the local notes are complete (#734)
       if (result.errors.length === 0 && !hasMigratedShareCircle.current && dotYouClient) {
         hasMigratedShareCircle.current = true;
