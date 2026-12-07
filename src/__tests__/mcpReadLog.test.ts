@@ -5,6 +5,10 @@ import type { McpCredentials } from '../../mcp/credentials';
 const { recordReads } = vi.hoisted(() => ({ recordReads: vi.fn() }));
 
 vi.mock('../../mcp/client', () => ({ createClient: () => ({}) }));
+vi.mock('@homebase-id/js-lib/core', async (orig) => ({
+    ...(await orig<object>()),
+    getSecurityContext: async () => ({ permissionContext: { permissionGroups: [] } }),
+}));
 vi.mock('@/lib/homebase/ConnectorDriveProvider', () => ({
     ConnectorDriveProvider: class {
         async loadIndex() {

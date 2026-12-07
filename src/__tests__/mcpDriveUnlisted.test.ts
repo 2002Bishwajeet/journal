@@ -13,6 +13,10 @@ const content = {
 };
 
 vi.mock('../../mcp/client', () => ({ createClient: () => ({}) }));
+vi.mock('@homebase-id/js-lib/core', async (orig) => ({
+    ...(await orig<object>()),
+    getSecurityContext: async () => ({ permissionContext: { permissionGroups: [] } }),
+}));
 vi.mock('@/lib/homebase/NotesDriveProvider', () => ({
     NotesDriveProvider: class {
         async getNote() {

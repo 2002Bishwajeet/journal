@@ -142,10 +142,7 @@ export const OWNER_CONSOLE_APP_ID = 'ac126e09-54cb-4878-a690-856be692da16';
  * `root` must come from `dotYouClient.getRoot()` — the app is deployed cross-site, so window.location is wrong.
  */
 export const ownerConsoleDriveUrl = (root: string, appId?: string | null) =>
-    `${ownerConsoleAppUrl(root, appId || OWNER_CONSOLE_APP_ID)}/drives/${JOURNAL_DRIVE.alias}_${JOURNAL_DRIVE.type}`;
-
-/** An app's page on the owner console, where the owner can remove it. `root` as for ownerConsoleDriveUrl. */
-export const ownerConsoleAppUrl = (root: string, appId: string) => `${root}/owner/apps/${encodeURIComponent(appId)}`;
+    `${root}/owner/apps/${encodeURIComponent(appId || OWNER_CONSOLE_APP_ID)}/drives/${JOURNAL_DRIVE.alias}_${JOURNAL_DRIVE.type}`;
 
 /** Owner console deep link for a note. `docId` is the Homebase `uniqueId`, which the console accepts in place of a fileId. */
 export const ownerConsoleNoteUrl = (root: string, docId: string, appId?: string | null) =>
