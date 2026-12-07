@@ -166,14 +166,16 @@ export function useAgentAccessRequests(folders: readonly Folder[]) {
     };
 }
 
-/** The notes the MCP read, newest first (#1559): id, time and the note's title when it is on this device. */
+const MAX_READS_SHOWN = 20;
+
+/** The latest notes the MCP read, newest first (#1559): id, time and the note's title when it is on this device. */
 export function useAgentReadLog() {
     const client = useDotYouClientContext();
     const hasDrive = useHasWriteAccess(JOURNAL_CONNECTOR_DRIVE);
     const { data } = useQuery({
         queryKey: AGENT_READ_LOG_QUERY_KEY,
         queryFn: async () => {
-            const reads = [...(await new ConnectorDriveProvider(client).loadReadLog()).reads].reverse();
+            const reads = (await new ConnectorDriveProvider(client).loadReadLog()).reads.slice(-MAX_READS_SHOWN).reverse();
             const titles = new Map((await getNotesByIds([...new Set(reads.map((r) => r.noteId))])).map((n) => [n.docId, n.title]));
             return reads.map((r) => ({ ...r, title: titles.get(r.noteId) }));
         },

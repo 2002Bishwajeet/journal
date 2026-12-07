@@ -263,7 +263,7 @@ function ReadAccessLimits({ grants, onRenew, onStop, onRevoke }: { grants: Agent
         {reads.length === 0 ? (
           <p className="px-4 py-3 text-xs text-muted-foreground">No reads yet.</p>
         ) : (
-          reads.slice(0, 20).map((read, i) => (
+          reads.map((read, i) => (
             <div key={`${read.noteId}-${read.at}-${i}`} className="flex items-center justify-between gap-3 border-b px-4 py-2 last:border-b-0">
               <span className="truncate text-sm">{read.title || "A note not on this device"}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{new Date(read.at).toLocaleString()}</span>
