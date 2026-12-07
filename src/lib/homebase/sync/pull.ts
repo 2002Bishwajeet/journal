@@ -265,7 +265,7 @@ function lostNamedViewers(content: NoteFileContent, acl: AccessControlList | und
 }
 
 /** Who a note is shared with. */
-function sharingOf(from: Pick<NoteFileContent, 'isCollaborative' | 'circleIds' | 'odinIds' | 'recipients' | 'viewerCircleIds' | 'viewerRecipients'> | undefined) {
+function sharingOf(from: Partial<NoteFileContent> | undefined) {
     return {
         isCollaborative: from?.isCollaborative,
         circleIds: from?.circleIds,
@@ -274,12 +274,6 @@ function sharingOf(from: Pick<NoteFileContent, 'isCollaborative' | 'circleIds' |
         viewerCircleIds: from?.viewerCircleIds,
         viewerRecipients: from?.viewerRecipients,
     };
-}
-
-/** Saved last by someone the note is shared with: not the host, nor an agent acting for them. */
-function writtenByCollaborator(content: NoteFileContent, hostIdentity: string): boolean {
-    const by = content.lastEditedBy;
-    return !!by && by !== hostIdentity && !isAgentEditor(by);
 }
 
 /**
@@ -457,8 +451,9 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
 
         // Who the owner's note is shared with is the owner's to say: a collaborator's save carries
         // what it read when the note was shared with them, which may be stale or missing (#1554)
+        const by = content.lastEditedBy;
         const remoteSharing = sharingOf(content);
-        const sharing = isOwnNote && existingDoc && writtenByCollaborator(content, ctx.hostIdentity)
+        const sharing = isOwnNote && existingDoc && by && by !== ctx.hostIdentity && !isAgentEditor(by)
             ? sharingOf(existingDoc.metadata)
             : remoteSharing;
 
@@ -497,7 +492,7 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         const localAhead = existingRecord.syncStatus !== 'synced'
             || folderId !== remoteFolderId
             || updatedMetadata.feedPostId !== content?.feedPostId
-            || sharing !== remoteSharing
+            || JSON.stringify(sharing) !== JSON.stringify(remoteSharing)
             || (!!mergedBlob && !!remoteBlob && hasChangesMissingFrom(mergedBlob, remoteBlob));
         // A field edited here while this pull ran is newer than this header: keep it. The echo of this
         // device's own push used to undo a rename made right after; the next push sends what is kept.
