@@ -20,6 +20,9 @@ import { useWebMcpSetting } from "@/hooks/useWebMcp";
 import { useMissingPermissions } from "@/hooks/auth/useMissingPermissions";
 import { describeAccessRequest, useAgentAccessRequests } from "@/hooks/useAgentConnector";
 import { CONNECTOR_DRIVE_REQUEST, JOURNAL_APP_ID } from "@/lib/homebase/config";
+import { useDotYouClientContext } from "@/components/auth";
+import { ownerConsoleAppUrl, showOldGrantNotice } from "@/lib/agent/oldGrant";
+import { JOURNAL_MCP_APP_ID } from "../../../../mcp/config";
 import { SectionHeader } from "../SectionHeader";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsSelect } from "../SettingsSelect";
@@ -168,6 +171,44 @@ function ConnectorDriveRow() {
   );
 }
 
+const OLD_GRANT_DISMISSED_KEY = "journal-old-mcp-grant-dismissed";
+
+/**
+ * Agent logins from before #1543 still hold the whole journal drive, and only the owner console
+ * can remove that (#1558). The app can't read another app's registration, so this shows once to
+ * anyone who has set up agent access, until dismissed.
+ */
+function OldGrantNotice({ hasGrantsFile }: { hasGrantsFile: boolean }) {
+  const client = useDotYouClientContext();
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(OLD_GRANT_DISMISSED_KEY) === "1");
+  if (!showOldGrantNotice({ hasGrantsFile, dismissed })) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5">
+      <p className="min-w-0 flex-1 text-sm leading-relaxed text-pretty">
+        Agent access changed: agents now only see notes you pick. Remove their old access to all your notes.
+      </p>
+      <div className="flex gap-2">
+        <Button asChild size="sm" className="min-h-11 md:min-h-0">
+          <a href={ownerConsoleAppUrl(client.getRoot(), JOURNAL_MCP_APP_ID)} target="_blank" rel="noopener noreferrer">
+            Open <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          </a>
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="min-h-11 md:min-h-0"
+          onClick={() => {
+            localStorage.setItem(OLD_GRANT_DISMISSED_KEY, "1");
+            setDismissed(true);
+          }}
+        >
+          Dismiss
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** Agents' requests for a folder (#1543): nothing is granted until you approve one. */
 function AccessRequests({ folders }: { folders: Folder[] }) {
   const { requests, approve, decline } = useAgentAccessRequests(folders);
@@ -206,7 +247,7 @@ function AccessRequests({ folders }: { folders: Folder[] }) {
 }
 
 export default function AgentAccessSection() {
-  const { grants, isLoaded, setFolder, setNote, setAllowShareRequests } = useAgentGrants();
+  const { grants, isLoaded, hasGrantsFile, setFolder, setNote, setAllowShareRequests } = useAgentGrants();
   const { data: folders } = useFolders().get;
   const webMcp = useWebMcpSetting();
   // The app's web view has no browser agent.
@@ -232,6 +273,8 @@ export default function AgentAccessSection() {
       </div>
 
       <ConnectorDriveRow />
+
+      <OldGrantNotice hasGrantsFile={hasGrantsFile} />
 
       <AccessRequests folders={folders} />
 

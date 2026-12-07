@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
     load: vi.fn(),
 }));
 
-vi.mock('@/components/auth', () => ({ useDotYouClientContext: () => ({}) }));
+vi.mock('@/components/auth', () => ({ useDotYouClientContext: () => ({ getRoot: () => 'https://alice.example' }) }));
 vi.mock('@/lib/homebase/AgentGrantsDriveProvider', () => ({
     AgentGrantsDriveProvider: class {
         load = mocks.load;
