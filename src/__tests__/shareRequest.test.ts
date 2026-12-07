@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { describeRequest, requestDraft } from '@/lib/share/shareRequest';
 import { noteShareUrl } from '@/lib/share/sharedFolder';
 import { EMPTY_GRANTS, parseGrants, setFolderAccess } from '@/lib/agent/grants';
+import { targetsFromAccess } from '@/lib/share/shareAccess';
+import { isViewOnly } from '@/lib/homebase/shareTargets';
 import type { ShareRequest } from '@/types';
 
 const circles = [
@@ -47,6 +49,23 @@ describe('share request → Share dialog draft (#325)', () => {
         );
         expect(draft.entries).toEqual([]);
         expect(draft.refused).toEqual(['No circle named “Work”', 'Empty: no members', 'Old: circle is disabled']);
+    });
+
+    it('shares with a person as a viewer only, read-only on their side, and refuses a person as an editor', () => {
+        const draft = requestDraft(
+            request({
+                with: [
+                    { kind: 'person', id: 'friend.dotyou.cloud', role: 'viewer' },
+                    { kind: 'person', id: 'boss.dotyou.cloud', role: 'editor' },
+                ],
+            }),
+            circles,
+        );
+        expect(draft.refused).toEqual(['boss.dotyou.cloud: people can only view notes for now']);
+        const targets = targetsFromAccess(draft.entries, (id) => id);
+        // A named person goes to odinIds, which the share enrolls Read-only, never among the editors' circles
+        expect(targets).toEqual({ circles: [], viewerCircles: [], odinIds: ['friend.dotyou.cloud'] });
+        expect(isViewOnly({ authorOdinId: 'me.dotyou.cloud', odinIds: targets.odinIds }, 'friend.dotyou.cloud')).toBe(true);
     });
 
     it('describes what the agent asks for', () => {

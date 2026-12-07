@@ -68,7 +68,7 @@ const header = {
     fileMetadata: { versionTag: 'v2', updated: 1763510400000, appData: { uniqueId: NOTE_ID, groupId: MAIN_FOLDER_ID } },
 } as never;
 
-async function seed(locked: boolean, syncStatus: SyncRecord['syncStatus']) {
+async function seed(locked: boolean | undefined, syncStatus: SyncRecord['syncStatus']) {
     await saveDocumentUpdate(NOTE_ID, BODY);
     await upsertSearchIndex({ docId: NOTE_ID, title: META.title, plainTextContent: 'Body', metadata: { ...META, locked } });
     await upsertSyncRecord({
@@ -110,6 +110,15 @@ describe('a pull keeps an unpushed note lock (#1427)', () => {
         await svc.pushNote(record);
         expect(mockUpdateNote).toHaveBeenCalledTimes(1);
         expect((mockUpdateNote.mock.calls[0][3] as DocumentMetadata).locked).toBe(locked);
+    });
+
+    it("never drops a server lock because of an unpushed note that never had the flag (#1543)", async () => {
+        await seed(undefined, 'pending');
+        mockDsr.mockResolvedValue({ title: 'Diary', tags: [], excludeFromAI: false, locked: true });
+
+        await new SyncService(fakeClient, fakeOnline).handleRemoteNote(header);
+
+        expect((await getSearchIndexEntry(NOTE_ID))?.metadata.locked).toBe(true);
     });
 
     it.each([true, false])('takes the server lock (%s) for a synced note', async (locked) => {

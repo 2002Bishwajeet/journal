@@ -15,7 +15,6 @@ vi.mock('@homebase-id/js-lib/core', async (importOriginal) => ({
 
 import { JOURNAL_APP_ID, JOURNAL_DRIVE } from '@/lib/homebase/config';
 import { journalDriveRequest } from '@/hooks/auth/useYouAuthAuthorization';
-import { mcpDriveRequest } from '../../mcp/config';
 import { driveNeedsOwner, driveOwnedByNoApp, fetchJournalDriveFacts, missingShareDriveFixes } from '@/lib/homebase/shareNotifications';
 import { getJournalDriveFixUrl } from '@/hooks/auth/useMissingPermissions';
 
@@ -122,12 +121,10 @@ describe('fetchJournalDriveFacts', () => {
     });
 });
 
-describe('the drive requests', () => {
-    it('both ask for subscriptions and the IsCollaborativeChannel attribute', () => {
-        for (const request of [journalDriveRequest, mcpDriveRequest]) {
-            expect(request.allowSubscriptions).toBe(true);
-            expect(request.attributes).toEqual({ IsCollaborativeChannel: 'true' });
-        }
+describe('the drive request', () => {
+    it('asks for subscriptions and the IsCollaborativeChannel attribute', () => {
+        expect(journalDriveRequest.allowSubscriptions).toBe(true);
+        expect(journalDriveRequest.attributes).toEqual({ IsCollaborativeChannel: 'true' });
     });
 });
 

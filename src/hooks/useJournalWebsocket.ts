@@ -6,6 +6,8 @@ import { notifyNative } from '@/lib/notifyNative';
 import {
     JOURNAL_DRIVE,
     JOURNAL_PRIVATE_DRIVE,
+    JOURNAL_CONNECTOR_DRIVE,
+    CONNECTOR_INDEX_FILE_TYPE,
     JOURNAL_FILE_TYPE,
     FOLDER_FILE_TYPE,
     COLLABORATION_INVITE_FILE_TYPE,
@@ -15,15 +17,24 @@ import type { SyncService } from '@/lib/homebase/SyncService';
 import type { NotificationType } from '@homebase-id/js-lib/core';
 import { WebSocketProcessQueue } from '@/lib/sync';
 import { isZkEnabled } from '@/lib/homebase/zk';
+import { useHasReadAccess } from '@/hooks/securityContext/useHasReadAccess';
+import { requestConnectorPass } from '@/lib/agent/connectorMirror';
 
 // Stable references to prevent useWebsocketSubscriber from re-subscribing
 const WS_NOTIFICATION_TYPES: NotificationType[] = ['fileAdded', 'fileModified', 'fileDeleted'];
-const WS_DRIVES = [JOURNAL_DRIVE];
 // Private notes (#1540): the zero-knowledge drive's events reach a device holding the app key.
 // The "no subscriptions" of a ZK drive is the drive's allowSubscriptions (followers' data
 // subscriptions); the app socket only needs Read on each drive it names (odin-core
 // EstablishConnectionOptions.ApplyTo), which the ZK sign-in that opts the identity in grants.
-const WS_DRIVES_ZK = [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE];
+// The connector drive (#1543), once the app may use it: an agent's write there starts a connector
+// pass, which takes the write in.
+// Indexed by zk + 2 * connector
+const WS_DRIVES = [
+    [JOURNAL_DRIVE],
+    [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE],
+    [JOURNAL_DRIVE, JOURNAL_CONNECTOR_DRIVE],
+    [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, JOURNAL_CONNECTOR_DRIVE],
+];
 
 interface UseJournalWebsocketOptions {
     isEnabled: boolean;
@@ -49,7 +60,10 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
         }
 
         try {
-            if (drivesEqual(notification.targetDrive, JOURNAL_PRIVATE_DRIVE)) {
+            if (drivesEqual(notification.targetDrive, JOURNAL_CONNECTOR_DRIVE)) {
+                // Not the app's own index write. Run at once (#1543): a sync can be skipped while one runs.
+                if (notification.header?.fileMetadata?.appData?.fileType !== CONNECTOR_INDEX_FILE_TYPE) requestConnectorPass();
+            } else if (drivesEqual(notification.targetDrive, JOURNAL_PRIVATE_DRIVE)) {
                 // Its header comes as stored and is opened here with the drive key; one that won't open is pulled instead
                 if (notification.header?.fileMetadata?.appData?.fileType !== JOURNAL_FILE_TYPE) return;
                 await (notification.notificationType === 'fileDeleted'
@@ -148,11 +162,13 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
         }
     }, [onReconnect]);
 
+    const connector = useHasReadAccess(JOURNAL_CONNECTOR_DRIVE) === true;
+
     return useWebsocketSubscriber(
         isEnabled ? handleNotification : undefined,
         undefined,
         WS_NOTIFICATION_TYPES,
-        isZkEnabled() ? WS_DRIVES_ZK : WS_DRIVES,
+        WS_DRIVES[Number(isZkEnabled()) + 2 * Number(connector)],
         handleDisconnect,
         handleReconnect,
         'useJournalWebsocket'

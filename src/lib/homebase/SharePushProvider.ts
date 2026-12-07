@@ -1,6 +1,7 @@
 import {
     uploadFile,
     deleteFile,
+    queryBatch,
     getFileHeaderByUniqueId,
     SecurityGroupType,
     type DotYouClient,
@@ -30,6 +31,9 @@ const PUSHES = {
     unshare: { typeId: JOURNAL_PUSH_TYPE_UNSHARE, file: 'unshare-push', message: 'Stopped sharing a note with you' },
 } as const;
 
+const SWEEP_AFTER_MS = 60 * 60 * 1000;
+const SWEEP_PAGE = 100;
+
 /**
  * The owner's share push (#745) and unshare push (#1494). A local upload with only
  * notification options (no transit recipients) makes the owner's server send a standalone
@@ -55,6 +59,30 @@ export class SharePushProvider {
         await this.#push('unshare', noteId, others(previousRecipients).filter((r) => !recipients.includes(r)));
     }
 
+    /**
+     * Deletes the share push files older clients wrote unencrypted, which every app token could
+     * read (#1543). Only those older than an hour, so a push still in the outbox goes out. Safe to
+     * run any number of times; it runs after each sign-in's first sync. Never throws.
+     */
+    async sweepPlainMarkers(now = Date.now()): Promise<void> {
+        try {
+            let cursorState: string | undefined;
+            for (;;) {
+                const page = await queryBatch(
+                    this.#dotYouClient,
+                    { targetDrive: JOURNAL_DRIVE, fileType: [SHARE_PUSH_FILE_TYPE] },
+                    { maxRecords: SWEEP_PAGE, cursorState, sorting: 'createdDate', ordering: 'oldestFirst', includeMetadataHeader: false }
+                );
+                const old = page.searchResults.filter((f) => now - f.fileMetadata.created > SWEEP_AFTER_MS);
+                for (const f of old) if (!f.fileMetadata.isEncrypted) await deleteFile(this.#dotYouClient, JOURNAL_DRIVE, f.fileId);
+                if (old.length < SWEEP_PAGE || !page.cursorState || page.cursorState === cursorState) return;
+                cursorState = page.cursorState;
+            }
+        } catch (error) {
+            console.warn('[SharePush] Could not sweep old push files:', error);
+        }
+    }
+
     async #push(kind: keyof typeof PUSHES, noteId: string, recipients: string[]): Promise<void> {
         const host = this.#dotYouClient.getHostIdentity();
         if (recipients.length === 0 || areShareNotificationsOff(host)) return;
@@ -68,7 +96,8 @@ export class SharePushProvider {
             const metadata: UploadFileMetadata = {
                 allowDistribution: false,
                 appData: { fileType: SHARE_PUSH_FILE_TYPE, uniqueId, content: JSON.stringify({ noteId }) },
-                isEncrypted: false,
+                // Every app token reads the journal drive's unencrypted files (it allows anonymous reads, #1543)
+                isEncrypted: true,
                 accessControlList: { requiredSecurityGroup: SecurityGroupType.Owner },
             };
             const instructions: UploadInstructionSet = {
@@ -87,7 +116,7 @@ export class SharePushProvider {
                     },
                 },
             };
-            await uploadFile(this.#dotYouClient, instructions, metadata, [], [], false);
+            await uploadFile(this.#dotYouClient, instructions, metadata, [], [], true);
         } catch (error) {
             if (isSubscriptionsRefusal(error)) {
                 markShareNotificationsOff(host);

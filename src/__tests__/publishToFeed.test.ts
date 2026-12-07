@@ -98,7 +98,7 @@ describe('usePublishToFeed', () => {
         await act(() => api().publish(''));
 
         expect(assign).not.toHaveBeenCalled();
-        expect(mocks.saveFeedPost).toHaveBeenCalledWith(expect.anything(), expect.anything(), undefined);
+        expect(mocks.saveFeedPost).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'note-1', undefined);
         expect(mocks.updateSearchIndexMetadata).toHaveBeenCalledWith('note-1', 'Note', expect.objectContaining({ feedPostId: 'post-1' }));
         expect(mocks.toastSuccess).toHaveBeenCalledWith('Published to your feed');
     });
@@ -143,7 +143,7 @@ describe('usePublishToFeed', () => {
         expect(api().isPublished).toBe(true);
         await act(() => api().publish(''));
 
-        expect(mocks.saveFeedPost).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'post-1');
+        expect(mocks.saveFeedPost).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'note-1', 'post-1');
         expect(mocks.updateSearchIndexMetadata).not.toHaveBeenCalled();
         expect(mocks.toastSuccess).toHaveBeenCalledWith('Updated on your feed');
     });

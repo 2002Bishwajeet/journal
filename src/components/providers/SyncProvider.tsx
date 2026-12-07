@@ -6,6 +6,7 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
+import { SharePushProvider } from "@/lib/homebase/SharePushProvider";
 import { useDotYouClientContext } from "@/components/auth";
 import {
   SyncService,
@@ -200,6 +201,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         migrateShareCircle(dotYouClient, dotYouClient.getHostIdentity() || "").catch((error) =>
           console.error("[SyncProvider] Share circle migration error:", error),
         );
+        void new SharePushProvider(dotYouClient).sweepPlainMarkers();
       }
 
       await refreshPendingCount();

@@ -100,6 +100,7 @@ export function usePublishToFeed(noteId: string) {
             const savedSummary = (await getSearchIndexEntry(noteId))?.metadata.feedSummary;
             const identity = dotYouClient.getHostIdentity();
             const postId = await publishNoteToFeed(dotYouClient, {
+                noteId,
                 ydoc,
                 title: metadata?.title ?? '',
                 summary: savedSummary,

@@ -1,27 +1,27 @@
 import * as Y from 'yjs';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
-import { FolderDriveProvider } from '@/lib/homebase/FolderDriveProvider';
-import { AgentGrantsDriveProvider } from '@/lib/homebase/AgentGrantsDriveProvider';
+import { ConnectorDriveProvider } from '@/lib/homebase/ConnectorDriveProvider';
+import { JOURNAL_CONNECTOR_DRIVE } from '@/lib/homebase/config';
 import { toMarkdown, type LinkTarget } from '@/lib/agent/editEngine';
+import { indexGrants } from '@/lib/agent/connector';
 import { previewTextFromFragment } from '@/lib/yjs/previewText';
+import { retargetAttachments } from '@/lib/yjs/imageRefs';
 import { CODE_SEPARATOR } from '@/lib/previewText';
-import { buildPublicCard } from '@/lib/share/publicCard';
-import { setFolderAccess, type AgentAccess } from '@/lib/agent/grants';
 import { noteShareUrl } from '@/lib/share/sharedFolder';
-import { getExtendAppRegistrationParams } from '@homebase-id/js-lib/auth';
+import { getExtendAppRegistrationParams, type TargetDriveAccessRequest } from '@homebase-id/js-lib/auth';
 import { getSecurityContext, type DotYouClient, type HomebaseFile } from '@homebase-id/js-lib/core';
 import { drivesEqual, getUniqueDrivesWithHighestPermission, stringifyToQueryParams } from '@homebase-id/js-lib/helpers';
 import { BlogConfig, getPostByGlobalTransitId } from '@homebase-id/js-lib/public';
 import { hasEdits, type ImageEdits } from '@/lib/images/imageEdits';
 import { sniffImageType, stripImageMetadata } from '@/lib/images/imageBytes';
-import { FEED_DRIVE_REQUEST, publishNoteToFeed } from '@/lib/share/publishNoteToFeed';
+import { publishNoteToFeed } from '@/lib/share/publishNoteToFeed';
 import type { PreparedImage } from '@/lib/images/imageBytes';
 import type { DocumentMetadata, NoteFileContent } from '@/types';
 import type { NoteSummary } from '@/lib/agent/tools/read';
 import { VersionConflictError, type NoteEdit, type NoteForEdit } from '@/lib/agent/tools/write';
 import type { McpCredentials } from './credentials';
 import { createClient } from './client';
-import { JOURNAL_MCP_APP_ID, appOrigin } from './config';
+import { JOURNAL_MCP_APP_ID, MCP_FEED_DRIVE_REQUEST, appOrigin, mcpDriveRequests } from './config';
 import type { FeedDeps } from './feed';
 import { createNoteTextCache } from './noteTextCache';
 import type { McpDriveDeps } from './createServer';
@@ -41,11 +41,6 @@ export function toNoteSummary(file: HomebaseFile<NoteFileContent>): NoteSummary 
         excludeFromAI: content.excludeFromAI,
         locked: content.locked === true,
     };
-}
-
-/** A note in a locked folder is locked (#1427): agents never see it. */
-export function withFolderLock(summary: NoteSummary, lockedFolders: ReadonlySet<string>): NoteSummary {
-    return lockedFolders.has(summary.folderId) ? { ...summary, locked: true } : summary;
 }
 
 /**
@@ -85,24 +80,33 @@ export async function stripForFeed(image: Blob, edits: ImageEdits): Promise<Blob
 }
 
 /**
- * FeedDeps (mcp/feed.ts) on the app's publish code. Images are not redrawn (no canvas in Node):
- * their metadata is stripped, and a note with a cropped, rotated or flipped image is left for
- * the app to publish.
+ * The extend-registration page that gives this app the drives in `requests` it doesn't have yet
+ * (as useMissingPermissions: the highest grant on a drive covers what is asked for), or null.
  */
-export function createFeedDeps(client: DotYouClient, notesProvider: NotesDriveProvider, identity: string): FeedDeps {
-    async function missingGrantUrl(): Promise<string | null> {
-        // As useMissingPermissions: the highest grant on the drive covers what is asked for.
-        const context = await getSecurityContext(client);
-        const grants = getUniqueDrivesWithHighestPermission(context.permissionContext.permissionGroups.flatMap((g) => g.driveGrants));
-        const asked = FEED_DRIVE_REQUEST.permissions.reduce((a, b) => a + b, 0);
-        const granted = grants.some(
-            (g) => drivesEqual(g.permissionedDrive.drive, FEED_DRIVE_REQUEST) && g.permissionedDrive.permission.reduce((a, b) => a + b, 0) >= asked
-        );
-        if (granted) return null;
-        const params = getExtendAppRegistrationParams(JOURNAL_MCP_APP_ID, [FEED_DRIVE_REQUEST], undefined, undefined, undefined, appOrigin());
-        return `https://${identity}/owner/appupdate?${stringifyToQueryParams(params)}`;
-    }
+async function missingGrantUrl(client: DotYouClient, identity: string, requests: TargetDriveAccessRequest[]): Promise<string | null> {
+    const context = await getSecurityContext(client);
+    const grants = getUniqueDrivesWithHighestPermission(context.permissionContext.permissionGroups.flatMap((g) => g.driveGrants));
+    const missing = requests.filter((request) => {
+        const asked = request.permissions.reduce((a, b) => a + b, 0);
+        return !grants.some((g) => drivesEqual(g.permissionedDrive.drive, request) && g.permissionedDrive.permission.reduce((a, b) => a + b, 0) >= asked);
+    });
+    if (missing.length === 0) return null;
+    const params = getExtendAppRegistrationParams(JOURNAL_MCP_APP_ID, missing, undefined, undefined, undefined, appOrigin());
+    return `https://${identity}/owner/appupdate?${stringifyToQueryParams(params)}`;
+}
 
+/**
+ * FeedDeps (mcp/feed.ts) on the app's publish code, from the note's copy on the connector drive.
+ * Images are not redrawn (no canvas in Node): their metadata is stripped, and a note with a
+ * cropped, rotated or flipped image is left for the app to publish. `sourceFileId`: the original's
+ * file, whose attachment srcs the copy keeps (its images are on the copy under the same keys).
+ */
+export function createFeedDeps(
+    client: DotYouClient,
+    notesProvider: NotesDriveProvider,
+    identity: string,
+    sourceFileId: (id: string) => Promise<string | undefined>
+): FeedDeps {
     // As the app: a link to a public note goes to its share page, any other is its label.
     async function publicNoteUrl(id: string): Promise<string | null> {
         const file = await notesProvider.getNote(id).catch(() => null);
@@ -111,17 +115,24 @@ export function createFeedDeps(client: DotYouClient, notesProvider: NotesDrivePr
     }
 
     return {
-        missingGrantUrl,
-        publish: (note, summary) =>
-            publishNoteToFeed(client, {
-                ydoc: note.doc,
+        missingGrantUrl: () => missingGrantUrl(client, identity, [MCP_FEED_DRIVE_REQUEST]),
+        publish: async (note, summary) => {
+            const from = await sourceFileId(note.summary.id);
+            const ydoc = new Y.Doc();
+            const state = Y.encodeStateAsUpdate(note.doc);
+            Y.applyUpdate(ydoc, from ? retargetAttachments(state, from, note.fileId) : state);
+            return publishNoteToFeed(client, {
+                noteId: note.summary.id,
+                ydoc,
                 title: note.metadata.title,
                 summary,
                 noteFileId: note.fileId,
+                noteDrive: JOURNAL_CONNECTOR_DRIVE,
                 feedPostId: note.metadata.feedPostId,
                 publicNoteUrl,
                 bakeImage: stripForFeed,
-            }),
+            });
+        },
         postUrl: async (postId) => {
             const post = await getPostByGlobalTransitId(client, BlogConfig.PublicChannelId, postId);
             const key = post?.fileMetadata.appData.content.slug || postId;
@@ -132,42 +143,43 @@ export function createFeedDeps(client: DotYouClient, notesProvider: NotesDrivePr
 
 /**
  * Implements ReadDeps (src/lib/agent/tools/read.ts) and the drive half of WriteDeps
- * (src/lib/agent/tools/write.ts; `clientName` comes from the MCP server) against the real Homebase drive, using the same
- * NotesDriveProvider/FolderDriveProvider the app uses (imported directly, not through the
- * @/lib/homebase barrel, which also re-exports SyncService and pulls in PGlite).
+ * (src/lib/agent/tools/write.ts; `clientName` comes from the MCP server) against the connector
+ * drive (#1543), the only notes drive this app's grant names: the copies the Journal app keeps
+ * there of the notes the owner grants, with the NotesDriveProvider the app uses (imported
+ * directly, not through the @/lib/homebase barrel, which also re-exports SyncService and pulls in
+ * PGlite). Each copy's access comes from the app's index. The app takes in what is written here:
+ * edits, new notes, trash, moves, and requests to share or for access.
  */
 export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
     const client = createClient(creds);
-    const notesProvider = new NotesDriveProvider(client);
-    const folderProvider = new FolderDriveProvider(client);
-    const grantsProvider = new AgentGrantsDriveProvider(client);
+    const notesProvider = new NotesDriveProvider(client, JOURNAL_CONNECTOR_DRIVE);
+    const connector = new ConnectorDriveProvider(client);
 
-    // Re-fetched from the drive on every call, so a revocation applies on the very next call.
-    const loadGrants = async () => (await grantsProvider.load()).grants;
+    // Re-read on every call, so an ungrant applies on the very next call. A login from before
+    // #1543 has no grant on the connector drive: say how to give it.
+    async function loadIndex() {
+        try {
+            return (await connector.loadIndex()).index;
+        } catch (err) {
+            const url = await missingGrantUrl(client, creds.identity, mcpDriveRequests).catch(() => null);
+            if (!url) throw err;
+            throw new Error(
+                "Journal MCP can't reach the notes you share with agents yet. " +
+                    `Open this link in a browser signed in to your Homebase to allow it, then retry: ${url}`,
+                { cause: err }
+            );
+        }
+    }
 
-    const listFolders = () =>
+    const loadGrants = async () => indexGrants(await loadIndex());
+
+    const listFolders = async () => (await loadIndex()).folders.map(({ id, name, isPublic }) => ({ id, name, isPublic }));
+
+    const listNotes = () =>
         collectPages(async (cursor) => {
-            const page = await folderProvider.queryFolders(cursor);
-            const items = page.folders.map((file) => {
-                const uniqueId = file.fileMetadata.appData.uniqueId;
-                const content = file.fileMetadata.appData.content;
-                return uniqueId && content ? { id: uniqueId, name: content.name, isPublic: content.isPublic === true, locked: content.locked === true } : null;
-            });
-            return { items, cursor: page.cursor };
+            const page = await notesProvider.queryNotes(cursor, 100);
+            return { items: page.notes.map(toNoteSummary), cursor: page.cursor };
         });
-
-    const lockedFolderIds = async () => new Set((await listFolders()).filter((f) => f.locked).map((f) => f.id));
-
-    const listNotes = async () => {
-        const [notes, lockedFolders] = await Promise.all([
-            collectPages(async (cursor) => {
-                const page = await notesProvider.queryNotes(cursor, 100);
-                return { items: page.notes.map(toNoteSummary), cursor: page.cursor };
-            }),
-            lockedFolderIds(),
-        ]);
-        return notes.map((note) => withFolderLock(note, lockedFolders));
-    };
 
     async function fetchNoteForEdit(id: string): Promise<NoteForEdit | null> {
         const file = await notesProvider.getNote(id, undefined, { decrypt: false });
@@ -183,9 +195,8 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
         ]);
         if (!content) return null;
         const appData = { ...file.fileMetadata.appData, content };
-        const own = toNoteSummary({ ...file, fileMetadata: { ...file.fileMetadata, appData } });
-        if (!own) return null;
-        const summary = withFolderLock(own, await lockedFolderIds());
+        const summary = toNoteSummary({ ...file, fileMetadata: { ...file.fileMetadata, appData } });
+        if (!summary) return null;
 
         const doc = new Y.Doc();
         if (payload && payload.length > 0) Y.applyUpdate(doc, payload);
@@ -217,7 +228,6 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
             viewerCircleIds: content.viewerCircleIds,
             viewerRecipients: content.viewerRecipients,
             lastEditedBy: content.lastEditedBy,
-            shareRequest: content.shareRequest,
             locked: content.locked,
         };
 
@@ -233,9 +243,9 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
         };
     }
 
-    async function getNote(id: string, targets?: readonly LinkTarget[]): Promise<{ summary: NoteSummary; markdown: string } | null> {
-        const note = await fetchNoteForEdit(id);
-        return note ? { summary: note.summary, markdown: toMarkdown(note.doc, targets) } : null;
+    async function getNote(id: string, targets?: readonly LinkTarget[]) {
+        const [note, index] = await Promise.all([fetchNoteForEdit(id), loadIndex()]);
+        return note && { summary: note.summary, markdown: toMarkdown(note.doc, targets), mergeError: index.notes[id]?.mergeError };
     }
 
     /** A note's plain text for search, kept until the note changes. */
@@ -286,41 +296,13 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
         return modifiedOf(uniqueId);
     }
 
-    async function setNotePublic(id: string, fileId: string, isPublic: boolean): Promise<string> {
-        // As the app's setNoteShared: a re-upload that re-keys every payload, with the link card on a public note.
-        if (isPublic) {
-            const note = await fetchNoteForEdit(id);
-            if (!note) throw new Error(`Note not found: ${id}`);
-            await notesProvider.makeNotePublic(id, fileId, buildPublicCard(Y.encodeStateAsUpdate(note.doc), note.metadata));
-        } else {
-            await notesProvider.makeNotePrivate(id, fileId);
-        }
-        return modifiedOf(id);
-    }
-
-    async function createFolder(uniqueId: string, name: string): Promise<void> {
-        // Same shape as the app's folder push (SyncService).
-        await folderProvider.createFolder(uniqueId, { name, isCollaborative: false, needsPassword: false });
-    }
-
     async function trashNote(id: string, fileId: string): Promise<void> {
-        // The same header-only patch as the app's trashNote (SyncService.setNoteArchivalStatusRemote).
+        // The same header-only patch as the app's trashNote; the app trashes the original.
         await notesProvider.setNoteArchivalStatus(id, 2, fileId);
     }
 
-    async function grantFolder(folderId: string, access: AgentAccess): Promise<void> {
-        // Read-modify-write; on a conflict (the owner saved grants meanwhile) reload and reapply.
-        for (let attempt = 0; attempt < 3; attempt++) {
-            const { grants, versionTag, fileId } = await grantsProvider.load();
-            try {
-                await grantsProvider.save(setFolderAccess(grants, folderId, access), versionTag, fileId);
-                return;
-            } catch (err) {
-                if (!(err instanceof Error && err.message === 'AGENT_GRANTS_CONFLICT')) throw err;
-            }
-        }
-        throw new Error('Agent grants changed too often; try again');
-    }
+    const shareRequestsOf = async (id: string) =>
+        (await connector.listRequests('share')).requests.filter((stored) => stored.request.noteId === id);
 
     return {
         loadGrants,
@@ -332,12 +314,23 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
         uploadNoteEdit,
         uploadNoteImage,
         createNote,
-        createFolder,
-        setNotePublic,
+        // A move into or out of a shared folder: the app makes the note public or private as it takes the move in.
+        setNotePublic: (id) => modifiedOf(id),
         trashNote,
-        grantFolder,
+        requestShare: async (id, request) => {
+            await Promise.all((await shareRequestsOf(id)).map((stored) => connector.deleteRequest(stored.fileId)));
+            if (request) await connector.saveRequest({ kind: 'share', noteId: id, share: request });
+        },
+        pendingShare: async (id) => {
+            const [[stored], index] = await Promise.all([shareRequestsOf(id), loadIndex()]);
+            if (stored) return { ...stored.request.share, ...(stored.request.refused && { refused: stored.request.refused }) };
+            // Refused requests are deleted once the app records why in the index
+            const refusal = index.refused?.[id];
+            return refusal && { ...refusal.share, refused: refusal.reason };
+        },
+        requestAccess: (request) => connector.saveRequest(request),
         ownerIdentity: () => creds.identity,
         shareLink: (id) => noteShareUrl(appOrigin(), creds.identity, id),
-        feed: createFeedDeps(client, notesProvider, creds.identity),
+        feed: createFeedDeps(client, notesProvider, creds.identity, async (id) => (await loadIndex()).notes[id]?.fileId),
     };
 }

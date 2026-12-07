@@ -41,6 +41,7 @@ import { GetProfileCard } from '@homebase-id/js-lib/public';
 import {
     JOURNAL_DRIVE,
     JOURNAL_PRIVATE_DRIVE,
+    JOURNAL_CONNECTOR_DRIVE,
     JOURNAL_PRIVATE_DRIVE_SLUG,
     JOURNAL_APP_SLUG,
     MAIN_FOLDER_ID,
@@ -102,12 +103,14 @@ function isCardImageCurrent(header: HomebaseFile<NoteFileContent>, from: CardIma
  * On the zero-knowledge drive (#1540) a note is always encrypted and Owner-only, its tags stay
  * in the encrypted content only, and a public note gets a public copy on the journal drive. It is
  * shared with people through Private Share (#1542): each person's own circle, with its own key.
+ * On the connector drive (#1543) a note is an agent's copy: always encrypted and Owner-only.
  */
 export class NotesDriveProvider {
     #dotYouClient: DotYouClient;
     #invitations: InvitationDriveProvider;
     #drive: TargetDrive;
     #zk: boolean;
+    #connector: boolean;
     #dataType: number;
 
     /** `publicCopy`: writes the public copies of notes on the zero-knowledge drive (#1540). */
@@ -116,15 +119,16 @@ export class NotesDriveProvider {
         this.#invitations = new InvitationDriveProvider(dotYouClient);
         this.#drive = drive;
         this.#zk = drivesEqual(drive, JOURNAL_PRIVATE_DRIVE);
+        this.#connector = drivesEqual(drive, JOURNAL_CONNECTOR_DRIVE);
         this.#dataType = publicCopy ? PUBLIC_COPY_DATA_TYPE : JOURNAL_DATA_TYPE;
     }
 
     /**
      * The note's ACL; on the zero-knowledge drive always Owner: its public copy is what's public, and
-     * its Private Share shares are who else reads it (#1542).
+     * its Private Share shares are who else reads it (#1542). A connector copy (#1543) is Owner-only too.
      */
     #acl(content: Parameters<typeof noteAcl>[0]): AccessControlList {
-        return this.#zk ? { requiredSecurityGroup: SecurityGroupType.Owner } : noteAcl(content);
+        return this.#zk || this.#connector ? { requiredSecurityGroup: SecurityGroupType.Owner } : noteAcl(content);
     }
 
     /**
@@ -312,7 +316,7 @@ export class NotesDriveProvider {
         // payload IV, and the ACL below off metadata.isPublic so they can't diverge
         // (mirrors updateNote). Honor the encrypt option for non-public notes.
         // On the zero-knowledge drive a public note stays private: its public copy is what's shared.
-        const isEncrypted = this.#zk || (metadata.isPublic ? false : (options?.encrypt ?? true));
+        const isEncrypted = this.#zk || this.#connector || (metadata.isPublic ? false : (options?.encrypt ?? true));
         const payloads: PayloadFile[] = buildContentPayloads(yjsBlob, isEncrypted);
         const thumbnails: ThumbnailFile[] = [];
         const imagePayloadKeys: string[] = [];
@@ -400,8 +404,9 @@ export class NotesDriveProvider {
     ): Promise<{ versionTag: string; encryptedKeyHeader?: EncryptedKeyHeader }> {
         const hostIdentity = this.#dotYouClient.getHostIdentity();
         const isPeer = authorOdinId && authorOdinId !== hostIdentity;
-        // On the zero-knowledge drive the note itself stays private: its public copy is updated below
-        const isPublic = metadata.isPublic && !this.#zk;
+        // On the zero-knowledge drive the note itself stays private: its public copy is updated below.
+        // An agent's copy (#1543) only says the note is public.
+        const isPublic = metadata.isPublic && !this.#zk && !this.#connector;
 
         const noteContent: NoteFileContent = {
             ...noteFileContent(metadata),
@@ -755,37 +760,72 @@ export class NotesDriveProvider {
     /**
      * Write the public copy of a note on the zero-knowledge drive (#1540): unencrypted and Anonymous
      * on the journal drive, under the same uniqueId, so share pages and their Pages Function read it
-     * as before. Images are copied by key (a key is never reused, #373), and the copy's attachment
-     * srcs point at the copy's own file.
+     * as before. The copy's attachment srcs point at the copy's own file.
      */
     async #writePublicCopy(uniqueId: string, fileId: string, metadata: DocumentMetadata, yjsBlob: Uint8Array | undefined): Promise<void> {
         const copies = new NotesDriveProvider(this.#dotYouClient, JOURNAL_DRIVE, true);
-        const publicMetadata = { ...metadata, isPublic: true };
+        await this.copyTo(copies, uniqueId, fileId, { ...metadata, isPublic: true }, yjsBlob, true);
+    }
+
+    /**
+     * Copy this drive's note `uniqueId` (file `fileId`) to `target`'s drive under the same uniqueId,
+     * with `metadata` and `yjsBlob`: a zero-knowledge note's public copy (#1540), or an agent's copy
+     * on the connector drive (#1543). Images are copied by key (a key is never reused, #373), and
+     * the copy's images the note no longer has are deleted. `retarget`: the copy's attachment srcs
+     * point at the copy's own file. `expected`: the copy's versionTag as the caller last read it
+     * (null: no copy), so a write made to the copy since is never overwritten (throws COPY_CHANGED).
+     * `source`: the note's versionTag as this device has it, so a device that hasn't pulled the
+     * note's latest version (it may since be locked or ungranted) never copies it (throws SOURCE_CHANGED).
+     * Resolves to the copy's file and new versionTag.
+     */
+    async copyTo(
+        target: NotesDriveProvider,
+        uniqueId: string,
+        fileId: string,
+        metadata: DocumentMetadata,
+        yjsBlob: Uint8Array | undefined,
+        retarget: boolean,
+        expected?: string | null,
+        source?: string
+    ): Promise<{ fileId: string; versionTag: string }> {
         const [existing, header] = await Promise.all([
-            this.#publicCopy(uniqueId),
+            getFileHeaderByUniqueId<NoteFileContent>(this.#dotYouClient, target.#drive, uniqueId, { decrypt: false }),
             getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: false }),
         ]);
-        const copy = existing
-            ? { fileId: existing.fileId, versionTag: existing.fileMetadata.versionTag, keys: (existing.fileMetadata.payloads ?? []).map((p) => p.key) }
-            : { ...(await copies.createNote(uniqueId, publicMetadata)), keys: [] as string[] };
-
         if (!header) throw new Error(`Note ${uniqueId} not found`);
+        if (source !== undefined && header.fileMetadata.versionTag !== source) throw new Error('SOURCE_CHANGED');
+        if (expected !== undefined && (existing?.fileMetadata.versionTag ?? null) !== expected) throw new Error('COPY_CHANGED');
+        let copy: { fileId: string; versionTag: string; keys: string[]; keyHeader?: EncryptedKeyHeader };
+        if (existing) {
+            const keys = (existing.fileMetadata.payloads ?? []).map((p) => p.key);
+            copy = { fileId: existing.fileId, versionTag: existing.fileMetadata.versionTag, keys, keyHeader: existing.sharedSecretEncryptedKeyHeader };
+        } else {
+            const created = await target.createNote(uniqueId, metadata);
+            // An encrypted copy is written with its own key header, fetched by fileId: the uniqueId lookup can 404 right after a create (#293)
+            const keyHeader = target.#connector
+                ? (await getFileHeader(this.#dotYouClient, target.#drive, created.fileId, { decrypt: false }))?.sharedSecretEncryptedKeyHeader
+                : undefined;
+            copy = { fileId: created.fileId, versionTag: created.versionTag, keys: [], keyHeader };
+        }
+        const { keys } = copy;
+
         const isImage = (key: string) => key !== PAYLOAD_KEY_CONTENT && key !== PAYLOAD_KEY_CARD_IMAGE;
         const images = (header.fileMetadata.payloads ?? []).map((p) => p.key).filter(isImage);
-        const { payloads, thumbnails } = await this.#readAllPayloads(header, images.filter((key) => !copy.keys.includes(key)));
-        const stale = copy.keys.filter((key) => isImage(key) && !images.includes(key));
+        const { payloads, thumbnails } = await this.#readAllPayloads(header, images.filter((key) => !keys.includes(key)));
+        const stale = keys.filter((key) => isImage(key) && !images.includes(key));
 
-        await copies.updateNote(
+        const { versionTag } = await target.updateNote(
             uniqueId,
             copy.fileId,
             copy.versionTag,
-            publicMetadata,
+            metadata,
             undefined,
             undefined,
-            yjsBlob && retargetAttachments(yjsBlob, fileId, copy.fileId),
-            undefined,
+            yjsBlob && retarget ? retargetAttachments(yjsBlob, fileId, copy.fileId) : yjsBlob,
+            copy.keyHeader,
             { payloads, thumbnails, toDeletePayloads: stale.length > 0 ? stale.map((key) => ({ key })) : undefined },
         );
+        return { fileId: copy.fileId, versionTag };
     }
 
     /**

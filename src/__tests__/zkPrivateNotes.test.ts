@@ -224,6 +224,17 @@ describe('the public copy of a note on the zero-knowledge drive', () => {
         expect(getCover(doc)?.src).toBe(`attachment://${COPY_FILE}/jrnl_img1`);
     });
 
+    it("is never written from a stale device: the note's server versionTag must be the one this device has (#1543)", async () => {
+        const copies = new NotesDriveProvider(client, JOURNAL_DRIVE, true);
+        // The server's note is at zk-v1; this device last pulled zk-v0 (it may since be locked)
+        await expect(zkNotes().copyTo(copies, NOTE_ID, ZK_FILE, meta(), undefined, false, null, 'zk-v0')).rejects.toThrow('SOURCE_CHANGED');
+        expect(mockUpload).not.toHaveBeenCalled();
+        expect(mockPatch).not.toHaveBeenCalled();
+
+        await zkNotes().copyTo(copies, NOTE_ID, ZK_FILE, meta(), undefined, false, null, 'zk-v1');
+        expect(mockUpload).toHaveBeenCalledTimes(1);
+    });
+
     it('copies only the images it lacks, and drops the ones the note no longer has', async () => {
         mockGetByUid.mockImplementation(async (_c, drive) => (drive.alias === JOURNAL_DRIVE.alias ? copyHeader(['jrnl_txt', 'jrnl_img0', 'jrnl_img2']) : null));
         mockGetHeader.mockImplementation(async (_c, drive) => (drive.alias === JOURNAL_PRIVATE_DRIVE.alias ? zkHeader(['jrnl_txt', 'jrnl_img0', 'jrnl_img1']) : null));

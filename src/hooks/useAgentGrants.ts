@@ -30,7 +30,8 @@ export interface AgentAccessNoteRow {
 
 /**
  * Pure view-model for one folder's notes on the Agent access settings screen: each
- * note's effective access, its override, and whether it's locked by excludeFromAI.
+ * note's effective access, its override, and whether it's hidden from agents: excludeFromAI
+ * or a lock (#1427), which keep it off the connector drive whatever it is granted (#1543).
  * Exported for tests (src/__tests__/agentGrantsSettings.test.ts).
  */
 export function buildNoteRows(
@@ -38,26 +39,30 @@ export function buildNoteRows(
     folderId: string,
     notes: ReadonlyArray<NoteListEntry>
 ): AgentAccessNoteRow[] {
-    return notes.map((note) => ({
-        noteId: note.docId,
-        title: note.title,
-        access: resolveAccess(grants, { noteId: note.docId, folderId, excludeFromAI: note.metadata.excludeFromAI }),
-        override: grants.notes[note.docId] ?? null,
-        locked: note.metadata.excludeFromAI === true,
-    }));
+    return notes.map((note) => {
+        const { excludeFromAI, locked } = note.metadata;
+        return {
+            noteId: note.docId,
+            title: note.title,
+            access: resolveAccess(grants, { noteId: note.docId, folderId, excludeFromAI, locked }),
+            override: grants.notes[note.docId] ?? null,
+            locked: excludeFromAI === true || locked === true,
+        };
+    });
 }
 
 /**
  * Agent-access grants for the current identity: load from JOURNAL_DRIVE, and mutate
  * folder/note grants with an optimistic cache update that rolls back on failure.
  */
-export function useAgentGrants() {
+export function useAgentGrants({ enabled = true }: { enabled?: boolean } = {}) {
     const client = useDotYouClientContext();
     const queryClient = useQueryClient();
 
     const { data } = useQuery<AgentGrantsQueryData>({
         queryKey: AGENT_GRANTS_QUERY_KEY,
         queryFn: () => new AgentGrantsDriveProvider(client).load(),
+        enabled,
     });
 
     const grants = data?.grants ?? EMPTY_GRANTS;

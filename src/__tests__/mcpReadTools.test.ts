@@ -96,6 +96,12 @@ describe('mcp read tools', () => {
         expect(note.markdown).toBe(NOTE_BODIES.n1);
     });
 
+    it("get_note says when the app couldn't take in the agent's last write yet (#1543)", async () => {
+        const { deps } = makeDeps();
+        deps.getNote = async () => ({ summary: NOTES[2], markdown: '', mergeError: 'Not taken in yet.' });
+        expect((await getNote(deps, { id: 'n3' })).mergeError).toBe('Not taken in yet.');
+    });
+
     it('search_notes never fetches the body of an ungranted note', async () => {
         const { deps, getNoteCalls } = makeDeps();
         const results = await searchNotes(deps, { query: 'onlyinn2body' });

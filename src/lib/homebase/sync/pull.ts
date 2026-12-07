@@ -459,7 +459,9 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
             lastEditedBy: content?.lastEditedBy,
             shareRequest: content?.shareRequest,
             // A lock or Remove lock made here and not pushed yet stays, whatever the server says (#1427).
-            locked: existingRecord.syncStatus !== 'synced' ? existingDoc?.metadata.locked : content?.locked,
+            // A note never locked or unlocked here (no flag) takes the server's: an unpushed
+            // record must never drop a lock it never knew of (#1543).
+            locked: existingRecord.syncStatus !== 'synced' ? (existingDoc?.metadata.locked ?? content?.locked) : content?.locked,
         };
 
         // Hash what the server holds, not the merged state: a merge that kept unpushed

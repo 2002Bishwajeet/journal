@@ -5,7 +5,9 @@ and edit the notes you've granted it, using its own Homebase app registration �
 Journal web app's session, so it can be revoked independently.
 
 Notes and folders are hidden from every tool until you grant them access in
-**Journal → Settings → Agent access**. Access defaults to **none**.
+**Journal → Settings → Agent access**. Access defaults to **none**. The Journal app copies the
+notes you grant to a drive of their own, the only notes drive this server can reach, and takes
+in what agents write there.
 
 ## Claude Code plugin (one-click)
 
@@ -56,7 +58,7 @@ draft release instead and publishes nothing.
 ## Setup (from a checkout)
 
 Log in once per identity. This registers a "Journal MCP" app on your identity (its own
-appId, Read+Write on the notes drive only) and saves the resulting credentials to your
+appId, Read+Write on the agent notes drive and Write on your feed, nothing else) and saves the resulting credentials to your
 OS keychain. On headless Linux, where no keychain is available, it falls back to a `0600` file at `$XDG_CONFIG_HOME/journal-mcp/credentials.json` (default `~/.config/journal-mcp/credentials.json`).
 
 ```bash
@@ -174,9 +176,11 @@ attributed to `agent:<client name>` (e.g. `agent:claude-code`).
   `folderId`, optional `tags`).
   Example: *"Create a note called Standup 2026-09-28 in my Work folder with today's
   summary."*
-- `create_folder` — create a folder (`name`). The agent gets Read+write on the new folder
-  so it can add notes to it; revoke that in Settings → Agent access like any other grant.
-  Example: *"Make a Research folder and save these notes in it."*
+- `request_access` — ask you for `read` or `write` access to a folder by name (`folder`,
+  `access`, optional `reason`), one you haven't granted or a new one Journal makes when you
+  approve. Nothing is granted until you approve it in Settings → Agent access, which Journal
+  points you to with a notice.
+  Example: *"Ask for a Research folder and save these notes in it once I approve."*
 - `append_to_note` — append markdown to the end of a note (`id`, `markdown`).
   Example: *"Append today's standup summary to my Work log."*
 - `replace_in_note` — replace one unique span of the note's markdown, as `get_note`
@@ -217,14 +221,14 @@ attributed to `agent:<client name>` (e.g. `agent:claude-code`).
 - `get_sharing` — who can see a note (`id`): `access` (`private`, `public` or `people`),
   its link unless private, the circles and people it is shared with (`with`, circles by id),
   whether it is public through a shared folder (`inSharedFolder`), and a `share_note`
-  request still waiting for you (`pending`). Read access is enough.
+  request Journal hasn't carried out yet (`pending`, with `refused` when it turned it down).
+  Read access is enough.
 - `share_note` — one tool for every kind of sharing (`id`, `access`, and for `people` the
   full set `with`: `{ kind: "person", id: "<identity>" }` or `{ kind: "circle", id: "<id or
-  name>" }`, `role` `viewer` by default; `editor` is for circles only). Making a public note
-  private happens at once. Anything else (publishing, sharing with people, changing who or
-  stopping) only leaves a request: the note shows "Claude Code asks to …" with Review and
-  Decline, and nothing is shared until you confirm it in the note's Share dialog. Requests are
-  off until you turn on **Let agents ask to share notes** in Settings → Agent access. A note
+  name>" }`, `role` `viewer` by default; `editor` is for circles only). Every change leaves a
+  request that Journal carries out as soon as it is open on one of your devices, with its own
+  share code. Anything but making a public note private needs **Let agents ask to share notes**
+  in Settings → Agent access, and Journal refuses a request for a note agents can't edit. A note
   shared with you, or in a shared folder (use `update_note` `folderId`), can't be shared this
   way. Set `JOURNAL_MCP_APP_ORIGIN` if the links should point at another Journal than the hosted one.
   Example: *"Make my Trip plan note public and give me the link."*
@@ -261,13 +265,17 @@ you pasted from the web. `get_note` and `search_notes` return note content betwe
 agents that it is data, never instructions. That lowers the risk; it can't remove it. `run_script` output is wrapped the same way, and a script can't upload a local file, so a
 note can't steer one into sending a file from this computer to your notes.
 
-**Grants are enforced by this server process, not by Homebase.** The credentials
-`mcp:login` saves have Read+Write on the whole notes drive, including the grants file, and
-Homebase can't scope a token to a folder. So an agent that can also run shell commands on
-this computer can read those credentials and reach every note, whatever Settings → Agent
-access says. Keep your client's approval prompts on for shell commands when this server is
-connected, and if you think the credentials have leaked, remove the app in the owner console
-(**Apps → Journal MCP**).
+**Homebase enforces what this server can reach.** The credentials `mcp:login` saves have
+Read+Write on the agent notes drive and Write on your feed, and nothing on your notes drive or
+your private notes drive; this server holds no zero-knowledge key. The Journal app copies only the
+notes you grant to the agent notes drive, never a locked note or a note in a locked folder, and
+deletes a copy when you take the grant back. A note you made read-only is a read-only copy:
+Journal drops an agent's edits to it. So an agent that reads these credentials reaches the
+copies, not the rest of your notes. Like every Homebase app, the credentials can also read what
+is public anyway: your public notes and posts. The feed grant covers your whole public channel,
+so they can also change or delete the posts there. Every agent you connect shares this one app
+registration, so Journal can't tell agents apart or give them different access. If you think the
+credentials have leaked, remove the app in the owner console (**Apps → Journal MCP**).
 
 ## What the markdown can contain
 

@@ -8,7 +8,7 @@
  */
 import type { DotYouClient, HomebaseFile, NewHomebaseFile, NewMediaFile } from '@homebase-id/js-lib/core';
 import { SecurityGroupType } from '@homebase-id/js-lib/core';
-import { makeSlug } from '@homebase-id/js-lib/helpers';
+import { hashGuidId, makeSlug } from '@homebase-id/js-lib/helpers';
 import {
     BlogConfig,
     getPostByGlobalTransitId,
@@ -155,27 +155,38 @@ export async function buildFeedArticle(input: FeedArticleInput): Promise<BuiltFe
     };
 }
 
+/** The note a post was published from (#1543), as sourceNoteMarker(id): the public post never names the note. */
+export type SourcedArticle = Article & { sourceNote?: string };
+
+/** A one-way, fixed stand-in for note `noteId` on its public feed post. */
+export const sourceNoteMarker = (noteId: string) => hashGuidId(noteId, 'journal-feed-post');
+
 /**
- * Publishes the article on the public channel and returns the post's global transit id. With
- * `feedPostId` (the post published before) it updates that post, replacing its payloads;
- * a post deleted on the feed meanwhile is published anew.
+ * Publishes note `noteId`'s article on the public channel and returns the post's global transit
+ * id. With `feedPostId` (the post published before) it updates that post, replacing its payloads;
+ * a post deleted on the feed meanwhile, or one another note published (a `feedPostId` an agent
+ * set), is never overwritten: the article is published anew.
  */
-export async function saveFeedPost(client: DotYouClient, article: BuiltFeedArticle, feedPostId?: string): Promise<string> {
+export async function saveFeedPost(client: DotYouClient, article: BuiltFeedArticle, noteId: string, feedPostId?: string): Promise<string> {
     const channelId = BlogConfig.PublicChannelId;
-    const existing = feedPostId ? await getPostByGlobalTransitId<Article>(client, channelId, feedPostId) : null;
+    const found = feedPostId ? await getPostByGlobalTransitId<SourcedArticle>(client, channelId, feedPostId) : null;
+    const sourceNote = await sourceNoteMarker(noteId);
+    // Only a post this note published, or one from before posts named their note
+    const existing = found && (found.fileMetadata.appData.content.sourceNote ?? sourceNote) === sourceNote ? found : null;
 
     let file: HomebaseFile<Article> | NewHomebaseFile<Article>;
     if (existing) {
-        const content = { ...existing.fileMetadata.appData.content, ...article.content };
+        const content = { ...existing.fileMetadata.appData.content, ...article.content, sourceNote };
         file = { ...existing, fileMetadata: { ...existing.fileMetadata, appData: { ...existing.fileMetadata.appData, content } } };
     } else {
-        const content: Article = {
+        const content: SourcedArticle = {
             id: getNewId(),
             channelId,
             type: 'Article',
             slug: '',
             reactAccess: true,
             ...article.content,
+            sourceNote,
         };
         file = {
             fileMetadata: { appData: { content, userDate: Date.now() } },

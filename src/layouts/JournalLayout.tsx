@@ -78,6 +78,7 @@ import { useEditorAppearance } from "@/hooks/useEditorAppearance";
 import { useDailySnapshotPrune } from "@/hooks/useDailySnapshotPrune";
 import { useSearchReindex } from "@/hooks/useSearchReindex";
 import { useNotesMirror } from "@/hooks/useNotesMirror";
+import { useAgentConnector } from "@/hooks/useAgentConnector";
 import { useDailyReminder } from "@/hooks/useDailyReminder";
 import { useNativeBridge } from "@/hooks/useNativeBridge";
 import { useReviewPrompt } from "@/hooks/useReviewPrompt";
@@ -100,6 +101,7 @@ export default function JournalLayout() {
   useDailySnapshotPrune();
   useSearchReindex();
   useNotesMirror();
+  useAgentConnector();
   useDailyReminder();
   // #301's licence state replaces NO_LICENSE.
   useNativeBridge(NO_LICENSE);
