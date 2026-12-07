@@ -95,10 +95,12 @@ test('publishes a note with an edited image to the feed, with only the edited pi
     if (new URL(page.url()).origin !== appOrigin) {
       // The console's session can have lapsed: it then asks for the password before the grant page
       const password = page.getByRole('textbox', { name: 'Password' });
-      if (existsSync(LIVE_OWNER_PASSWORD_FILE) && (await password.isVisible())) {
-        await password.fill(readFileSync(LIVE_OWNER_PASSWORD_FILE, 'utf8'));
-      }
+      const login = existsSync(LIVE_OWNER_PASSWORD_FILE) && (await password.isVisible());
+      if (login) await password.fill(readFileSync(LIVE_OWNER_PASSWORD_FILE, 'utf8'));
       await page.getByRole('button', { name: /^(Allow|Next|Login)$/ }).first().click({ timeout: 5_000 });
+      // One login at a time: a second one sent while the first is in flight leaves the console
+      // with a key that doesn't match its cookie, and the grant page never loads
+      if (login) await expect(password).toBeHidden({ timeout: 30_000 });
     }
     expect(new URL(page.url()).origin).toBe(appOrigin);
   }).toPass({ timeout: 90_000 });

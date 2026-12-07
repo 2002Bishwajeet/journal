@@ -475,6 +475,10 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
             || folderId !== remoteFolderId
             || updatedMetadata.feedPostId !== content?.feedPostId
             || (!!mergedBlob && !!remoteBlob && hasChangesMissingFrom(mergedBlob, remoteBlob));
+        // A title typed here while this pull ran (it bumped the record's generation) is newer than
+        // this header: keep it. An echo of this device's own push used to undo a rename made right after.
+        const editedMeanwhile = (await getSyncRecord(uniqueId))?.dirtyGeneration !== existingRecord.dirtyGeneration;
+        const title = editedMeanwhile ? ((await getSearchIndexEntry(uniqueId))?.title ?? noteTitle) : noteTitle;
 
         // This header predates a header rewrite made here since it was fetched (a revoke
         // right after a peer's edit, #689): keep the merged content, not its metadata.
@@ -483,10 +487,10 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
 
         await upsertSearchIndex({
             docId: uniqueId,
-            title: noteTitle,
+            title,
             // No remote payload: keep the stored text rather than blanking it.
             plainTextContent: plainTextContent ?? existingDoc?.plainTextContent ?? '',
-            metadata: updatedMetadata
+            metadata: { ...updatedMetadata, title }
         });
         // Setting 'pending' bumps dirty_generation, so the guarded markSynced below records
         // the new versionTag/hash but leaves the status alone. Otherwise the guard still
