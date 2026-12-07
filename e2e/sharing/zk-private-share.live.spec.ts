@@ -63,7 +63,9 @@ const body = `Private body ${stamp}`;
 const peerSentence = ` Peer was here ${stamp}.`;
 const ownerSentence = ` Owner answered ${stamp}.`;
 
-test('a private note shared with a circle: read and edited both ways, then unshared', async ({ liveRun, liveSharing }) => {
+// Off until #1554: on the pinned server the sign-in succeeds, but the app's token then gets 400 on
+// the private drive's query-batch and 403 on its uploads, so no private note saves, shared or not.
+test.fixme('a private note shared with a circle: read and edited both ways, then unshared', async ({ liveRun, liveSharing }) => {
     // Two sign-ins and every hand-off crosses two Homebase hosts
     test.setTimeout(600_000);
     const { owner, peer, circleName } = liveSharing;
