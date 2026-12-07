@@ -249,14 +249,15 @@ test('private notes on the ZK drive: opt in, move, public copy, Private Share an
         await selectFolder(page, liveRun.folderName);
         await setFolderAgentAccess(page, liveRun.folderName, 'read');
 
-        // The app copies the granted notes to the connector drive after a sync
+        // The app copies the granted notes to the connector drive a second after the grant changes (or a
+        // sync ends): no reloads, which would cut that pass off every time
         const granted = ids[1];
         let copyFileId = '';
-        await reloadUntil(page, async () => {
+        await expect(async () => {
             const [copy] = await files.files('connector', [granted]);
             expect(copy).toBeDefined();
             copyFileId = copy.fileId;
-        }, 180_000);
+        }).toPass({ timeout: 180_000, intervals: [2_000] });
         const [grants] = await files.files('journal', [AGENT_GRANTS_UNIQUE_ID]);
         const [mirrorState] = await files.files('journal', [CONNECTOR_STATE_UNIQUE_ID]);
         expect(grants).toBeDefined();
