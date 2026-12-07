@@ -100,6 +100,8 @@ export function useAgentConnector(): void {
                 .sourceNote === (await sourceNoteMarker(id)),
     };
     const pass = async () => {
+        // Grants from before read terms existed get their first 30 days now, not forever
+        if (needsFirstTerm(grants)) renewRead();
         try {
             const { accessRequests, changed } = await runConnectorPass(createConnectorStore(client), actions, grants, client.getHostIdentity());
             queryClient.setQueryData(AGENT_REQUESTS_QUERY_KEY, accessRequests);
@@ -117,11 +119,6 @@ export function useAgentConnector(): void {
     useEffect(() => {
         latestPass = pass;
     });
-
-    // Grants from before read terms existed get their first 30 days now, not forever
-    useEffect(() => {
-        if (isLoaded && needsFirstTerm(grants)) renewRead();
-    }, [isLoaded, grants]);
 
     // Not before a sync that worked: the local notes decide what the drive keeps
     const ready = hasDrive && isLoaded && !!lastSyncedAt;
