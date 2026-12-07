@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { getSecurityContext, type DotYouClient } from '@homebase-id/js-lib/core';
-import { drivesEqual } from '@homebase-id/js-lib/helpers';
 import { useDotYouClientContext } from '@/components/auth';
 import { getExtendAppRegistrationUrl } from '@/hooks/auth/useMissingPermissions';
+import { holdsDriveGrant } from '@/lib/agent/oldGrant';
 import { journalPrivateDriveRequest, useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
 import { JOURNAL_APP_ID, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
@@ -49,11 +49,7 @@ export function useZkOptIn() {
  * then goes on to the sign-in.
  */
 export async function zkSignInUrl(client: DotYouClient, authUrl: string): Promise<string> {
-    const { permissionContext } = await getSecurityContext(client);
-    const granted = permissionContext.permissionGroups.some((group) =>
-        group.driveGrants?.some((grant) => drivesEqual(grant.permissionedDrive.drive, JOURNAL_PRIVATE_DRIVE)),
-    );
-    return granted
+    return holdsDriveGrant(await getSecurityContext(client), JOURNAL_PRIVATE_DRIVE)
         ? authUrl
         : getExtendAppRegistrationUrl(client.getRoot(), JOURNAL_APP_ID, [journalPrivateDriveRequest], undefined, undefined, authUrl);
 }
