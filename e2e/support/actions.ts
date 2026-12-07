@@ -184,7 +184,7 @@ export async function setFolderAgentAccess(
     await page.getByRole('button', { name: 'Settings' }).click();
     const dialog = page.getByRole('dialog');
     await openSettingsSection(dialog, 'Agent access');
-    await dialog.getByLabel(`Agent access for ${folderName}`).selectOption(access);
+    await dialog.getByLabel(`Agent access for ${folderName}`, { exact: true }).selectOption(access);
     await page.keyboard.press('Escape');
 }
 
