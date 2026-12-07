@@ -12,8 +12,9 @@ cmd="${1:-}"
 [ "$cmd" = up ] || [ "$cmd" = down ] || { echo "usage: $0 up|down" >&2; exit 1; }
 
 # Same env var name the CI workflow already sets at job level.
-# v0.1.966: first odin-core tag carrying odin-core #1993 (named-identity ACLs).
-IMAGE="${IMAGE:-ghcr.io/homebase-id/odin-core@sha256:9c52438363da59448c4da374c59de7cb2e3f2fd3d2937b440176eddaa71d5365}"
+# v0.1.1005: js-lib 0.0.7-alpha.99 sends every call, auth included, to /api/v2;
+# the v2 youauth/token route arrived in odin-core #2066 (v0.1.997).
+IMAGE="${IMAGE:-ghcr.io/homebase-id/odin-core@sha256:4e6ed1e5419ba76ca5c0af2a64895abfbaab2c3e02f666710ab4e02ec9711f37}"
 IDENTITY="${E2E_LIVE_IDENTITY:-frodo.dotyou.cloud}"
 CONTAINER_NAME=journal-e2e-live-docker
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

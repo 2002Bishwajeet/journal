@@ -22,8 +22,9 @@ jobs:
       contents: read
       packages: read
     env:
-      # v0.1.966: first odin-core tag carrying odin-core #1993 (named-identity ACLs).
-      IMAGE: ghcr.io/homebase-id/odin-core@sha256:9c52438363da59448c4da374c59de7cb2e3f2fd3d2937b440176eddaa71d5365
+      # v0.1.1005: js-lib 0.0.7-alpha.99 sends every call, auth included, to /api/v2;
+      # the v2 youauth/token route arrived in odin-core #2066 (v0.1.997).
+      IMAGE: ghcr.io/homebase-id/odin-core@sha256:4e6ed1e5419ba76ca5c0af2a64895abfbaab2c3e02f666710ab4e02ec9711f37
       E2E_LIVE_IDENTITY: frodo.dotyou.cloud
       # The e2e/sharing peer and outsider (#676), on the same container.
       E2E_LIVE_PEER_IDENTITY: sam.dotyou.cloud
