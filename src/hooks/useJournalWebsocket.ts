@@ -1,4 +1,4 @@
-import { useCallback, useRef, useEffect, useMemo } from 'react';
+import { useCallback, useRef, useEffect } from 'react';
 import type { DotYouClient, TypedConnectionNotification, ClientFileNotification } from '@homebase-id/js-lib/core';
 import { drivesEqual } from '@homebase-id/js-lib/helpers';
 import { useWebsocketSubscriber } from './useWebsocketSubscriber';
@@ -27,10 +27,12 @@ const WS_NOTIFICATION_TYPES: NotificationType[] = ['fileAdded', 'fileModified', 
 // EstablishConnectionOptions.ApplyTo), which the ZK sign-in that opts the identity in grants.
 // The connector drive (#1543), once the app may use it: an agent's write there starts a sync,
 // and the connector pass after it takes the write in.
-const wsDrives = (zk: boolean, connector: boolean) => [
-    JOURNAL_DRIVE,
-    ...(zk ? [JOURNAL_PRIVATE_DRIVE] : []),
-    ...(connector ? [JOURNAL_CONNECTOR_DRIVE] : []),
+// Indexed by zk + 2 * connector
+const WS_DRIVES = [
+    [JOURNAL_DRIVE],
+    [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE],
+    [JOURNAL_DRIVE, JOURNAL_CONNECTOR_DRIVE],
+    [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, JOURNAL_CONNECTOR_DRIVE],
 ];
 
 interface UseJournalWebsocketOptions {
@@ -159,15 +161,13 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
         }
     }, [onReconnect]);
 
-    const zk = isZkEnabled();
     const connector = useHasReadAccess(JOURNAL_CONNECTOR_DRIVE) === true;
-    const drives = useMemo(() => wsDrives(zk, connector), [zk, connector]);
 
     return useWebsocketSubscriber(
         isEnabled ? handleNotification : undefined,
         undefined,
         WS_NOTIFICATION_TYPES,
-        drives,
+        WS_DRIVES[Number(isZkEnabled()) + 2 * Number(connector)],
         handleDisconnect,
         handleReconnect,
         'useJournalWebsocket'
