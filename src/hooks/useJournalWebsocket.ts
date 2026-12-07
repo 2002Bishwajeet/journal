@@ -18,6 +18,7 @@ import type { NotificationType } from '@homebase-id/js-lib/core';
 import { WebSocketProcessQueue } from '@/lib/sync';
 import { isZkEnabled } from '@/lib/homebase/zk';
 import { useHasReadAccess } from '@/hooks/securityContext/useHasReadAccess';
+import { requestConnectorPass } from '@/lib/agent/connectorMirror';
 
 // Stable references to prevent useWebsocketSubscriber from re-subscribing
 const WS_NOTIFICATION_TYPES: NotificationType[] = ['fileAdded', 'fileModified', 'fileDeleted'];
@@ -25,8 +26,8 @@ const WS_NOTIFICATION_TYPES: NotificationType[] = ['fileAdded', 'fileModified', 
 // The "no subscriptions" of a ZK drive is the drive's allowSubscriptions (followers' data
 // subscriptions); the app socket only needs Read on each drive it names (odin-core
 // EstablishConnectionOptions.ApplyTo), which the ZK sign-in that opts the identity in grants.
-// The connector drive (#1543), once the app may use it: an agent's write there starts a sync,
-// and the connector pass after it takes the write in.
+// The connector drive (#1543), once the app may use it: an agent's write there starts a connector
+// pass, which takes the write in.
 // Indexed by zk + 2 * connector
 const WS_DRIVES = [
     [JOURNAL_DRIVE],
@@ -60,8 +61,8 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
 
         try {
             if (drivesEqual(notification.targetDrive, JOURNAL_CONNECTOR_DRIVE)) {
-                // Not the app's own index write
-                if (notification.header?.fileMetadata?.appData?.fileType !== CONNECTOR_INDEX_FILE_TYPE) await onReconnect();
+                // Not the app's own index write. Run at once (#1543): a sync can be skipped while one runs.
+                if (notification.header?.fileMetadata?.appData?.fileType !== CONNECTOR_INDEX_FILE_TYPE) requestConnectorPass();
             } else if (drivesEqual(notification.targetDrive, JOURNAL_PRIVATE_DRIVE)) {
                 // Its header comes as stored and is opened here with the drive key; one that won't open is pulled instead
                 if (notification.header?.fileMetadata?.appData?.fileType !== JOURNAL_FILE_TYPE) return;

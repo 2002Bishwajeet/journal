@@ -234,6 +234,42 @@ async function mergeAgentEdit(
     return changed;
 }
 
+const passRequests = new EventTarget();
+
+/** An agent wrote on the connector drive (the app's socket saw it): run a pass now, not after the next sync. */
+export const requestConnectorPass = () => void passRequests.dispatchEvent(new Event('pass'));
+
+/** Calls `listener` on each requestConnectorPass; resolves to the unsubscribe. */
+export function onConnectorPassRequest(listener: () => void): () => void {
+    passRequests.addEventListener('pass', listener);
+    return () => passRequests.removeEventListener('pass', listener);
+}
+
+/** `run`, one at a time: a call while it runs queues exactly one more run after it, never drops it. */
+export function coalesced(run: () => Promise<void>): () => Promise<void> {
+    let running = false;
+    let again = false;
+    const call = async (): Promise<void> => {
+        if (running) {
+            again = true;
+            return;
+        }
+        running = true;
+        try {
+            await run();
+        } finally {
+            running = false;
+            if (again) {
+                again = false;
+                void call();
+            }
+        }
+    };
+    return call;
+}
+
+export const MERGE_ERROR = "Journal couldn't take in the last edit to this note yet. It retries on its next pass; don't redo the edit.";
+
 const isOwnNote = (entry: SearchIndexEntry, host: string) => !entry.metadata.authorOdinId || entry.metadata.authorOdinId === host;
 
 async function localState(grants: AgentGrants, host: string) {
@@ -260,6 +296,8 @@ export async function runConnectorPass(
     const [{ index, fileId, versionTag }, copies, requests] = await Promise.all([store.loadIndex(), store.listCopies(), store.listRequests()]);
     let local = await localState(grants, host);
     let changed = false;
+    // Copies whose agent write couldn't be taken in: left as they are, so the next pass retries
+    const failed = new Set<string>();
 
     // 1. Agents' writes
     const agentFolders = new Set(local.plan.folders.map((f) => f.id));
@@ -278,6 +316,7 @@ export async function runConnectorPass(
                 if (await mergeAgentEdit(store, actions, copy, base, agentFolders)) changed = true;
             }
         } catch (err) {
+            failed.add(copy.id);
             console.error(`[connector] Could not take in the agent's write to ${copy.id}:`, err);
         }
     }
@@ -303,12 +342,16 @@ export async function runConnectorPass(
     const next: ConnectorIndex = { version: 1, folders: local.plan.folders, notes: {}, ...(grants.allowShareRequests && { allowShareRequests: true }) };
     const copyById = new Map(copies.map((c) => [c.id, c]));
     for (const copy of copies) {
-        if (local.plan.notes.has(copy.id)) continue;
+        if (local.plan.notes.has(copy.id) || failed.has(copy.id)) continue;
         await store.deleteCopy(copy.fileId).catch((err: unknown) => console.error(`[connector] Could not delete the copy of ${copy.id}:`, err));
     }
     for (const [id, access] of local.plan.notes) {
         const entry = index.notes[id];
         const copy = copyById.get(id);
+        if (failed.has(id)) {
+            if (entry) next.notes[id] = { ...entry, mergeError: MERGE_ERROR };
+            continue;
+        }
         const record = await getSyncRecord(id);
         // Not on the server yet: copied once it is (its images are copied from its file)
         if (!record?.remoteFileId || !record.versionTag) continue;

@@ -4,7 +4,7 @@
  * copies' are dropped), share requests run only for notes on the drive, and access requests
  * grant nothing.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createTestDatabase, closeTestDatabase, resetTestDatabase } from './testDb';
 
@@ -22,7 +22,7 @@ import {
 } from '@/lib/db/queries';
 import { appendMarkdown, toMarkdown } from '@/lib/agent/editEngine';
 import { agentFields, EMPTY_INDEX, type AgentRequest, type ConnectorIndex } from '@/lib/agent/connector';
-import { runConnectorPass, type ConnectorActions, type ConnectorCopy, type ConnectorStore } from '@/lib/agent/connectorMirror';
+import { coalesced, MERGE_ERROR, onConnectorPassRequest, requestConnectorPass, runConnectorPass, type ConnectorActions, type ConnectorCopy, type ConnectorStore } from '@/lib/agent/connectorMirror';
 import type { AgentGrants } from '@/lib/agent/grants';
 import type { StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
 import type { DocumentMetadata } from '@/types';
@@ -129,6 +129,7 @@ const fakeActions = (): ConnectorActions & { [K in keyof ConnectorActions]: Retu
 
 beforeAll(async () => setTestDb(await createTestDatabase()));
 afterAll(async () => closeTestDatabase());
+afterEach(() => vi.restoreAllMocks());
 beforeEach(async () => {
     await resetTestDatabase();
     await upsertFolder(WORK, 'Work');
@@ -270,6 +271,46 @@ describe("connector pass: agents' writes", () => {
         expect(drive.copies.get(NOTE)?.copy.metadata.title).toBe('Plans');
     });
 
+    it("keeps an agent's edit that couldn't be merged: the copy stays, is marked, and the next pass merges it", async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+        const copied = drive.index().notes[NOTE];
+
+        drive.agentWrite(NOTE, 'Added by the agent');
+        const agentCopy = drive.copies.get(NOTE)!;
+        const readCopy = drive.store.readCopy;
+        drive.store.readCopy = async () => {
+            throw new Error('network down');
+        };
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+
+        // Not written over with the original, and the index still holds the old copy's tag so the next pass retries
+        expect(drive.copies.get(NOTE)).toBe(agentCopy);
+        expect(drive.written).toEqual([NOTE]);
+        expect(drive.index().notes[NOTE]).toEqual({ ...copied, mergeError: MERGE_ERROR });
+
+        drive.store.readCopy = readCopy;
+        const { changed } = await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+        expect(changed).toBe(true);
+        expect(await localMarkdown(NOTE)).toContain('Added by the agent');
+        expect(drive.index().notes[NOTE].mergeError).toBeUndefined();
+    });
+
+    it("keeps a note an agent made on the drive when taking it in fails", async () => {
+        const drive = fakeDrive();
+        drive.agentWrite(MADE, 'Made here', { title: 'Agent note' });
+        drive.store.readCopy = async () => {
+            throw new Error('network down');
+        };
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+
+        expect(drive.copies.has(MADE)).toBe(true);
+        expect(await getSearchIndexEntry(MADE)).toBeNull();
+    });
+
     it('takes in a note an agent made in a Read+write folder as a real note, with its images', async () => {
         const drive = fakeDrive();
         drive.images.set('jrnl_img0', new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }));
@@ -366,5 +407,43 @@ describe('connector pass: requests', () => {
         expect(drive.requests().map((r) => r.request)).toEqual([request]);
         expect(drive.copies.size).toBe(0);
         expect(drive.index().folders.map((f) => f.id)).toEqual([WORK]);
+    });
+});
+
+describe('connector pass: run on arrival', () => {
+    it('runs a pass for each request, never two at once, queuing exactly one more for requests during a pass', async () => {
+        const finishes: (() => void)[] = [];
+        const run = vi.fn(() => new Promise<void>((resolve) => finishes.push(resolve)));
+        const runPass = coalesced(run);
+        const unsubscribe = onConnectorPassRequest(() => void runPass());
+
+        requestConnectorPass();
+        expect(run).toHaveBeenCalledTimes(1);
+        // Three agent writes land while it runs: one more pass, right after it
+        requestConnectorPass();
+        requestConnectorPass();
+        requestConnectorPass();
+        expect(run).toHaveBeenCalledTimes(1);
+
+        finishes[0]();
+        await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+        finishes[1]();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(run).toHaveBeenCalledTimes(2);
+
+        unsubscribe();
+        requestConnectorPass();
+        expect(run).toHaveBeenCalledTimes(2);
+    });
+
+    it('still runs the queued pass when the running one throws', async () => {
+        let fail!: (err: Error) => void;
+        const run = vi.fn().mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject))).mockResolvedValue(undefined);
+        const runPass = coalesced(run);
+        const first = runPass();
+        void runPass();
+        fail(new Error('network down'));
+        await expect(first).rejects.toThrow('network down');
+        expect(run).toHaveBeenCalledTimes(2);
     });
 });

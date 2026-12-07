@@ -243,8 +243,9 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
     }
 
     async function getNote(id: string, targets?: readonly LinkTarget[]): Promise<{ summary: NoteSummary; markdown: string } | null> {
-        const note = await fetchNoteForEdit(id);
-        return note ? { summary: note.summary, markdown: toMarkdown(note.doc, targets) } : null;
+        const [note, index] = await Promise.all([fetchNoteForEdit(id), loadIndex()]);
+        const mergeError = index.notes[id]?.mergeError;
+        return note ? { summary: { ...note.summary, ...(mergeError && { mergeError }) }, markdown: toMarkdown(note.doc, targets) } : null;
     }
 
     /** A note's plain text for search, kept until the note changes. */

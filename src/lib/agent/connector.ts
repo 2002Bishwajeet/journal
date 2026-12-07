@@ -26,6 +26,8 @@ export interface IndexedCopy {
     copy: string;
     /** AGENT_FIELDS as copied, so an agent's change can be told from the owner's. */
     base: AgentFields;
+    /** The agent's last write to the copy couldn't be taken in yet: get_note reports it. */
+    mergeError?: string;
 }
 
 /**

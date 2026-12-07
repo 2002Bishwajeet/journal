@@ -16,6 +16,8 @@ export interface NoteSummary {
     excludeFromAI?: boolean;
     /** The note or its folder is locked (#1427): agents never see it. */
     locked?: boolean;
+    /** The app couldn't take in the agent's last write yet (#1543). */
+    mergeError?: string;
 }
 
 export interface ReadDeps {
@@ -60,6 +62,7 @@ export interface NoteSearchResult extends NoteListResult {
 
 export interface NoteResult extends NoteListResult {
     markdown: string;
+    mergeError?: string;
 }
 
 /** The fields `list_notes` can return; `access` is added only when a note is read-only. */
@@ -124,7 +127,8 @@ export async function getNote(deps: ReadDeps, params: { id: string }): Promise<N
     const access = noteAccess(grants, result.summary);
     if (access === 'none') throw new Error(`Note not found: ${params.id}`);
 
-    return { ...toListResult(result.summary, access), markdown: result.markdown };
+    const { mergeError } = result.summary;
+    return { ...toListResult(result.summary, access), markdown: result.markdown, ...(mergeError && { mergeError }) };
 }
 
 /** Lower-case, without diacritics: `Café` and `cafe` compare equal. */

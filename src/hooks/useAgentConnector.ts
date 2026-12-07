@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { getCircles } from '@homebase-id/js-lib/network';
@@ -14,7 +14,7 @@ import { useHasWriteAccess } from '@/hooks/securityContext/useHasWriteAccess';
 import { getNotesByIds } from '@/lib/db';
 import { JOURNAL_CONNECTOR_DRIVE } from '@/lib/homebase/config';
 import { ConnectorDriveProvider, type StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
-import { createConnectorStore, runConnectorPass, type ConnectorActions } from '@/lib/agent/connectorMirror';
+import { coalesced, createConnectorStore, onConnectorPassRequest, runConnectorPass, type ConnectorActions } from '@/lib/agent/connectorMirror';
 import { agentDisplayName } from '@/lib/agent/attribution';
 import { requestedFolder } from '@/lib/agent/connector';
 import { findOrCreateFolderByName } from '@/hooks/useFolders';
@@ -24,6 +24,11 @@ import { targetsFromAccess } from '@/lib/share/shareAccess';
 
 export const AGENT_REQUESTS_QUERY_KEY = ['agent-requests'] as const;
 
+/** The pass with the latest grants and actions (useAgentConnector mounts once, in JournalLayout). */
+let latestPass = async () => {};
+/** One pass at a time; a request during one runs another right after it. */
+const runPass = coalesced(() => latestPass());
+
 /** Access requests already shown in a notice this session. */
 const noticed = new Set<string>();
 
@@ -31,8 +36,8 @@ export const describeAccessRequest = (request: Extract<StoredRequest['request'],
     `${agentDisplayName(request.by) ?? 'An agent'} asks for ${request.access === 'write' ? 'Read + write' : 'Read'} access to “${request.folder}”.`;
 
 /**
- * Keeps the connector drive (#1543) in step, once the app may use it: a pass after every full sync
- * (one runs when an agent writes there, see useJournalWebsocket) and when the grants change. A pass
+ * Keeps the connector drive (#1543) in step, once the app may use it: a pass after every full sync,
+ * when the grants change, and as soon as an agent writes there (useJournalWebsocket). A pass
  * that changed a note syncs again, so the merge and an agent's images reach the server. A new
  * access request shows a notice.
  */
@@ -45,7 +50,6 @@ export function useAgentConnector(): void {
     const { share, revoke } = useNoteCollaboration();
     const moveNote = useMoveNote();
     const trashNote = useNotes().trashNote.mutateAsync;
-    const running = useRef(false);
 
     const actions: ConnectorActions = {
         moveNote,
@@ -72,33 +76,32 @@ export function useAgentConnector(): void {
             return result.shared ? undefined : "Journal couldn't share the note.";
         },
     };
-    const actionsRef = useRef(actions);
+    const pass = async () => {
+        try {
+            const { accessRequests, changed } = await runConnectorPass(createConnectorStore(client), actions, grants, client.getHostIdentity());
+            queryClient.setQueryData(AGENT_REQUESTS_QUERY_KEY, accessRequests);
+            for (const { fileId, request } of accessRequests) {
+                if (request.kind !== 'access' || noticed.has(fileId)) continue;
+                noticed.add(fileId);
+                toast(describeAccessRequest(request), { action: { label: 'Review', onClick: () => openSettings('agent-access') } });
+            }
+            if (changed) void sync();
+        } catch (err) {
+            console.error('[useAgentConnector] Pass failed:', err);
+        }
+    };
     useEffect(() => {
-        actionsRef.current = actions;
+        latestPass = pass;
     });
 
+    // Not before a sync that worked: the local notes decide what the drive keeps
+    const ready = hasDrive && isLoaded && !!lastSyncedAt;
     useEffect(() => {
-        if (!hasDrive || !isLoaded || !lastSyncedAt) return;
-        const timer = setTimeout(async () => {
-            if (running.current) return;
-            running.current = true;
-            try {
-                const { accessRequests, changed } = await runConnectorPass(createConnectorStore(client), actionsRef.current, grants, client.getHostIdentity());
-                queryClient.setQueryData(AGENT_REQUESTS_QUERY_KEY, accessRequests);
-                for (const { fileId, request } of accessRequests) {
-                    if (request.kind !== 'access' || noticed.has(fileId)) continue;
-                    noticed.add(fileId);
-                    toast(describeAccessRequest(request), { action: { label: 'Review', onClick: () => openSettings('agent-access') } });
-                }
-                if (changed) void sync();
-            } catch (err) {
-                console.error('[useAgentConnector] Pass failed:', err);
-            } finally {
-                running.current = false;
-            }
-        }, 1000);
+        if (!ready) return;
+        const timer = setTimeout(runPass, 1000);
         return () => clearTimeout(timer);
-    }, [client, queryClient, hasDrive, isLoaded, grants, lastSyncedAt, sync]);
+    }, [ready, grants, lastSyncedAt]);
+    useEffect(() => (ready ? onConnectorPassRequest(() => void runPass()) : undefined), [ready]);
 }
 
 /**
