@@ -68,7 +68,8 @@ export class SharePushProvider {
             const metadata: UploadFileMetadata = {
                 allowDistribution: false,
                 appData: { fileType: SHARE_PUSH_FILE_TYPE, uniqueId, content: JSON.stringify({ noteId }) },
-                isEncrypted: false,
+                // Every app token reads the journal drive's unencrypted files (it allows anonymous reads, #1543)
+                isEncrypted: true,
                 accessControlList: { requiredSecurityGroup: SecurityGroupType.Owner },
             };
             const instructions: UploadInstructionSet = {
@@ -87,7 +88,7 @@ export class SharePushProvider {
                     },
                 },
             };
-            await uploadFile(this.#dotYouClient, instructions, metadata, [], [], false);
+            await uploadFile(this.#dotYouClient, instructions, metadata, [], [], true);
         } catch (error) {
             if (isSubscriptionsRefusal(error)) {
                 markShareNotificationsOff(host);

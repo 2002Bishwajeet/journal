@@ -27,6 +27,8 @@ export const FEED_DRIVE_REQUEST: TargetDriveAccessRequest = {
 };
 
 export interface PublishNoteToFeedInput extends Pick<FeedArticleInput, 'title' | 'summary' | 'publicNoteUrl' | 'bakeImage'> {
+    /** The note's id: its post names it, and only its own post is updated. */
+    noteId: string;
     /** The note's Yjs state; null for an empty note. */
     ydoc: Y.Doc | null;
     /** The note's remote fileId: its images are read from the server copy. */
@@ -59,5 +61,5 @@ export async function publishNoteToFeed(client: DotYouClient, input: PublishNote
         readImage: (key) => provider.readPayloadBlob(fileId, key, header),
         bakeImage: input.bakeImage,
     });
-    return saveFeedPost(client, article, input.feedPostId);
+    return saveFeedPost(client, article, input.noteId, input.feedPostId);
 }

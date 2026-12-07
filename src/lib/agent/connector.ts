@@ -7,6 +7,7 @@
  * Pure logic only, shared by the app and the MCP server, like ./grants.
  */
 import { resolveAccess, type AgentAccess, type AgentGrants } from './grants';
+import { isOdinId, normalizeOdinId } from '@/lib/homebase/shareTargets';
 import type { DocumentMetadata, ShareRequest } from '@/types';
 
 export type CopyAccess = Exclude<AgentAccess, 'none'>;
@@ -15,34 +16,49 @@ export type CopyAccess = Exclude<AgentAccess, 'none'>;
 export const AGENT_FIELDS = ['title', 'tags', 'folderId', 'archivalStatus', 'feedPostId', 'feedSummary'] as const;
 export type AgentFields = Pick<DocumentMetadata, (typeof AGENT_FIELDS)[number]>;
 
-/** One copy as the app last wrote it. */
-export interface IndexedCopy {
+/** One copy as the MCP sees it in the index. */
+export interface IndexEntry {
     access: CopyAccess;
     /** The original's file: a copy keeps the original's image srcs, and its images by the same keys. */
     fileId: string;
+    /** The agent's last write to the copy couldn't be taken in yet: get_note reports it. */
+    mergeError?: string;
+}
+
+/** One copy as the app last wrote it, in its own state (MirrorState). */
+export interface IndexedCopy extends IndexEntry {
     /** The original's versionTag when copied: another one means the original changed. */
     source: string;
     /** The copy's versionTag after the app wrote it: another one means an agent wrote it. */
     copy: string;
     /** AGENT_FIELDS as copied, so an agent's change can be told from the owner's. */
     base: AgentFields;
-    /** The agent's last write to the copy couldn't be taken in yet: get_note reports it. */
-    mergeError?: string;
 }
 
 /**
  * The app's index of the connector drive: the folders and notes agents may use, each with its
- * access. The MCP reads only it and the copies; only the app writes it.
+ * access. The MCP reads only it and the copies. Agents can write it too, so the app never trusts
+ * it: it writes it from its own MirrorState.
  */
 export interface ConnectorIndex {
     version: 1;
     folders: { id: string; name: string; access: CopyAccess; isPublic?: boolean }[];
-    notes: Record<string, IndexedCopy>;
+    notes: Record<string, IndexEntry>;
     /** "Let agents ask to share notes" (#325), as in the grants. */
     allowShareRequests?: true;
 }
 
+/**
+ * What the app knows of each copy, kept encrypted on the journal drive, where no MCP can read or
+ * write it, so a forged entry can't make an agent's write look like the app's own.
+ */
+export interface MirrorState {
+    version: 1;
+    notes: Record<string, IndexedCopy>;
+}
+
 export const EMPTY_INDEX: ConnectorIndex = { version: 1, folders: [], notes: {} };
+export const EMPTY_STATE: MirrorState = { version: 1, notes: {} };
 
 const isCopyAccess = (value: unknown): value is CopyAccess => value === 'read' || value === 'write';
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -53,13 +69,28 @@ export function parseIndex(json: unknown): ConnectorIndex {
     const folders = json.folders.filter(
         (f): f is ConnectorIndex['folders'][number] => isRecord(f) && typeof f.id === 'string' && typeof f.name === 'string' && isCopyAccess(f.access)
     );
-    const notes = Object.fromEntries(
-        Object.entries(json.notes).filter(
-            (entry): entry is [string, IndexedCopy] =>
-                isRecord(entry[1]) && isCopyAccess(entry[1].access) && typeof entry[1].fileId === 'string' && isRecord(entry[1].base)
+    return { version: 1, folders, notes: wellFormed<IndexEntry>(json.notes), ...(json.allowShareRequests === true && { allowShareRequests: true }) };
+}
+
+const wellFormed = <T extends IndexEntry>(notes: Record<string, unknown>, extra: (entry: Record<string, unknown>) => boolean = () => true) =>
+    Object.fromEntries(
+        Object.entries(notes).filter(
+            (entry): entry is [string, T] => isRecord(entry[1]) && isCopyAccess(entry[1].access) && typeof entry[1].fileId === 'string' && extra(entry[1])
         )
     );
-    return { version: 1, folders, notes, ...(json.allowShareRequests === true && { allowShareRequests: true }) };
+
+/** EMPTY_STATE for anything that isn't a MirrorState; drops entries that aren't well formed. */
+export function parseState(json: unknown): MirrorState {
+    if (!isRecord(json) || json.version !== 1 || !isRecord(json.notes)) return EMPTY_STATE;
+    return { version: 1, notes: wellFormed<IndexedCopy>(json.notes, (e) => typeof e.source === 'string' && typeof e.copy === 'string' && isRecord(e.base)) };
+}
+
+/** The index the MCP reads, from the app's state: each copy's access, original file and merge error only. */
+export function publicIndex(folders: ConnectorIndex['folders'], state: MirrorState, allowShareRequests: boolean | undefined): ConnectorIndex {
+    const notes = Object.fromEntries(
+        Object.entries(state.notes).map(([id, { access, fileId, mergeError }]) => [id, { access, fileId, ...(mergeError && { mergeError }) }])
+    );
+    return { version: 1, folders, notes, ...(allowShareRequests && { allowShareRequests: true }) };
 }
 
 /**
@@ -80,12 +111,28 @@ export type AgentRequest =
     | { kind: 'share'; noteId: string; share: ShareRequest; refused?: string }
     | { kind: 'access'; folder: string; access: CopyAccess; reason?: string; by: string; at: number };
 
+export const MALFORMED_SHARE = 'The request is malformed.';
+
+/** A share entry as the app takes it: a circle by id or name, or a person by Homebase identity, as viewer or editor. */
+const isShareEntry = (entry: unknown): boolean =>
+    isRecord(entry) &&
+    typeof entry.id === 'string' &&
+    !!entry.id.trim() &&
+    (entry.role === 'viewer' || entry.role === 'editor') &&
+    (entry.kind === 'circle' || (entry.kind === 'person' && isOdinId(normalizeOdinId(entry.id))));
+
+/** A request, or null for a file that isn't one. A share request that is malformed comes back refused, never to be run. */
 export function parseRequest(json: unknown): AgentRequest | null {
     if (!isRecord(json)) return null;
     if (json.kind === 'share' && typeof json.noteId === 'string' && isRecord(json.share)) {
-        const share = json.share as unknown as ShareRequest;
-        if (!['private', 'public', 'people'].includes(share.access) || typeof share.by !== 'string') return null;
-        return { kind: 'share', noteId: json.noteId, share, ...(typeof json.refused === 'string' && { refused: json.refused }) };
+        const { access, by, at } = json.share;
+        const share = { access, by, at: typeof at === 'number' ? at : 0, ...(json.share.with !== undefined && { with: json.share.with }) } as ShareRequest;
+        const valid =
+            (access === 'private' || access === 'public' || access === 'people') &&
+            typeof by === 'string' &&
+            (share.with === undefined || (Array.isArray(share.with) && share.with.every(isShareEntry)));
+        const refused = valid ? (typeof json.refused === 'string' ? json.refused : undefined) : MALFORMED_SHARE;
+        return { kind: 'share', noteId: json.noteId, share, ...(refused && { refused }) };
     }
     if (json.kind === 'access' && typeof json.folder === 'string' && json.folder.trim() && isCopyAccess(json.access) && typeof json.by === 'string') {
         return {

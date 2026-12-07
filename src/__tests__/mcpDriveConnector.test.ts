@@ -17,13 +17,12 @@ const COPIES = {
     made: file('made', 'F-W', { title: 'Made by an agent', tags: [], excludeFromAI: false }),
 };
 
-const base = { title: '', tags: [], folderId: 'F-W', archivalStatus: 0 };
 const INDEX: ConnectorIndex = {
     version: 1,
     folders: [{ id: 'F-W', name: 'Work', access: 'write' }],
     notes: {
-        edit: { access: 'write', fileId: 'orig-edit', source: 's1', copy: 'v1', base },
-        view: { access: 'read', fileId: 'orig-view', source: 's1', copy: 'v1', base },
+        edit: { access: 'write', fileId: 'orig-edit' },
+        view: { access: 'read', fileId: 'orig-view' },
     },
 };
 

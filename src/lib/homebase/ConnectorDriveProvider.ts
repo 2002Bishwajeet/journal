@@ -7,11 +7,16 @@ import {
     getContentFromHeaderOrPayload,
     SecurityGroupType,
     type DotYouClient,
+    type TargetDrive,
     type UploadFileMetadata,
 } from '@homebase-id/js-lib/core';
 import { getRandom16ByteArray } from '@homebase-id/js-lib/helpers';
 import {
+    JOURNAL_DRIVE,
     JOURNAL_CONNECTOR_DRIVE,
+    CONNECTOR_STATE_FILE_TYPE,
+    CONNECTOR_STATE_DATA_TYPE,
+    CONNECTOR_STATE_UNIQUE_ID,
     CONNECTOR_INDEX_FILE_TYPE,
     CONNECTOR_INDEX_DATA_TYPE,
     CONNECTOR_INDEX_UNIQUE_ID,
@@ -19,20 +24,60 @@ import {
     AGENT_REQUEST_FILE_TYPE,
     AGENT_REQUEST_DATA_TYPE,
 } from './config';
-import { EMPTY_INDEX, parseIndex, parseRequest, type AgentRequest, type ConnectorIndex } from '@/lib/agent/connector';
+import {
+    EMPTY_INDEX,
+    EMPTY_STATE,
+    parseIndex,
+    parseRequest,
+    parseState,
+    type AgentRequest,
+    type ConnectorIndex,
+    type MirrorState,
+} from '@/lib/agent/connector';
 import { getNewId } from '@/lib/utils';
 
 export interface StoredRequest {
     fileId: string;
+    /** When the server made the file, in ms since the epoch (not the agent's own `at`). */
+    created: number;
     request: AgentRequest;
 }
 
 const OWNER_ONLY = { requiredSecurityGroup: SecurityGroupType.Owner };
 
+/** The most request files one listing reads, oldest first: an agent that floods the drive can't make a pass unbounded. */
+export const MAX_REQUESTS_LISTED = 200;
+const REQUEST_PAGE = 100;
+
+interface JsonFile {
+    drive: TargetDrive;
+    uniqueId: string;
+    fileType: number;
+    dataType: number;
+    key: string;
+}
+
+const INDEX_FILE: JsonFile = {
+    drive: JOURNAL_CONNECTOR_DRIVE,
+    uniqueId: CONNECTOR_INDEX_UNIQUE_ID,
+    fileType: CONNECTOR_INDEX_FILE_TYPE,
+    dataType: CONNECTOR_INDEX_DATA_TYPE,
+    key: PAYLOAD_KEY_CONNECTOR_INDEX,
+};
+// On the journal drive, encrypted: an MCP has no grant there, and can't decrypt it even through anonymous read
+const STATE_FILE: JsonFile = {
+    drive: JOURNAL_DRIVE,
+    uniqueId: CONNECTOR_STATE_UNIQUE_ID,
+    fileType: CONNECTOR_STATE_FILE_TYPE,
+    dataType: CONNECTOR_STATE_DATA_TYPE,
+    key: PAYLOAD_KEY_CONNECTOR_INDEX,
+};
+
 /**
- * The connector drive's own files (#1543): the app's index of what agents may use (fixed uniqueId,
- * JSON payload, like the grants file) and the requests agents leave (JSON header content). The
- * notes on it are agents' copies, read and written with a NotesDriveProvider on this drive.
+ * The connector drive's own files (#1543): the index of what agents may use (fixed uniqueId, JSON
+ * payload, like the grants file) and the requests agents leave (JSON header content), and the
+ * app's own MirrorState on the journal drive. The notes on the connector drive are agents'
+ * copies, read and written with a NotesDriveProvider on that drive.
  */
 export class ConnectorDriveProvider {
     #client: DotYouClient;
@@ -41,32 +86,28 @@ export class ConnectorDriveProvider {
         this.#client = client;
     }
 
-    /** No index yet: EMPTY_INDEX with no fileId/versionTag. */
-    async loadIndex(): Promise<{ index: ConnectorIndex; fileId?: string; versionTag?: string }> {
-        const header = await getFileHeaderByUniqueId<string>(this.#client, JOURNAL_CONNECTOR_DRIVE, CONNECTOR_INDEX_UNIQUE_ID);
-        if (!header) return { index: EMPTY_INDEX };
-        const { lastModified } = header.fileMetadata.payloads?.find((p) => p.key === PAYLOAD_KEY_CONNECTOR_INDEX) ?? {};
-        const payload = await getPayloadBytes(this.#client, JOURNAL_CONNECTOR_DRIVE, header.fileId, PAYLOAD_KEY_CONNECTOR_INDEX, {
-            decrypt: true,
-            lastModified,
-        });
-        const index = payload ? parseIndex(JSON.parse(new TextDecoder().decode(payload.bytes))) : EMPTY_INDEX;
-        return { index, fileId: header.fileId, versionTag: header.fileMetadata.versionTag };
+    async #load(file: JsonFile): Promise<{ json: unknown; fileId?: string; versionTag?: string }> {
+        const header = await getFileHeaderByUniqueId<string>(this.#client, file.drive, file.uniqueId);
+        if (!header) return { json: null };
+        const { lastModified } = header.fileMetadata.payloads?.find((p) => p.key === file.key) ?? {};
+        const payload = await getPayloadBytes(this.#client, file.drive, header.fileId, file.key, { decrypt: true, lastModified });
+        const json: unknown = payload ? JSON.parse(new TextDecoder().decode(payload.bytes)) : null;
+        return { json, fileId: header.fileId, versionTag: header.fileMetadata.versionTag };
     }
 
-    /** Writes the index over the file at `versionTag`; throws on a version conflict (another device wrote it first). */
-    async saveIndex(index: ConnectorIndex, fileId?: string, versionTag?: string): Promise<void> {
+    /** Writes `value` over the file at `versionTag`; throws on a version conflict (another device wrote it first). */
+    async #save(file: JsonFile, value: unknown, fileId?: string, versionTag?: string): Promise<void> {
         const metadata: UploadFileMetadata = {
             versionTag,
             allowDistribution: false,
-            appData: { uniqueId: CONNECTOR_INDEX_UNIQUE_ID, fileType: CONNECTOR_INDEX_FILE_TYPE, dataType: CONNECTOR_INDEX_DATA_TYPE, content: '{}' },
+            appData: { uniqueId: file.uniqueId, fileType: file.fileType, dataType: file.dataType, content: '{}' },
             isEncrypted: true,
             accessControlList: OWNER_ONLY,
         };
-        const payload = { key: PAYLOAD_KEY_CONNECTOR_INDEX, payload: new Blob([JSON.stringify(index)], { type: 'application/json' }), iv: getRandom16ByteArray() };
+        const payload = { key: file.key, payload: new Blob([JSON.stringify(value)], { type: 'application/json' }), iv: getRandom16ByteArray() };
         const result = await uploadFile(
             this.#client,
-            { transferIv: getRandom16ByteArray(), storageOptions: { drive: JOURNAL_CONNECTOR_DRIVE, overwriteFileId: fileId } },
+            { transferIv: getRandom16ByteArray(), storageOptions: { drive: file.drive, overwriteFileId: fileId } },
             metadata,
             [payload],
             [],
@@ -78,21 +119,53 @@ export class ConnectorDriveProvider {
         if (!result) throw new Error('Failed to save the connector index');
     }
 
-    async listRequests(): Promise<StoredRequest[]> {
-        const response = await queryBatch(
-            this.#client,
-            { targetDrive: JOURNAL_CONNECTOR_DRIVE, fileType: [AGENT_REQUEST_FILE_TYPE] },
-            { maxRecords: 200, includeMetadataHeader: true }
-        );
-        const stored = await Promise.all(
-            response.searchResults.map(async (file) => {
-                const request = parseRequest(await getContentFromHeaderOrPayload<unknown>(this.#client, JOURNAL_CONNECTOR_DRIVE, file, true));
-                return request ? { fileId: file.fileId, request } : null;
-            })
-        );
-        return stored.filter((s) => s !== null);
+    /** No index yet: EMPTY_INDEX with no fileId/versionTag. */
+    async loadIndex(): Promise<{ index: ConnectorIndex; fileId?: string; versionTag?: string }> {
+        const { json, ...file } = await this.#load(INDEX_FILE);
+        return { index: json ? parseIndex(json) : EMPTY_INDEX, ...file };
     }
 
+    saveIndex(index: ConnectorIndex, fileId?: string, versionTag?: string): Promise<void> {
+        return this.#save(INDEX_FILE, index, fileId, versionTag);
+    }
+
+    /** The app's own record of the copies; no file yet: EMPTY_STATE. */
+    async loadState(): Promise<{ state: MirrorState; fileId?: string; versionTag?: string }> {
+        const { json, ...file } = await this.#load(STATE_FILE);
+        return { state: json ? parseState(json) : EMPTY_STATE, ...file };
+    }
+
+    saveState(state: MirrorState, fileId?: string, versionTag?: string): Promise<void> {
+        return this.#save(STATE_FILE, state, fileId, versionTag);
+    }
+
+    /**
+     * Up to MAX_REQUESTS_LISTED request files, oldest first, each read from its header (never a
+     * fetch per file), and the files that aren't requests, for the app to delete.
+     */
+    async listRequests(): Promise<{ requests: StoredRequest[]; invalid: string[] }> {
+        const requests: StoredRequest[] = [];
+        const invalid: string[] = [];
+        let cursorState: string | undefined;
+        for (let listed = 0; listed < MAX_REQUESTS_LISTED; listed += REQUEST_PAGE) {
+            const page = await queryBatch(
+                this.#client,
+                { targetDrive: JOURNAL_CONNECTOR_DRIVE, fileType: [AGENT_REQUEST_FILE_TYPE] },
+                { maxRecords: REQUEST_PAGE, includeMetadataHeader: true, cursorState, sorting: 'createdDate', ordering: 'oldestFirst' }
+            );
+            for (const file of page.searchResults) {
+                const content = file.fileMetadata.appData.content
+                    ? await getContentFromHeaderOrPayload<unknown>(this.#client, JOURNAL_CONNECTOR_DRIVE, file, true).catch(() => null)
+                    : null;
+                const request = parseRequest(content);
+                if (request) requests.push({ fileId: file.fileId, created: file.fileMetadata.created, request });
+                else invalid.push(file.fileId);
+            }
+            if (page.searchResults.length < REQUEST_PAGE || !page.cursorState || page.cursorState === cursorState) break;
+            cursorState = page.cursorState;
+        }
+        return { requests, invalid };
+    }
     /** A new request, or with `fileId` a request written over that one. */
     async saveRequest(request: AgentRequest, fileId?: string): Promise<void> {
         const metadata: UploadFileMetadata = {

@@ -4,9 +4,11 @@
  *    and an agent's edit to a Read+write copy is merged into the original (Yjs merge; its title,
  *    tags, folder, trash and feed post as the app's own actions do them). Edits to a read-only
  *    copy are dropped: the copy is written again.
- * 2. carries out agents' share requests, or marks them refused;
+ * 2. carries out agents' share requests, or marks them refused, and drops stale and junk ones;
  * 3. makes the drive hold exactly the granted notes, each a current copy, and writes the index.
  * Access requests wait for the owner (Settings → Agent access).
+ * What the app knows of each copy (MirrorState) lives on the journal drive, never on the connector
+ * drive, where an agent could forge it.
  */
 import * as Y from 'yjs';
 import { formatGuidId } from '@homebase-id/js-lib/helpers';
@@ -26,7 +28,8 @@ import {
 } from '@/lib/db';
 import { getNewId } from '@/lib/utils';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
-import { getCover, setCover, setDarkCover } from '@/lib/editor/cover';
+import { clearCover, clearDarkCover, getCover, setCover, setDarkCover } from '@/lib/editor/cover';
+import { collectImageRefs } from '@/lib/yjs/imageRefs';
 import { documentBroadcast } from '@/lib/broadcast';
 import { JOURNAL_CONNECTOR_DRIVE } from '@/lib/homebase/config';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
@@ -40,10 +43,12 @@ import {
     agentChanges,
     agentFields,
     planMirror,
+    publicIndex,
     shareRefusal,
     type AgentFields,
     type AgentRequest,
     type ConnectorIndex,
+    type MirrorState,
 } from './connector';
 import type { DocumentMetadata, NoteFileContent, SearchIndexEntry, ShareRequest, SyncRecord } from '@/types';
 
@@ -57,6 +62,10 @@ export interface ConnectorCopy {
 
 /** The connector drive as a pass reads and writes it (createConnectorStore; a fake in tests). */
 export interface ConnectorStore {
+    /** The app's own record of the copies (on the journal drive, out of agents' reach). */
+    loadState(): Promise<{ state: MirrorState; fileId?: string; versionTag?: string }>;
+    saveState(state: MirrorState, fileId?: string, versionTag?: string): Promise<void>;
+    /** The index the MCP reads. Agents can write it, so it is only ever written from the state. */
     loadIndex(): Promise<{ index: ConnectorIndex; fileId?: string; versionTag?: string }>;
     saveIndex(index: ConnectorIndex, fileId?: string, versionTag?: string): Promise<void>;
     listCopies(): Promise<ConnectorCopy[]>;
@@ -65,7 +74,8 @@ export interface ConnectorStore {
     /** Writes note `id`'s copy from its original file (images by key) over the copy at `expected`; resolves to the copy's new versionTag. */
     writeCopy(id: string, record: SyncRecord, metadata: DocumentMetadata, yjsBlob: Uint8Array, expected: string | null): Promise<string>;
     deleteCopy(fileId: string): Promise<void>;
-    listRequests(): Promise<StoredRequest[]>;
+    /** The oldest requests (at most MAX_REQUESTS_LISTED), and the files there that aren't requests. */
+    listRequests(): Promise<{ requests: StoredRequest[]; invalid: string[] }>;
     saveRequest(request: AgentRequest, fileId?: string): Promise<void>;
     deleteRequest(fileId: string): Promise<void>;
 }
@@ -76,12 +86,18 @@ export interface ConnectorActions {
     trashNote(id: string): Promise<void>;
     /** Carries out a share request on note `id`; resolves to why it couldn't, or undefined when done. */
     share(id: string, request: ShareRequest): Promise<string | undefined>;
+    /** Whether note `id` is on the server (journal or private drive), though not on this device yet. */
+    noteOnServer(id: string): Promise<boolean>;
+    /** Whether feed post `postId` is the one note `id` published (its sourceNoteId). */
+    isNotesFeedPost(id: string, postId: string): Promise<boolean>;
 }
 
 export function createConnectorStore(client: DotYouClient): ConnectorStore {
     const notes = new NotesDriveProvider(client, JOURNAL_CONNECTOR_DRIVE);
     const files = new ConnectorDriveProvider(client);
     return {
+        loadState: () => files.loadState(),
+        saveState: (state, fileId, versionTag) => files.saveState(state, fileId, versionTag),
         loadIndex: () => files.loadIndex(),
         saveIndex: (index, fileId, versionTag) => files.saveIndex(index, fileId, versionTag),
         listCopies: async () => {
@@ -103,7 +119,7 @@ export function createConnectorStore(client: DotYouClient): ConnectorStore {
         readCopy: (copy) => notes.getNotePayload(copy.fileId),
         readImage: (copy, key) => notes.readPayloadBlob(copy.fileId, key, null),
         writeCopy: async (id, record, metadata, yjsBlob, expected) =>
-            (await notesProviderFor(client, record).copyTo(notes, id, record.remoteFileId!, metadata, yjsBlob, false, expected)).versionTag,
+            (await notesProviderFor(client, record).copyTo(notes, id, record.remoteFileId!, metadata, yjsBlob, false, expected, record.versionTag)).versionTag,
         deleteCopy: (fileId) => notes.deleteNote(fileId),
         listRequests: () => files.listRequests(),
         saveRequest: (request, fileId) => files.saveRequest(request, fileId),
@@ -133,26 +149,55 @@ async function queueCopyImage(store: ConnectorStore, copy: ConnectorCopy, docId:
     return id;
 }
 
+/** Every image and cover src in `blob`. */
+function imageSrcs(blob: Uint8Array): Set<string> {
+    const doc = new Y.Doc();
+    try {
+        Y.applyUpdate(doc, blob);
+        const cover = getCover(doc);
+        return new Set([
+            ...collectImageRefs(doc.getXmlFragment('prosemirror')).map(({ fileId, payloadKey }) => `attachment://${fileId}/${payloadKey}`),
+            ...(cover ? [cover.src, ...(cover.dark ? [cover.dark.src] : [])] : []),
+        ]);
+    } finally {
+        doc.destroy();
+    }
+}
+
 /**
  * `blob` with every image an agent added on the copy (`attachment://<copy>/<key>`, not yet
  * pending) queued as a pending upload of note `docId`, so sync uploads it to the original's file.
+ * An image an agent pointed at any other file (`attachment://<other>/…`) that the note didn't
+ * already have is removed: the app would read it with the owner's rights.
  */
-async function takeCopyImages(store: ConnectorStore, copy: ConnectorCopy, docId: string, blob: Uint8Array): Promise<Uint8Array> {
+async function takeCopyImages(store: ConnectorStore, copy: ConnectorCopy, docId: string, blob: Uint8Array, known: ReadonlySet<string>): Promise<Uint8Array> {
     const doc = new Y.Doc();
     try {
         Y.applyUpdate(doc, blob);
         const prefix = `attachment://${copy.fileId}/`;
         const onCopy = (src: unknown): src is string => typeof src === 'string' && src.startsWith(prefix);
+        const foreign = (src: unknown) => typeof src === 'string' && src.startsWith('attachment://') && !src.startsWith(prefix) && !known.has(src);
         const nodes: Y.XmlElement[] = [];
+        const strays: Y.XmlElement[] = [];
         const walk = (node: Y.XmlElement | Y.XmlFragment) => {
-            if (node instanceof Y.XmlElement && node.nodeName === 'image' && onCopy(node.getAttribute('src')) && !node.getAttribute('data-pending-id')) nodes.push(node);
+            if (node instanceof Y.XmlElement && node.nodeName === 'image') {
+                const src = node.getAttribute('src');
+                if (foreign(src)) strays.push(node);
+                else if (onCopy(src) && !node.getAttribute('data-pending-id')) nodes.push(node);
+            }
             for (const child of node.toArray()) if (child instanceof Y.XmlElement || child instanceof Y.XmlFragment) walk(child);
         };
         walk(doc.getXmlFragment('prosemirror'));
+        for (const node of strays) {
+            const parent = node.parent as Y.XmlElement | Y.XmlFragment;
+            parent.delete(parent.toArray().indexOf(node), 1);
+        }
         for (const node of nodes) {
             const pendingId = await queueCopyImage(store, copy, docId, node.getAttribute('src') as string);
             if (pendingId) node.setAttribute('data-pending-id', pendingId);
         }
+        if (foreign(getCover(doc)?.src)) clearCover(doc);
+        if (foreign(getCover(doc)?.dark?.src)) clearDarkCover(doc);
         const cover = getCover(doc);
         if (cover && onCopy(cover.src) && !cover.pendingId) {
             const pendingId = await queueCopyImage(store, copy, docId, cover.src);
@@ -172,7 +217,7 @@ async function takeCopyImages(store: ConnectorStore, copy: ConnectorCopy, docId:
 /** A note an agent made on the connector drive, made a real note in its folder; pushed to its home drive by the next sync. */
 async function takeInNewNote(store: ConnectorStore, copy: ConnectorCopy, folder: { isPublic?: boolean } | undefined): Promise<void> {
     const blob = await store.readCopy(copy);
-    const yjs = await takeCopyImages(store, copy, copy.id, blob ?? Y.encodeStateAsUpdate(new Y.Doc()));
+    const yjs = await takeCopyImages(store, copy, copy.id, blob ?? Y.encodeStateAsUpdate(new Y.Doc()), new Set());
     const now = new Date().toISOString();
     const metadata: DocumentMetadata = {
         title: copy.metadata.title || 'Untitled',
@@ -196,14 +241,15 @@ async function mergeAgentEdit(
     actions: ConnectorActions,
     copy: ConnectorCopy,
     base: AgentFields,
-    agentFolders: ReadonlySet<string>
+    folders: { agent: ReadonlySet<string>; isPublic: (folderId: string) => boolean; mayChangeVisibility: boolean }
 ): Promise<boolean> {
     const id = copy.id;
     let changed = false;
     const blob = await store.readCopy(copy);
     if (blob) {
         const local = await getDocumentUpdates(id);
-        const merged = await takeCopyImages(store, copy, id, await mergeYjsDocuments(id, blob));
+        const known = local.length > 0 ? imageSrcs(Y.mergeUpdates(local)) : new Set<string>();
+        const merged = await takeCopyImages(store, copy, id, await mergeYjsDocuments(id, blob), known);
         if (local.length === 0 || hasChangesMissingFrom(merged, Y.mergeUpdates(local))) {
             await replaceDocumentUpdates(id, merged);
             documentBroadcast.notifyDocumentUpdated(id);
@@ -214,6 +260,8 @@ async function mergeAgentEdit(
     const { folderId, archivalStatus, ...fields } = agentChanges(base, copy.metadata);
     const entry = await getSearchIndexEntry(id);
     if (!entry) return changed;
+    // Only a post this note published: "Update on feed" overwrites the post the note names
+    if (fields.feedPostId && !(await actions.isNotesFeedPost(id, fields.feedPostId))) delete fields.feedPostId;
     const lastEditedBy = isAgentEditor(copy.metadata.lastEditedBy) ? copy.metadata.lastEditedBy : entry.metadata.lastEditedBy;
     if (changed || Object.keys(fields).length > 0) {
         const metadata = { ...entry.metadata, ...fields, lastEditedBy };
@@ -222,8 +270,10 @@ async function mergeAgentEdit(
         await updateSyncStatus(id, 'pending');
         changed = true;
     }
-    // Only to a folder the agent can see, as update_note checks
-    if (folderId && folderId !== entry.metadata.folderId && agentFolders.has(folderId)) {
+    // Only to a folder the agent can see, as update_note checks, and one that would make the note
+    // public or private only once the owner let agents ask to share notes
+    const visibilityKept = folders.isPublic(folderId ?? '') === folders.isPublic(entry.metadata.folderId);
+    if (folderId && folderId !== entry.metadata.folderId && folders.agent.has(folderId) && (visibilityKept || folders.mayChangeVisibility)) {
         await actions.moveNote(id, folderId);
         changed = true;
     }
@@ -283,6 +333,15 @@ async function localState(grants: AgentGrants, host: string) {
     return { notes: new Map(own.map((e) => [e.docId, e])), folders, plan, allNotes: new Set(entries.map((e) => e.docId)) };
 }
 
+/** A share request the app hasn't carried out (refused, or failing) is dropped after a week. */
+export const REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Share requests carried out in one pass; the rest wait for the next. */
+export const MAX_SHARES_PER_PASS = 20;
+/** Access requests kept waiting for the owner; newer ones past this are deleted. */
+export const MAX_ACCESS_REQUESTS = 20;
+
+const logError = (what: string) => (err: unknown) => console.error(`[connector] Could not ${what}:`, err);
+
 /**
  * One pass over the connector drive (see the module doc). Resolves to the access requests waiting
  * for the owner, and whether a local note changed (so a sync should push it).
@@ -291,40 +350,58 @@ export async function runConnectorPass(
     store: ConnectorStore,
     actions: ConnectorActions,
     grants: AgentGrants,
-    host: string
+    host: string,
+    now = Date.now()
 ): Promise<{ accessRequests: StoredRequest[]; changed: boolean }> {
-    const [{ index, fileId, versionTag }, copies, requests] = await Promise.all([store.loadIndex(), store.listCopies(), store.listRequests()]);
+    const [{ state, fileId, versionTag }, published, copies, { requests, invalid }] = await Promise.all([
+        store.loadState(),
+        store.loadIndex(),
+        store.listCopies(),
+        store.listRequests(),
+    ]);
     let local = await localState(grants, host);
     let changed = false;
     // Copies whose agent write couldn't be taken in: left as they are, so the next pass retries
     const failed = new Set<string>();
 
     // 1. Agents' writes
-    const agentFolders = new Set(local.plan.folders.map((f) => f.id));
+    const folderById = new Map(local.folders.map((f) => [f.id, f]));
+    const folders = {
+        agent: new Set(local.plan.folders.map((f) => f.id)),
+        isPublic: (folderId: string) => !!folderById.get(folderId)?.isPublic,
+        mayChangeVisibility: !!grants.allowShareRequests,
+    };
     for (const copy of copies) {
-        const entry = index.notes[copy.id];
+        const entry = state.notes[copy.id];
         try {
             if (!local.allNotes.has(copy.id)) {
                 const folder = local.plan.folders.find((f) => f.id === copy.metadata.folderId);
-                if (!entry && folder?.access === 'write') {
+                // Never under the id of a note this device hasn't pulled yet: that would merge into it
+                if (!entry && folder?.access === 'write' && !(await actions.noteOnServer(copy.id))) {
                     await takeInNewNote(store, copy, folder);
                     changed = true;
                 }
             } else if (copy.versionTag !== entry?.copy && local.plan.notes.get(copy.id) === 'write') {
                 // No entry: a note an agent made, taken in before; what differs from it now is the agent's
                 const base = entry?.base ?? agentFields(local.notes.get(copy.id)!.metadata);
-                if (await mergeAgentEdit(store, actions, copy, base, agentFolders)) changed = true;
+                if (await mergeAgentEdit(store, actions, copy, base, folders)) changed = true;
             }
         } catch (err) {
             failed.add(copy.id);
-            console.error(`[connector] Could not take in the agent's write to ${copy.id}:`, err);
+            logError(`take in the agent's write to ${copy.id}`)(err);
         }
     }
     if (changed) local = await localState(grants, host);
 
-    // 2. Share requests
-    for (const { fileId: requestFileId, request } of requests) {
-        if (request.kind !== 'share' || request.refused) continue;
+    // 2. Requests: files that aren't requests, stale share requests and access requests past the cap are deleted
+    const fresh = (r: StoredRequest) => now - r.created <= REQUEST_TTL_MS;
+    const shares = requests.filter((r) => r.request.kind === 'share');
+    const accessRequests = requests.filter((r) => r.request.kind === 'access');
+    const dropped = [...invalid, ...shares.filter((r) => !fresh(r)).map((r) => r.fileId), ...accessRequests.slice(MAX_ACCESS_REQUESTS).map((r) => r.fileId)];
+    await Promise.all(dropped.map((id) => store.deleteRequest(id).catch(logError('delete a request'))));
+    const waiting = shares.filter((r) => fresh(r) && !(r.request.kind === 'share' && r.request.refused));
+    for (const { fileId: requestFileId, request } of waiting.slice(0, MAX_SHARES_PER_PASS)) {
+        if (request.kind !== 'share') continue;
         try {
             const note = local.notes.get(request.noteId);
             const refused =
@@ -333,20 +410,20 @@ export async function runConnectorPass(
             await (refused ? store.saveRequest({ ...request, refused }, requestFileId) : store.deleteRequest(requestFileId));
             if (!refused) changed = true;
         } catch (err) {
-            console.error(`[connector] Could not carry out the share request for ${request.noteId}:`, err);
+            logError(`carry out the share request for ${request.noteId}`)(err);
         }
     }
     if (changed) local = await localState(grants, host);
 
     // 3. The drive holds exactly the granted notes, each a current copy
-    const next: ConnectorIndex = { version: 1, folders: local.plan.folders, notes: {}, ...(grants.allowShareRequests && { allowShareRequests: true }) };
+    const next: MirrorState = { version: 1, notes: {} };
     const copyById = new Map(copies.map((c) => [c.id, c]));
     for (const copy of copies) {
         if (local.plan.notes.has(copy.id) || failed.has(copy.id)) continue;
-        await store.deleteCopy(copy.fileId).catch((err: unknown) => console.error(`[connector] Could not delete the copy of ${copy.id}:`, err));
+        await store.deleteCopy(copy.fileId).catch(logError(`delete the copy of ${copy.id}`));
     }
     for (const [id, access] of local.plan.notes) {
-        const entry = index.notes[id];
+        const entry = state.notes[id];
         const copy = copyById.get(id);
         if (failed.has(id)) {
             if (entry) next.notes[id] = { ...entry, mergeError: MERGE_ERROR };
@@ -367,14 +444,17 @@ export async function runConnectorPass(
             const written = await store.writeCopy(id, record, metadata, yjs, copy?.versionTag ?? null);
             next.notes[id] = { access, fileId: record.remoteFileId, source: record.versionTag, copy: written, base: agentFields(metadata) };
         } catch (err) {
-            // Written again on the next pass; an agent's write that landed meanwhile is taken in first
+            // Written again on the next pass (after a pull, if this device was behind); an agent's write that landed meanwhile is taken in first
             if (entry) next.notes[id] = entry;
-            console.error(`[connector] Could not copy note ${id}:`, err);
+            logError(`copy note ${id}`)(err);
         }
     }
-    if (JSON.stringify(next) !== JSON.stringify(index)) {
-        await store.saveIndex(next, fileId, versionTag).catch((err: unknown) => console.error('[connector] Could not save the index:', err));
+    if (JSON.stringify(next) !== JSON.stringify(state)) await store.saveState(next, fileId, versionTag).catch(logError('save the mirror state'));
+    // Written whenever it differs, so an index an agent forged is put right
+    const index = publicIndex(local.plan.folders, next, grants.allowShareRequests);
+    if (JSON.stringify(index) !== JSON.stringify(published.index)) {
+        await store.saveIndex(index, published.fileId, published.versionTag).catch(logError('save the index'));
     }
 
-    return { accessRequests: requests.filter((r) => r.request.kind === 'access'), changed };
+    return { accessRequests: accessRequests.slice(0, MAX_ACCESS_REQUESTS), changed };
 }

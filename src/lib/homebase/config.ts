@@ -81,6 +81,10 @@ export const CONNECTOR_INDEX_DATA_TYPE = 709;
 export const CONNECTOR_INDEX_UNIQUE_ID = '48db7b7a-f5e7-42fb-ae3d-243715b06e21'; // fixed: one index per identity
 export const AGENT_REQUEST_FILE_TYPE = 609;
 export const AGENT_REQUEST_DATA_TYPE = 710;
+// The app's own record of the copies (versionTags, base fields), on the journal drive where no MCP can read or write it
+export const CONNECTOR_STATE_FILE_TYPE = 610;
+export const CONNECTOR_STATE_DATA_TYPE = 711;
+export const CONNECTOR_STATE_UNIQUE_ID = '1c0962d6-3c77-4118-852a-705cbf0015b6'; // fixed: one per identity
 
 // "Welcome note seeded" marker (#1283): an empty encrypted file, so a later device or sign-in never seeds again
 export const WELCOME_SEEDED_FILE_TYPE = 617;

@@ -122,6 +122,7 @@ export function createFeedDeps(
             const state = Y.encodeStateAsUpdate(note.doc);
             Y.applyUpdate(ydoc, from ? retargetAttachments(state, from, note.fileId) : state);
             return publishNoteToFeed(client, {
+                noteId: note.summary.id,
                 ydoc,
                 title: note.metadata.title,
                 summary,
@@ -301,7 +302,7 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
     }
 
     const shareRequestsOf = async (id: string) =>
-        (await connector.listRequests()).filter((stored) => stored.request.kind === 'share' && stored.request.noteId === id);
+        (await connector.listRequests()).requests.filter((stored) => stored.request.kind === 'share' && stored.request.noteId === id);
 
     return {
         loadGrants,

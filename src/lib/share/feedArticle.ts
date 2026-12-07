@@ -155,27 +155,36 @@ export async function buildFeedArticle(input: FeedArticleInput): Promise<BuiltFe
     };
 }
 
+/** The note a post was published from (#1543), kept on the post's content. */
+type SourcedArticle = Article & { sourceNoteId?: string };
+
+/** Whether `post` may be overwritten from note `noteId`: one it published, or one from before posts named their note. */
+export const isNotesPost = (post: HomebaseFile<SourcedArticle>, noteId: string) => (post.fileMetadata.appData.content.sourceNoteId ?? noteId) === noteId;
+
 /**
- * Publishes the article on the public channel and returns the post's global transit id. With
- * `feedPostId` (the post published before) it updates that post, replacing its payloads;
- * a post deleted on the feed meanwhile is published anew.
+ * Publishes note `noteId`'s article on the public channel and returns the post's global transit
+ * id. With `feedPostId` (the post published before) it updates that post, replacing its payloads;
+ * a post deleted on the feed meanwhile, or one another note published (a `feedPostId` an agent
+ * set), is never overwritten: the article is published anew.
  */
-export async function saveFeedPost(client: DotYouClient, article: BuiltFeedArticle, feedPostId?: string): Promise<string> {
+export async function saveFeedPost(client: DotYouClient, article: BuiltFeedArticle, noteId: string, feedPostId?: string): Promise<string> {
     const channelId = BlogConfig.PublicChannelId;
-    const existing = feedPostId ? await getPostByGlobalTransitId<Article>(client, channelId, feedPostId) : null;
+    const found = feedPostId ? await getPostByGlobalTransitId<SourcedArticle>(client, channelId, feedPostId) : null;
+    const existing = found && isNotesPost(found, noteId) ? found : null;
 
     let file: HomebaseFile<Article> | NewHomebaseFile<Article>;
     if (existing) {
-        const content = { ...existing.fileMetadata.appData.content, ...article.content };
+        const content = { ...existing.fileMetadata.appData.content, ...article.content, sourceNoteId: noteId };
         file = { ...existing, fileMetadata: { ...existing.fileMetadata, appData: { ...existing.fileMetadata.appData, content } } };
     } else {
-        const content: Article = {
+        const content: SourcedArticle = {
             id: getNewId(),
             channelId,
             type: 'Article',
             slug: '',
             reactAccess: true,
             ...article.content,
+            sourceNoteId: noteId,
         };
         file = {
             fileMetadata: { appData: { content, userDate: Date.now() } },

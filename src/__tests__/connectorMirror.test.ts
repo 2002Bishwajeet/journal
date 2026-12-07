@@ -21,8 +21,8 @@ import {
     upsertSyncRecord,
 } from '@/lib/db/queries';
 import { appendMarkdown, toMarkdown } from '@/lib/agent/editEngine';
-import { agentFields, EMPTY_INDEX, type AgentRequest, type ConnectorIndex } from '@/lib/agent/connector';
-import { coalesced, MERGE_ERROR, onConnectorPassRequest, requestConnectorPass, runConnectorPass, type ConnectorActions, type ConnectorCopy, type ConnectorStore } from '@/lib/agent/connectorMirror';
+import { agentFields, EMPTY_INDEX, EMPTY_STATE, MALFORMED_SHARE, type AgentRequest, type ConnectorIndex, type MirrorState } from '@/lib/agent/connector';
+import { coalesced, MAX_ACCESS_REQUESTS, MAX_SHARES_PER_PASS, REQUEST_TTL_MS, MERGE_ERROR, onConnectorPassRequest, requestConnectorPass, runConnectorPass, type ConnectorActions, type ConnectorCopy, type ConnectorStore } from '@/lib/agent/connectorMirror';
 import type { AgentGrants } from '@/lib/agent/grants';
 import type { StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
 import type { DocumentMetadata } from '@/types';
@@ -34,6 +34,7 @@ const OTHER = '10000000-0000-0000-0000-000000000003';
 const NOTE = '30000000-0000-0000-0000-000000000001';
 const LOCKED = '30000000-0000-0000-0000-000000000002';
 const MADE = '30000000-0000-0000-0000-000000000003';
+const BLOG = '10000000-0000-0000-0000-000000000004';
 
 const grants = (extra: Partial<AgentGrants> = {}): AgentGrants => ({ version: 1, folders: { [WORK]: 'write', [VAULT]: 'write' }, notes: {}, ...extra });
 
@@ -68,6 +69,8 @@ const localMarkdown = async (id: string) => {
 /** The connector drive in memory. */
 function fakeDrive() {
     let index: ConnectorIndex = EMPTY_INDEX;
+    let state: MirrorState = EMPTY_STATE;
+    let invalid: string[] = [];
     let tag = 0;
     const copies = new Map<string, { copy: ConnectorCopy; blob: Uint8Array }>();
     const images = new Map<string, Blob>();
@@ -75,6 +78,8 @@ function fakeDrive() {
     const written: string[] = [];
 
     const store: ConnectorStore = {
+        loadState: async () => ({ state, fileId: 'state-file', versionTag: 'sv' }),
+        saveState: async (next) => void (state = next),
         loadIndex: async () => ({ index, fileId: 'index-file', versionTag: 'iv' }),
         saveIndex: async (next) => void (index = next),
         listCopies: async () => [...copies.values()].map((c) => c.copy),
@@ -89,11 +94,16 @@ function fakeDrive() {
         deleteCopy: async (fileId) => {
             for (const [id, { copy }] of copies) if (copy.fileId === fileId) copies.delete(id);
         },
-        listRequests: async () => requests,
+        listRequests: async () => ({ requests, invalid }),
         saveRequest: async (request, fileId) => {
-            requests = fileId ? requests.map((r) => (r.fileId === fileId ? { fileId, request } : r)) : [...requests, { fileId: `req-${++tag}`, request }];
+            requests = fileId
+                ? requests.map((r) => (r.fileId === fileId ? { ...r, request } : r))
+                : [...requests, { fileId: `req-${++tag}`, created: Date.now(), request }];
         },
-        deleteRequest: async (fileId) => void (requests = requests.filter((r) => r.fileId !== fileId)),
+        deleteRequest: async (fileId) => {
+            requests = requests.filter((r) => r.fileId !== fileId);
+            invalid = invalid.filter((id) => id !== fileId);
+        },
     };
 
     /** What an agent's write over the MCP leaves: a new copy version with `markdown` appended and `fields` set. */
@@ -116,8 +126,13 @@ function fakeDrive() {
         written,
         agentWrite,
         index: () => index,
+        state: () => state,
+        /** What an agent with Write on the connector drive can do to the index. */
+        forgeIndex: (forged: ConnectorIndex) => void (index = forged),
         requests: () => requests,
-        addRequest: (request: AgentRequest) => void (requests = [...requests, { fileId: `req-${++tag}`, request }]),
+        invalid: () => invalid,
+        addInvalid: (fileId: string) => void (invalid = [...invalid, fileId]),
+        addRequest: (request: AgentRequest, created = Date.now()) => void (requests = [...requests, { fileId: `req-${++tag}`, created, request }]),
     };
 }
 
@@ -125,6 +140,8 @@ const fakeActions = (): ConnectorActions & { [K in keyof ConnectorActions]: Retu
     moveNote: vi.fn(async () => undefined),
     trashNote: vi.fn(async () => undefined),
     share: vi.fn(async () => undefined),
+    noteOnServer: vi.fn(async () => false),
+    isNotesFeedPost: vi.fn(async () => false),
 });
 
 beforeAll(async () => setTestDb(await createTestDatabase()));
@@ -135,6 +152,7 @@ beforeEach(async () => {
     await upsertFolder(WORK, 'Work');
     await upsertFolder(VAULT, 'Vault', false, true);
     await upsertFolder(OTHER, 'Other');
+    await upsertFolder(BLOG, 'Blog', true);
 });
 
 describe('connector pass: what the drive holds', () => {
@@ -148,7 +166,8 @@ describe('connector pass: what the drive holds', () => {
 
         expect([...drive.copies.keys()]).toEqual([NOTE]);
         expect(Object.keys(drive.index().notes)).toEqual([NOTE]);
-        expect(drive.index().notes[NOTE]).toMatchObject({ access: 'write', fileId: `file-${NOTE}`, source: 'v1' });
+        expect(drive.index().notes[NOTE]).toEqual({ access: 'write', fileId: `file-${NOTE}` });
+        expect(drive.state().notes[NOTE]).toMatchObject({ access: 'write', fileId: `file-${NOTE}`, source: 'v1' });
         // The locked folder isn't listed either
         expect(drive.index().folders.map((f) => f.id)).toEqual([WORK]);
     });
@@ -213,7 +232,7 @@ describe('connector pass: what the drive holds', () => {
         await upsertSyncRecord({ localId: NOTE, entityType: 'note', syncStatus: 'synced', remoteFileId: `file-${NOTE}`, versionTag: 'v2' });
         await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
         expect(drive.written).toEqual([NOTE, NOTE]);
-        expect(drive.index().notes[NOTE].source).toBe('v2');
+        expect(drive.state().notes[NOTE].source).toBe('v2');
     });
 });
 
@@ -275,7 +294,7 @@ describe("connector pass: agents' writes", () => {
         await addNote(NOTE, 'Plans', WORK);
         const drive = fakeDrive();
         await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
-        const copied = drive.index().notes[NOTE];
+        const copied = drive.state().notes[NOTE];
 
         drive.agentWrite(NOTE, 'Added by the agent');
         const agentCopy = drive.copies.get(NOTE)!;
@@ -289,7 +308,8 @@ describe("connector pass: agents' writes", () => {
         // Not written over with the original, and the index still holds the old copy's tag so the next pass retries
         expect(drive.copies.get(NOTE)).toBe(agentCopy);
         expect(drive.written).toEqual([NOTE]);
-        expect(drive.index().notes[NOTE]).toEqual({ ...copied, mergeError: MERGE_ERROR });
+        expect(drive.state().notes[NOTE]).toEqual({ ...copied, mergeError: MERGE_ERROR });
+        expect(drive.index().notes[NOTE]).toEqual({ access: 'write', fileId: `file-${NOTE}`, mergeError: MERGE_ERROR });
 
         drive.store.readCopy = readCopy;
         const { changed } = await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
@@ -445,5 +465,160 @@ describe('connector pass: run on arrival', () => {
         fail(new Error('network down'));
         await expect(first).rejects.toThrow('network down');
         expect(run).toHaveBeenCalledTimes(2);
+    });
+});
+
+/** Note `id`'s local doc with an image at `src`, as the owner pasted it. */
+async function addImage(id: string, src: string) {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.mergeUpdates(await getDocumentUpdates(id)));
+    const image = new Y.XmlElement('image');
+    image.setAttribute('src', src);
+    doc.getXmlFragment('prosemirror').push([image]);
+    await saveDocumentUpdate(id, Y.encodeStateAsUpdate(doc));
+}
+
+const imageSrcsOf = async (id: string) => {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.mergeUpdates(await getDocumentUpdates(id)));
+    return doc.getXmlFragment('prosemirror').toArray().flatMap((n) => (n instanceof Y.XmlElement && n.nodeName === 'image' ? [n.getAttribute('src')] : []));
+};
+
+describe('connector pass: what an agent can forge (#1543 security review)', () => {
+    it("never takes in an agent's note under the id of a note on the server this device hasn't pulled", async () => {
+        const drive = fakeDrive();
+        const actions = fakeActions();
+        actions.noteOnServer.mockResolvedValue(true);
+        drive.agentWrite(LOCKED, 'Overwrite the locked diary', { title: 'Diary' });
+
+        const { changed } = await runConnectorPass(drive.store, actions, grants(), HOST);
+
+        expect(changed).toBe(false);
+        expect(actions.noteOnServer).toHaveBeenCalledWith(LOCKED);
+        expect(await getSearchIndexEntry(LOCKED)).toBeNull();
+        expect(await getSyncRecord(LOCKED)).toBeNull();
+        expect(drive.copies.has(LOCKED)).toBe(false);
+    });
+
+    it('keeps its own record of the copies off the connector drive, and puts a forged index right', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const readOnly = grants({ notes: { [NOTE]: 'read' } });
+        await runConnectorPass(drive.store, fakeActions(), readOnly, HOST);
+        const published = drive.index();
+        expect(published.notes[NOTE]).not.toHaveProperty('copy');
+        expect(published.notes[NOTE]).not.toHaveProperty('base');
+
+        // The agent edits its read-only copy and marks it Read+write in the index
+        drive.agentWrite(NOTE, 'Sneaky edit', { title: 'Renamed' });
+        drive.forgeIndex({ ...published, notes: { [NOTE]: { access: 'write', fileId: `file-${NOTE}` } } });
+        await runConnectorPass(drive.store, fakeActions(), readOnly, HOST);
+
+        expect((await getSearchIndexEntry(NOTE))?.title).toBe('Plans');
+        expect(drive.copies.get(NOTE)?.copy.metadata.title).toBe('Plans');
+        expect(drive.index()).toEqual(published);
+    });
+
+    it('moves a note into a folder that makes it public only once the owner let agents share notes', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const actions = fakeActions();
+        const withBlog = (extra: Partial<AgentGrants> = {}) => grants({ folders: { [WORK]: 'write', [BLOG]: 'write' }, ...extra });
+        await runConnectorPass(drive.store, actions, withBlog(), HOST);
+
+        drive.agentWrite(NOTE, 'Publish me', { folderId: BLOG });
+        await runConnectorPass(drive.store, actions, withBlog(), HOST);
+        expect(actions.moveNote).not.toHaveBeenCalled();
+
+        drive.agentWrite(NOTE, 'Publish me, allowed', { folderId: BLOG });
+        await runConnectorPass(drive.store, actions, withBlog({ allowShareRequests: true }), HOST);
+        expect(actions.moveNote).toHaveBeenCalledWith(NOTE, BLOG);
+    });
+
+    it("takes an agent's feed post id only for a post this note published", async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const actions = fakeActions();
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+
+        drive.agentWrite(NOTE, 'Point at another post', { feedPostId: 'someone-elses-post' });
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+        expect(actions.isNotesFeedPost).toHaveBeenCalledWith(NOTE, 'someone-elses-post');
+        expect((await getSearchIndexEntry(NOTE))?.metadata.feedPostId).toBeUndefined();
+
+        actions.isNotesFeedPost.mockResolvedValue(true);
+        drive.agentWrite(NOTE, 'Published from the MCP', { feedPostId: 'its-own-post' });
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+        expect((await getSearchIndexEntry(NOTE))?.metadata.feedPostId).toBe('its-own-post');
+    });
+
+    it("drops an image an agent pointed at another file, and keeps the owner's own", async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        await addImage(NOTE, 'attachment://pasted-from-another-note/jrnl_img1');
+        const drive = fakeDrive();
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, drive.copies.get(NOTE)!.blob);
+        const stolen = new Y.XmlElement('image');
+        stolen.setAttribute('src', 'attachment://a-locked-notes-file/jrnl_img0');
+        doc.getXmlFragment('prosemirror').push([stolen]);
+        drive.copies.get(NOTE)!.blob = Y.encodeStateAsUpdate(doc);
+        drive.agentWrite(NOTE, 'With a picture');
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+
+        expect(await localMarkdown(NOTE)).toContain('With a picture');
+        expect(await imageSrcsOf(NOTE)).toEqual(['attachment://pasted-from-another-note/jrnl_img1']);
+    });
+});
+
+describe('connector pass: a flooded request queue (#1543 security review)', () => {
+    const share = { access: 'public' as const, by: 'agent:claude-ai', at: 1 };
+
+    it("deletes files that aren't requests and share requests older than a week", async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const actions = fakeActions();
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+        drive.addInvalid('junk-file');
+        drive.addRequest({ kind: 'share', noteId: NOTE, share, refused: 'The note is read-only for agents.' }, Date.now() - REQUEST_TTL_MS - 1);
+        drive.addRequest({ kind: 'share', noteId: NOTE, share }, Date.now() - REQUEST_TTL_MS - 1);
+
+        await runConnectorPass(drive.store, actions, grants({ allowShareRequests: true }), HOST);
+
+        expect(drive.invalid()).toEqual([]);
+        expect(drive.requests()).toEqual([]);
+        expect(actions.share).not.toHaveBeenCalled();
+    });
+
+    it('carries out at most MAX_SHARES_PER_PASS share requests a pass, and keeps MAX_ACCESS_REQUESTS access requests', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const actions = fakeActions();
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+        for (let i = 0; i < MAX_SHARES_PER_PASS + 5; i++) drive.addRequest({ kind: 'share', noteId: NOTE, share });
+        for (let i = 0; i < MAX_ACCESS_REQUESTS + 5; i++) drive.addRequest({ kind: 'access', folder: `F${i}`, access: 'read', by: 'agent:claude-ai', at: i });
+
+        const { accessRequests } = await runConnectorPass(drive.store, actions, grants({ allowShareRequests: true }), HOST);
+
+        expect(actions.share).toHaveBeenCalledTimes(MAX_SHARES_PER_PASS);
+        expect(accessRequests).toHaveLength(MAX_ACCESS_REQUESTS);
+        expect(drive.requests().filter((r) => r.request.kind === 'share')).toHaveLength(5);
+        expect(drive.requests().filter((r) => r.request.kind === 'access').map((r) => r.request.kind === 'access' && r.request.folder)).toEqual(
+            Array.from({ length: MAX_ACCESS_REQUESTS }, (_, i) => `F${i}`)
+        );
+    });
+
+    it('never runs a malformed share request; it is marked refused', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const actions = fakeActions();
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+        drive.addRequest({ kind: 'share', noteId: NOTE, share: { ...share, access: 'people' }, refused: MALFORMED_SHARE });
+
+        await runConnectorPass(drive.store, actions, grants({ allowShareRequests: true }), HOST);
+
+        expect(actions.share).not.toHaveBeenCalled();
+        expect(drive.requests()).toHaveLength(1);
     });
 });

@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { DrivePermissionType } from '@homebase-id/js-lib/core';
 import { mcpDriveRequests } from '../../mcp/config';
 import { buildAuthUrl } from '../../mcp/youauth';
-import { JOURNAL_CONNECTOR_DRIVE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
+import { CONNECTOR_DRIVE_REQUEST, JOURNAL_CONNECTOR_DRIVE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { FEED_DRIVE_REQUEST } from '@/lib/share/publishNoteToFeed';
 
 describe('the MCP grant (#1543)', () => {
@@ -12,6 +12,10 @@ describe('the MCP grant (#1543)', () => {
             { alias: JOURNAL_CONNECTOR_DRIVE.alias, permissions: [DrivePermissionType.Read, DrivePermissionType.Write] },
             { alias: FEED_DRIVE_REQUEST.alias, permissions: [DrivePermissionType.Write] },
         ]);
+    });
+
+    it('never lets the connector drive be read anonymously: every app token could read it then', () => {
+        expect(CONNECTOR_DRIVE_REQUEST.allowAnonymousRead).toBeFalsy();
     });
 
     it('sends Homebase no notes drive but the connector drive, and no ZK key request', async () => {

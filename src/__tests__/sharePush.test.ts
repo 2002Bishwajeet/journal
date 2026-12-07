@@ -112,6 +112,12 @@ describe('SharePushProvider.send', () => {
         expect(metadata.accessControlList).toEqual({ requiredSecurityGroup: SecurityGroupType.Owner });
     });
 
+    it('encrypts the share-event file: every app token reads the journal drive\'s unencrypted files (#1543)', async () => {
+        await send(['sam.dotyou.cloud']);
+        expect(upload()[2].isEncrypted).toBe(true);
+        expect(upload()[5]).toBe(true);
+    });
+
     it('never puts the note title in the push', async () => {
         await send(['sam.dotyou.cloud']);
         expect(JSON.stringify(upload())).not.toContain(TITLE);

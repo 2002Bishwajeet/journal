@@ -747,6 +747,8 @@ export class NotesDriveProvider {
      * the copy's images the note no longer has are deleted. `retarget`: the copy's attachment srcs
      * point at the copy's own file. `expected`: the copy's versionTag as the caller last read it
      * (null: no copy), so a write made to the copy since is never overwritten (throws COPY_CHANGED).
+     * `source`: the note's versionTag as this device has it, so a device that hasn't pulled the
+     * note's latest version (it may since be locked or ungranted) never copies it (throws SOURCE_CHANGED).
      * Resolves to the copy's file and new versionTag.
      */
     async copyTo(
@@ -756,13 +758,15 @@ export class NotesDriveProvider {
         metadata: DocumentMetadata,
         yjsBlob: Uint8Array | undefined,
         retarget: boolean,
-        expected?: string | null
+        expected?: string | null,
+        source?: string
     ): Promise<{ fileId: string; versionTag: string }> {
         const [existing, header] = await Promise.all([
             getFileHeaderByUniqueId<NoteFileContent>(this.#dotYouClient, target.#drive, uniqueId, { decrypt: false }),
             getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: false }),
         ]);
         if (!header) throw new Error(`Note ${uniqueId} not found`);
+        if (source !== undefined && header.fileMetadata.versionTag !== source) throw new Error('SOURCE_CHANGED');
         if (expected !== undefined && (existing?.fileMetadata.versionTag ?? null) !== expected) throw new Error('COPY_CHANGED');
         let copy: { fileId: string; versionTag: string; keys: string[]; keyHeader?: EncryptedKeyHeader };
         if (existing) {

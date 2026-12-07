@@ -216,9 +216,10 @@ export default function AgentAccessSection() {
     <div className="space-y-10">
       <div className="rounded-xl border bg-muted/30 px-4 py-3.5">
         <p className="text-sm leading-relaxed text-muted-foreground text-pretty">
-          Agents like Claude Code and Codex see nothing until you grant it here. Journal
-          copies what you grant to a drive of its own, and Homebase lets agents reach
-          nothing else.{" "}
+          Agents like Claude Code and Codex see no private note until you grant it here.
+          Journal copies what you grant to a drive of its own, and Homebase lets agents reach
+          only that, your public notes and your feed. An agent can publish to your feed, so
+          it can also change or delete the posts there.{" "}
           <a
             href="https://github.com/2002Bishwajeet/journal/tree/main/mcp#readme"
             target="_blank"

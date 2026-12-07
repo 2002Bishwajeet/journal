@@ -17,13 +17,18 @@ export function appOrigin(): string {
 /**
  * Write-only on the feed, for publish_to_feed (#1543). Posts are Anonymous on a drive that allows
  * anonymous reads, which every app reads anyway (odin-core's app permission context includes the
- * anonymous drives), so publishing and updating a post needs no Read.
+ * anonymous drives), so publishing and updating a post needs no Read. The grant is for the whole
+ * channel: a token holding it can also overwrite or delete the owner's other posts there.
  */
 export const MCP_FEED_DRIVE_REQUEST: TargetDriveAccessRequest = { ...FEED_DRIVE_REQUEST, permissions: [DrivePermissionType.Write] };
 
 /**
  * The MCP app's drives (#1543): Read+Write on the connector drive, which holds only the copies of
  * the notes the owner grants in Journal → Settings → Agent access, and Write on the feed. Nothing
- * on the journal drive or the zero-knowledge drive, and no ZK key: Homebase keeps the MCP to these.
+ * on the journal drive or the zero-knowledge drive, and no ZK key. Homebase still gives every app
+ * token Read on drives that allow anonymous reads, the journal drive among them: there the MCP can
+ * read public notes and any other unencrypted file, by design, and the server refuses it every
+ * encrypted file (it has no storage key for them). So the app encrypts every non-public file it
+ * writes to the journal drive.
  */
 export const mcpDriveRequests: TargetDriveAccessRequest[] = [CONNECTOR_DRIVE_REQUEST, MCP_FEED_DRIVE_REQUEST];

@@ -12,9 +12,19 @@ import { setNoteShared } from '@/hooks/useFolderSharing';
 import { openSettings } from '@/hooks/useSettingsOpener';
 import { useHasWriteAccess } from '@/hooks/securityContext/useHasWriteAccess';
 import { getNotesByIds } from '@/lib/db';
-import { JOURNAL_CONNECTOR_DRIVE } from '@/lib/homebase/config';
+import { getFileHeaderByUniqueId } from '@homebase-id/js-lib/core';
+import { BlogConfig, getPostByGlobalTransitId, type Article } from '@homebase-id/js-lib/public';
+import { JOURNAL_CONNECTOR_DRIVE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
+import { isZkEnabled } from '@/lib/homebase/zk';
 import { ConnectorDriveProvider, type StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
-import { coalesced, createConnectorStore, onConnectorPassRequest, runConnectorPass, type ConnectorActions } from '@/lib/agent/connectorMirror';
+import {
+    coalesced,
+    createConnectorStore,
+    MAX_ACCESS_REQUESTS,
+    onConnectorPassRequest,
+    runConnectorPass,
+    type ConnectorActions,
+} from '@/lib/agent/connectorMirror';
 import { agentDisplayName } from '@/lib/agent/attribution';
 import { requestedFolder } from '@/lib/agent/connector';
 import { findOrCreateFolderByName } from '@/hooks/useFolders';
@@ -44,8 +54,9 @@ export const describeAccessRequest = (request: Extract<StoredRequest['request'],
 export function useAgentConnector(): void {
     const client = useDotYouClientContext();
     const queryClient = useQueryClient();
-    const { grants, isLoaded } = useAgentGrants();
     const hasDrive = useHasWriteAccess(JOURNAL_CONNECTOR_DRIVE);
+    // Not loaded until the app may use the connector drive: nothing to keep in step before then
+    const { grants, isLoaded } = useAgentGrants({ enabled: hasDrive === true });
     const { lastSyncedAt, sync, syncNote } = useSyncService();
     const { share, revoke } = useNoteCollaboration();
     const moveNote = useMoveNote();
@@ -75,6 +86,14 @@ export function useAgentConnector(): void {
             const result = await share(id, targetsFromAccess(entries, (circleId) => circles.find((c) => c.id === circleId)?.name ?? circleId));
             return result.shared ? undefined : "Journal couldn't share the note.";
         },
+        noteOnServer: async (id) => {
+            const drives = isZkEnabled() ? [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE] : [JOURNAL_DRIVE];
+            const found = await Promise.all(drives.map((drive) => getFileHeaderByUniqueId(client, drive, id, { decrypt: false })));
+            return found.some((header) => header !== null);
+        },
+        isNotesFeedPost: async (id, postId) =>
+            (await getPostByGlobalTransitId<Article & { sourceNoteId?: string }>(client, BlogConfig.PublicChannelId, postId))?.fileMetadata.appData.content
+                .sourceNoteId === id,
     };
     const pass = async () => {
         try {
@@ -117,7 +136,7 @@ export function useAgentAccessRequests(folders: readonly Folder[]) {
     const { syncFolder } = useSyncService();
     const { data } = useQuery({
         queryKey: AGENT_REQUESTS_QUERY_KEY,
-        queryFn: async () => (await new ConnectorDriveProvider(client).listRequests()).filter((r) => r.request.kind === 'access'),
+        queryFn: async () => (await new ConnectorDriveProvider(client).listRequests()).requests.filter((r) => r.request.kind === 'access').slice(0, MAX_ACCESS_REQUESTS),
         enabled: !!hasDrive,
     });
     const decline = async (fileId: string) => {

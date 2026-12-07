@@ -271,8 +271,11 @@ your private notes drive; this server holds no zero-knowledge key. The Journal a
 notes you grant to the agent notes drive, never a locked note or a note in a locked folder, and
 deletes a copy when you take the grant back. A note you made read-only is a read-only copy:
 Journal drops an agent's edits to it. So an agent that reads these credentials reaches the
-copies, not the rest of your notes. If you think they have leaked, remove the app in the owner
-console (**Apps → Journal MCP**).
+copies, not the rest of your notes. Like every Homebase app, the credentials can also read what
+is public anyway: your public notes and posts. The feed grant covers your whole public channel,
+so they can also change or delete the posts there. Every agent you connect shares this one app
+registration, so Journal can't tell agents apart or give them different access. If you think the
+credentials have leaked, remove the app in the owner console (**Apps → Journal MCP**).
 
 ## What the markdown can contain
 

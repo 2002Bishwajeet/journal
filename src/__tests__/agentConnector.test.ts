@@ -9,7 +9,11 @@ import {
     planMirror,
     requestedFolder,
     shareRefusal,
+    parseState,
+    publicIndex,
     EMPTY_INDEX,
+    EMPTY_STATE,
+    MALFORMED_SHARE,
 } from '@/lib/agent/connector';
 import type { AgentGrants } from '@/lib/agent/grants';
 
@@ -69,14 +73,48 @@ describe('the index', () => {
     });
 });
 
+describe("the app's own state", () => {
+    const copy = { access: 'write' as const, fileId: 'f', source: 's', copy: 'c', base: { title: 'T', tags: [], folderId: 'work', archivalStatus: 0 }, mergeError: 'E' };
+
+    it('publishes only access, file and merge error to the MCP', () => {
+        const index = publicIndex([], { version: 1, notes: { n: copy } }, true);
+        expect(index).toEqual({ version: 1, folders: [], notes: { n: { access: 'write', fileId: 'f', mergeError: 'E' } }, allowShareRequests: true });
+    });
+
+    it('reads anything malformed as empty and drops entries without their versionTags', () => {
+        expect(parseState(null)).toEqual(EMPTY_STATE);
+        expect(parseState({ version: 1, notes: { n: copy, bad: { access: 'write', fileId: 'f' } } })).toEqual({ version: 1, notes: { n: copy } });
+    });
+});
+
 describe('requests', () => {
     it('parses share and access requests, and nothing else', () => {
         const share = { access: 'public', by: 'agent:x', at: 1 };
         expect(parseRequest({ kind: 'share', noteId: 'n', share })).toEqual({ kind: 'share', noteId: 'n', share });
-        expect(parseRequest({ kind: 'share', noteId: 'n', share: { ...share, access: 'everyone' } })).toBeNull();
+        expect(parseRequest({ kind: 'share', noteId: 'n', share: { ...share, access: 'everyone' } })).toMatchObject({ refused: MALFORMED_SHARE });
+        expect(parseRequest({ kind: 'share', share })).toBeNull();
         expect(parseRequest({ kind: 'access', folder: ' Work ', access: 'read', by: 'agent:x', at: 2 })).toEqual({ kind: 'access', folder: 'Work', access: 'read', by: 'agent:x', at: 2 });
         expect(parseRequest({ kind: 'access', folder: 'Work', access: 'none', by: 'agent:x' })).toBeNull();
         expect(parseRequest({ kind: 'grant', folder: 'Work' })).toBeNull();
+    });
+
+    it('marks a malformed share request refused instead of failing on it every pass (#1543)', () => {
+        const people = (entries: unknown) => parseRequest({ kind: 'share', noteId: 'n', share: { access: 'people', by: 'agent:x', at: 1, with: entries } });
+        const valid = [
+            { kind: 'person', id: 'sam.dotyou.cloud', role: 'editor' },
+            { kind: 'circle', id: 'Friends', role: 'viewer' },
+        ];
+        expect(people(valid)).not.toHaveProperty('refused');
+        for (const bad of [
+            'sam.dotyou.cloud',
+            [{ kind: 'person', id: 'not an identity', role: 'viewer' }],
+            [{ kind: 'person', id: 'sam.dotyou.cloud', role: 'owner' }],
+            [{ kind: 'group', id: 'x', role: 'viewer' }],
+            [{ kind: 'circle', id: '  ', role: 'viewer' }],
+            [null],
+        ]) {
+            expect(people(bad)).toMatchObject({ kind: 'share', noteId: 'n', refused: MALFORMED_SHARE });
+        }
     });
 
     it('finds the folder an access request names, ignoring case', () => {

@@ -55,13 +55,14 @@ export function buildNoteRows(
  * Agent-access grants for the current identity: load from JOURNAL_DRIVE, and mutate
  * folder/note grants with an optimistic cache update that rolls back on failure.
  */
-export function useAgentGrants() {
+export function useAgentGrants({ enabled = true }: { enabled?: boolean } = {}) {
     const client = useDotYouClientContext();
     const queryClient = useQueryClient();
 
     const { data } = useQuery<AgentGrantsQueryData>({
         queryKey: AGENT_GRANTS_QUERY_KEY,
         queryFn: () => new AgentGrantsDriveProvider(client).load(),
+        enabled,
     });
 
     const grants = data?.grants ?? EMPTY_GRANTS;

@@ -183,7 +183,7 @@ describe('saveFeedPost', () => {
     });
 
     it('creates a public post on the default public channel', async () => {
-        expect(await saveFeedPost(client, built)).toBe('post-new');
+        expect(await saveFeedPost(client, built, 'note-1')).toBe('post-new');
 
         const [, file, odinId, channelId] = mockSavePost.mock.calls[0];
         expect(mockGetPost).not.toHaveBeenCalled();
@@ -191,7 +191,7 @@ describe('saveFeedPost', () => {
         expect(channelId).toBe(BlogConfig.PublicChannelId);
         expect(file.fileId).toBeUndefined();
         expect(file.serverMetadata.accessControlList).toEqual({ requiredSecurityGroup: SecurityGroupType.Anonymous });
-        expect(file.fileMetadata.appData.content).toMatchObject({ type: 'Article', channelId: BlogConfig.PublicChannelId, caption: 'T', slug: 't' });
+        expect(file.fileMetadata.appData.content).toMatchObject({ type: 'Article', channelId: BlogConfig.PublicChannelId, caption: 'T', slug: 't', sourceNoteId: 'note-1' });
     });
 
     it('updates the post published before instead of creating one', async () => {
@@ -203,18 +203,29 @@ describe('saveFeedPost', () => {
         // An update response need not carry the post's global transit id
         mockSavePost.mockResolvedValue({ newVersionTag: 'v2' });
 
-        expect(await saveFeedPost(client, built, 'post-1')).toBe('post-1');
+        expect(await saveFeedPost(client, built, 'note-1', 'post-1')).toBe('post-1');
 
         const [, file] = mockSavePost.mock.calls[0];
         expect(mockGetPost).toHaveBeenCalledWith(client, BlogConfig.PublicChannelId, 'post-1');
         expect(file.fileId).toBe('post-file');
         expect(file.fileMetadata.versionTag).toBe('v1');
-        expect(file.fileMetadata.appData.content).toMatchObject({ id: 'p', slug: 'old-slug', caption: 'T' });
+        expect(file.fileMetadata.appData.content).toMatchObject({ id: 'p', slug: 'old-slug', caption: 'T', sourceNoteId: 'note-1' });
+    });
+
+    it("never overwrites a post another note published: a feedPostId an agent set publishes anew (#1543)", async () => {
+        mockGetPost.mockResolvedValue({
+            fileId: 'other-post-file',
+            fileMetadata: { versionTag: 'v1', appData: { content: { id: 'p', slug: 'theirs', caption: 'Theirs', type: 'Article', sourceNoteId: 'note-2' } } },
+            serverMetadata: { accessControlList: { requiredSecurityGroup: SecurityGroupType.Anonymous } },
+        });
+
+        expect(await saveFeedPost(client, built, 'note-1', 'post-of-note-2')).toBe('post-new');
+        expect(mockSavePost.mock.calls[0][1].fileId).toBeUndefined();
     });
 
     it('publishes anew when the earlier post is gone from the feed', async () => {
         mockGetPost.mockResolvedValue(null);
-        expect(await saveFeedPost(client, built, 'deleted-post')).toBe('post-new');
+        expect(await saveFeedPost(client, built, 'note-1', 'deleted-post')).toBe('post-new');
         expect(mockSavePost.mock.calls[0][1].fileId).toBeUndefined();
     });
 });
