@@ -1,6 +1,6 @@
-import type { DotYouClient } from '@homebase-id/js-lib/core';
+import type { DotYouClient, TargetDrive } from '@homebase-id/js-lib/core';
 import { stringGuidsEqual } from '@homebase-id/js-lib/helpers';
-import { JOURNAL_APP_ID, JOURNAL_DRIVE } from './config';
+import { JOURNAL_APP_ID, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from './config';
 
 /** The circle Journal owns for the people its notes are shared with: Read, Write, React, Comment. */
 export const SHARE_CIRCLE_SLUG = 'journal-shares';
@@ -8,10 +8,18 @@ export const SHARE_CIRCLE_SLUG = 'journal-shares';
 export const READ_CIRCLE_SLUG = 'journal-read';
 /** The circle Journal owns for the people named on a note as viewers (#897): Read only. */
 export const VIEWER_CIRCLE_SLUG = 'journal-viewer';
+/**
+ * Private Share (#1542): a share row only narrows what its circle's members hold on the drive, so the
+ * people a private note is shared with get the private drive through these: editors Read and Write,
+ * viewers Read. Without a row for them they read nothing on it.
+ */
+export const PRIVATE_EDITOR_CIRCLE_SLUG = 'jrnl-zk-edit';
+export const PRIVATE_VIEWER_CIRCLE_SLUG = 'jrnl-zk-view';
 
 // DrivePermission flags: Read 1, Write 2, React 4, Comment 8
 const ALL_PERMISSIONS = 15;
 const READ_PERMISSION = 1;
+const READ_WRITE_PERMISSION = 3;
 
 export interface ShareCircle {
     circleId: string;
@@ -66,15 +74,62 @@ export class ShareCircleProvider {
         return `${this.#client.getRoot()}/api/v2/connections/circles/${path}`;
     }
 
-    async #create(slug: string, name: string, permission: number, description = 'People you share Journal notes with'): Promise<string> {
+    async #create(
+        slug: string,
+        name: string,
+        permission: number,
+        description = 'People you share Journal notes with',
+        drive: TargetDrive = JOURNAL_DRIVE,
+    ): Promise<string> {
         const { data } = await this.#http().post<string>(this.#url('create'), {
             name,
             slug,
             description,
-            driveGrants: [{ permissionedDrive: { drive: JOURNAL_DRIVE, permission } }],
+            driveGrants: [{ permissionedDrive: { drive, permission } }],
             permissions: { keys: [] },
         });
         return data;
+    }
+
+    /** The private drive's circle for editors or viewers (#1542); found by slug once it exists. */
+    #privateCircle(role: 'editors' | 'viewers'): Promise<string> {
+        return role === 'editors'
+            ? this.#create(PRIVATE_EDITOR_CIRCLE_SLUG, 'Journal private editors', READ_WRITE_PERMISSION,
+                'People who can edit private Journal notes you share with them', JOURNAL_PRIVATE_DRIVE)
+            : this.#create(PRIVATE_VIEWER_CIRCLE_SLUG, 'Journal private viewers', READ_PERMISSION,
+                'People who can read private Journal notes you share with them', JOURNAL_PRIVATE_DRIVE);
+    }
+
+    /** Adds editors and viewers of private notes to the private drive's circles, as {@link enroll} does (#1542). */
+    async enrollPrivate(editors: string[], viewers: string[]): Promise<EnrollResult[]> {
+        return [
+            ...(editors.length > 0 ? await this.#add(await this.#privateCircle('editors'), editors) : []),
+            ...(viewers.length > 0 ? await this.#add(await this.#privateCircle('viewers'), viewers) : []),
+        ];
+    }
+
+    /** Removes each person from the private drive's editors' or viewers' circle, as {@link unenroll} does. */
+    async unenrollPrivate(odinIds: string[], role: 'editors' | 'viewers'): Promise<void> {
+        await this.#remove(await this.#privateCircle(role), odinIds);
+    }
+
+    /**
+     * The person's own circle, which a private note is shared with them through (#1542): an individual
+     * circle (one member, no grant of its own), found again by a slug made from their odinId.
+     */
+    async personalCircle(odinId: string): Promise<string> {
+        const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(odinId.toLowerCase()));
+        const hex = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+        const { data: circleId } = await this.#http().post<string>(this.#url('create'), {
+            name: odinId,
+            // A slug is at most 14 characters
+            slug: `i${hex.slice(0, 13)}`,
+            designation: 'individual',
+            driveGrants: [],
+            permissions: { keys: [] },
+        });
+        await this.#http().post(this.#url('add'), { circleId, odinId });
+        return circleId;
     }
 
     async #circles(): Promise<CircleWithMembers[]> {

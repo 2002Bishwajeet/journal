@@ -1,7 +1,7 @@
 /**
  * #1542: a note on the zero-knowledge drive is shared through Private Share. The owner shares it
- * with circles (editors' circles with Write), seals each circle's key to its members and withdraws
- * a dropped circle's share; a member reads it over peer from the owner's zero-knowledge drive and
+ * with each person through their own circle (editors with Write), seals that circle's key to them and
+ * withdraws every other share; a member reads it over peer from the owner's zero-knowledge drive and
  * patches it through the share. A note on the journal drive keeps the ACL model (mixed versions).
  * The SDK calls are stubbed; the provider is real.
  */
@@ -15,6 +15,8 @@ const sdk = vi.hoisted(() => ({
     deleteFile: vi.fn(),
     shareFiles: vi.fn(),
     withdrawShare: vi.fn(),
+    getShares: vi.fn(),
+    personalCircle: vi.fn(),
     sealCircleKeyToMembers: vi.fn(),
     getUnsealedCircleMembers: vi.fn(),
     decryptKeyHeaderOverPeer: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock('@homebase-id/js-lib/core', async (importOriginal) => ({
     deleteFile: sdk.deleteFile,
     shareFiles: sdk.shareFiles,
     withdrawShare: sdk.withdrawShare,
+    getShares: sdk.getShares,
     sealCircleKeyToMembers: sdk.sealCircleKeyToMembers,
     getUnsealedCircleMembers: sdk.getUnsealedCircleMembers,
     decryptKeyHeaderOverPeer: sdk.decryptKeyHeaderOverPeer,
@@ -42,6 +45,9 @@ vi.mock('@homebase-id/js-lib/peer', async (importOriginal) => ({
     getFileHeaderOverPeerByUniqueId: sdk.getFileHeaderOverPeerByUniqueId,
     getPayloadBytesOverPeer: sdk.getPayloadBytesOverPeer,
     getContentFromHeaderOrPayloadOverPeer: sdk.getContentFromHeaderOrPayloadOverPeer,
+}));
+vi.mock('@/lib/homebase/ShareCircleProvider', () => ({
+    ShareCircleProvider: class { personalCircle = sdk.personalCircle; },
 }));
 vi.mock('@/lib/homebase/InvitationDriveProvider', () => ({
     InvitationDriveProvider: class { deleteInvitation = vi.fn(); },
@@ -55,6 +61,7 @@ import {
     JOURNAL_PRIVATE_DRIVE_SLUG,
 } from '@/lib/homebase/config';
 import type { DocumentMetadata } from '@/types';
+import { serializeKeyHeader } from '@/lib/utils';
 
 const NOTE_ID = '15421542-1542-4154-8154-000000000001';
 const HOST = 'me.dotyou.cloud';
@@ -92,52 +99,72 @@ beforeEach(() => {
     sdk.getUnsealedCircleMembers.mockResolvedValue([]);
     sdk.sealCircleKeyToMembers.mockResolvedValue([]);
     sdk.decryptKeyHeaderOverPeer.mockResolvedValue(SHARE_KEY_HEADER);
+    sdk.getShares.mockResolvedValue([]);
+    sdk.personalCircle.mockImplementation(async (odinId: string) => `circle-of-${odinId}`);
 });
 
 describe('owner: sharing a note on the zero-knowledge drive', () => {
     const zk = () => new NotesDriveProvider(client, JOURNAL_PRIVATE_DRIVE);
 
-    it('keeps the ACL Owner, shares with editors with Write and viewers with Read, and seals each key', async () => {
+    it('keeps the ACL Owner, shares with each person through their own circle, editors with Write, and seals each key', async () => {
         const file = header({});
         sdk.getFileHeaderByUniqueId.mockResolvedValue(file);
 
-        await zk().makeNoteCollaborative(NOTE_ID, share, HOST);
+        await zk().makeNoteCollaborative(NOTE_ID, { ...share, odinIds: ['ann.id'] }, HOST);
 
         expect(lastPatch().uploadMetadata.accessControlList).toEqual(OWNER_ONLY);
-        expect(sdk.shareFiles).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, [file], 'editors', DrivePermissionType.Read | DrivePermissionType.Write);
-        expect(sdk.shareFiles).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, [file], 'viewers', DrivePermissionType.Read);
-        expect(sdk.sealCircleKeyToMembers).toHaveBeenCalledWith(client, 'editors', JOURNAL_APP_SLUG, JOURNAL_PRIVATE_DRIVE_SLUG);
-        expect(sdk.sealCircleKeyToMembers).toHaveBeenCalledWith(client, 'viewers', JOURNAL_APP_SLUG, JOURNAL_PRIVATE_DRIVE_SLUG);
+        // Never the owner's own circles, which the server refuses to share with
+        expect(sdk.shareFiles.mock.calls.map((call) => [call[3], call[4]])).toEqual([
+            ['circle-of-sam.id', DrivePermissionType.Read | DrivePermissionType.Write],
+            ['circle-of-ann.id', DrivePermissionType.Read],
+            ['circle-of-pip.id', DrivePermissionType.Read],
+        ]);
+        expect(sdk.shareFiles).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, [file], 'circle-of-sam.id', expect.any(Number));
+        expect(sdk.sealCircleKeyToMembers).toHaveBeenCalledWith(client, 'circle-of-sam.id', JOURNAL_APP_SLUG, JOURNAL_PRIVATE_DRIVE_SLUG);
+        expect(sdk.sealCircleKeyToMembers).toHaveBeenCalledTimes(3);
         expect(sdk.withdrawShare).not.toHaveBeenCalled();
     });
 
-    it('gives a circle in both lists Write once', async () => {
+    it('gives the people the drive (beforeInvite) before any share, which the server needs first', async () => {
         sdk.getFileHeaderByUniqueId.mockResolvedValue(header({}));
+        const beforeInvite = vi.fn();
 
-        await zk().makeNoteCollaborative(NOTE_ID, { ...share, viewerCircleIds: ['editors'] }, HOST);
+        await zk().makeNoteCollaborative(NOTE_ID, share, HOST, undefined, beforeInvite);
 
-        expect(sdk.shareFiles).toHaveBeenCalledTimes(1);
-        expect(sdk.shareFiles.mock.calls[0][3]).toBe('editors');
-        expect(sdk.shareFiles.mock.calls[0][4]).toBe(DrivePermissionType.Read | DrivePermissionType.Write);
+        expect(beforeInvite.mock.invocationCallOrder[0]).toBeLessThan(sdk.shareFiles.mock.invocationCallOrder[0]);
     });
 
-    it('withdraws the share of a circle no longer named', async () => {
-        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({ isCollaborative: true, circleIds: ['editors', 'gone'], viewerCircleIds: ['viewers'] }));
+    it('shares with someone who edits and views once, with Write, and never with the owner', async () => {
+        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({}));
+
+        await zk().makeNoteCollaborative(NOTE_ID, { ...share, recipients: ['sam.id', HOST], odinIds: ['sam.id'], viewerRecipients: [] }, HOST);
+
+        expect(sdk.shareFiles.mock.calls.map((call) => [call[3], call[4]])).toEqual([
+            ['circle-of-sam.id', DrivePermissionType.Read | DrivePermissionType.Write],
+        ]);
+    });
+
+    it('withdraws every other share of the file', async () => {
+        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({ isCollaborative: true }));
+        sdk.getShares.mockResolvedValue([{ circleId: 'circle-of-sam.id' }, { circleId: 'circle-of-gone.id' }]);
 
         await zk().makeNoteCollaborative(NOTE_ID, share, HOST);
 
         expect(sdk.withdrawShare).toHaveBeenCalledTimes(1);
-        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'gone');
+        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'circle-of-gone.id');
     });
 
-    it('returns the members the circles\' keys could not be sealed to yet, once each', async () => {
+    it('returns the people the key could not be sealed to yet, and those it could not share with', async () => {
         sdk.getFileHeaderByUniqueId.mockResolvedValue(header({}));
         sdk.getUnsealedCircleMembers.mockImplementation(async (_c: unknown, circleId: string) =>
-            circleId === 'editors' ? ['sam.id', 'pip.id'] : ['pip.id']);
+            circleId === 'circle-of-pip.id' ? ['pip.id'] : []);
+        // sam.id, the first
+        sdk.shareFiles.mockRejectedValueOnce(new Error('refused'));
 
-        const { unsealed } = await zk().makeNoteCollaborative(NOTE_ID, share, HOST);
+        const { unsealed, failed } = await zk().makeNoteCollaborative(NOTE_ID, share, HOST);
 
-        expect(unsealed).toEqual(['sam.id', 'pip.id']);
+        expect(unsealed).toEqual(['pip.id']);
+        expect(failed).toEqual(['sam.id']);
         expect(sdk.getUnsealedCircleMembers.mock.invocationCallOrder[0])
             .toBeGreaterThan(sdk.sealCircleKeyToMembers.mock.invocationCallOrder[0]);
     });
@@ -152,14 +179,15 @@ describe('owner: sharing a note on the zero-knowledge drive', () => {
         expect(sdk.deleteFile).toHaveBeenCalledWith(client, JOURNAL_DRIVE, 'public-copy');
     });
 
-    it('withdraws every circle\'s share on revoke, and keeps the ACL Owner', async () => {
-        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({ isCollaborative: true, circleIds: ['editors'], viewerCircleIds: ['viewers'] }));
+    it('withdraws every share on revoke, and keeps the ACL Owner', async () => {
+        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({ isCollaborative: true, circleIds: ['editors'], recipients: ['sam.id'] }));
+        sdk.getShares.mockResolvedValue([{ circleId: 'circle-of-sam.id' }, { circleId: 'circle-of-pip.id' }]);
 
         await zk().revokeNoteCollaboration(NOTE_ID, HOST, ['sam.id'], 'folder-1');
 
         expect(lastPatch().uploadMetadata.accessControlList).toEqual(OWNER_ONLY);
-        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'editors');
-        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'viewers');
+        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'circle-of-sam.id');
+        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'circle-of-pip.id');
     });
 
     it('pushes an edit of a shared note with the ACL still Owner', async () => {
@@ -181,6 +209,7 @@ describe('owner: sharing a note on the journal drive (mixed versions)', () => {
             circleIdList: ['editors', 'viewers'],
         });
         expect(sdk.shareFiles).not.toHaveBeenCalled();
+        expect(sdk.personalCircle).not.toHaveBeenCalled();
         expect(sdk.sealCircleKeyToMembers).not.toHaveBeenCalled();
     });
 
@@ -252,5 +281,12 @@ describe('member: a note shared with the host', () => {
         expect(keyHeader).toBe(ZK_KEY_HEADER);
         expect(options).toBeUndefined();
         expect(instructions).toMatchObject({ file: { targetDrive: JOURNAL_DRIVE } });
+    });
+});
+
+describe('member: key headers kept in the sync record', () => {
+    it('never stores an opened key header, which a peer websocket notification carries', () => {
+        expect(serializeKeyHeader(SHARE_KEY_HEADER as never)).toBeUndefined();
+        expect(serializeKeyHeader(ZK_KEY_HEADER as never)).toContain('encryptedAesKey');
     });
 });

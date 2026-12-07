@@ -9,6 +9,7 @@ import {
     getThumbBytes,
     getContentFromHeaderOrPayload,
     decryptKeyHeaderOverPeer,
+    getShares,
     getUnsealedCircleMembers,
     sealCircleKeyToMembers,
     shareFiles,
@@ -33,7 +34,7 @@ import {
     getFileHeaderOverPeerByUniqueId,
     getPayloadBytesOverPeer,
 } from '@homebase-id/js-lib/peer';
-import { drivesEqual, getRandom16ByteArray, tryJsonParse } from '@homebase-id/js-lib/helpers';
+import { drivesEqual, getRandom16ByteArray, stringGuidsEqual, tryJsonParse } from '@homebase-id/js-lib/helpers';
 import { GetProfileCard } from '@homebase-id/js-lib/public';
 import {
     JOURNAL_DRIVE,
@@ -60,6 +61,7 @@ import { noteAcl, noteAppData, noteFileContent } from './noteUploadMetadata';
 import { buildContentPayloads, buildImagePayload } from './noteImagePayloads';
 import { retargetAttachments } from '@/lib/yjs/imageRefs';
 import { InvitationDriveProvider } from './InvitationDriveProvider';
+import { ShareCircleProvider } from './ShareCircleProvider';
 
 export interface ImageUploadData {
     file: Blob;
@@ -67,9 +69,6 @@ export interface ImageUploadData {
     /** Set where thumbnails can't be drawn (no canvas); see buildImagePayload. */
     naturalSize?: ImageSize;
 }
-
-/** The circles a note's content says it is shared with, editors' and viewers'. */
-const sharedCircles = (content: NoteFileContent) => [...(content.circleIds ?? []), ...(content.viewerCircleIds ?? [])];
 
 /** A card with no keys is left out of the public header content entirely. */
 const nonEmptyCard = (card: PublicCard): PublicCard | undefined =>
@@ -98,7 +97,7 @@ function isCardImageCurrent(header: HomebaseFile<NoteFileContent>, from: CardIma
  *
  * On the zero-knowledge drive (#1540) a note is always encrypted and Owner-only, its tags stay
  * in the encrypted content only, and a public note gets a public copy on the journal drive. It is
- * shared with people through Private Share (#1542): circles, each with its own key.
+ * shared with people through Private Share (#1542): each person's own circle, with its own key.
  */
 export class NotesDriveProvider {
     #dotYouClient: DotYouClient;
@@ -1097,14 +1096,14 @@ export class NotesDriveProvider {
      * Share a note with circles (editors or viewers) and named people (viewers, #897), or
      * change who an existing share names. Changes ACL to Connected with those lists; the
      * note stays in `folderId` (#682). On the zero-knowledge drive it is shared with the circles
-     * through Private Share instead (#1542, see #shareWithCircles).
+     * through Private Share instead (#1542, see #shareWithPeople).
      *
      * @param uniqueId - The unique ID of the note
      * @param share - Circles and people to grant access, the circles' members, and the note's folder
      * @param editorOdinId - OdinId of the user making this change
      * @param fileId - The note's remote fileId, when known (see #rewriteNoteHeader)
      * @param beforeInvite - Runs after the ACL upload (gives recipients drive access, #730)
-     * @returns The new version tag after update, and on the zero-knowledge drive the members who can't open it yet
+     * @returns The new version tag after update, and on the zero-knowledge drive the people who can't open it yet
      */
     async makeNoteCollaborative(
         uniqueId: string,
@@ -1119,7 +1118,7 @@ export class NotesDriveProvider {
         editorOdinId: string,
         fileId?: string,
         beforeInvite?: () => Promise<void>
-    ): Promise<{ versionTag: string; unsealed?: string[] }> {
+    ): Promise<{ versionTag: string; unsealed?: string[]; failed?: string[] }> {
         let before = {} as NoteFileContent;
         const result = await this.#rewriteNoteHeader(uniqueId, {
             fileId,
@@ -1147,39 +1146,57 @@ export class NotesDriveProvider {
             ensureEncrypted: true,
             errorMessage: 'Failed to make note collaborative',
         });
-        let unsealed: string[] | undefined;
-        if (this.#zk) {
-            // Shared with people, it is no longer public: its public copy goes
-            if (before.isPublic) await this.#deletePublicCopy(uniqueId);
-            unsealed = await this.#shareWithCircles(uniqueId, fileId, circleIds, viewerCircleIds, sharedCircles(before));
-        }
+        // Shared with people, a note on the zero-knowledge drive is no longer public: its public copy goes
+        if (this.#zk && before.isPublic) await this.#deletePublicCopy(uniqueId);
 
         // No invite file is sent any more (#747): recipients find the note by pull and push.
+        // On the zero-knowledge drive this gives them the drive, which a share row needs first.
         await beforeInvite?.();
+        if (!this.#zk) return result;
 
-        return { ...result, unsealed };
+        const editors = recipients.filter((r) => r !== editorOdinId);
+        const viewers = [...new Set([...odinIds, ...viewerRecipients])].filter((v) => v !== editorOdinId && !editors.includes(v));
+        return { ...result, ...(await this.#shareWithPeople(uniqueId, fileId, editors, viewers)) };
     }
 
     /**
-     * Private Share (#1542): the note is shared with each circle, its editors' circles with Write, and
-     * each circle's key is sealed to its members; a circle shared `before` and no longer named loses
-     * its share. Returns the members the key couldn't be sealed to: they haven't turned on private notes.
+     * Private Share (#1542): the note is shared with each person through their own circle (the server
+     * shares only with the app's circles, never the owner's), editors with Write and viewers Read only,
+     * and that circle's key is sealed to them; everyone else's share is withdrawn. Returns the people
+     * the key couldn't be sealed to (they haven't turned on private notes) and those it couldn't be
+     * shared with at all.
      */
-    async #shareWithCircles(uniqueId: string, fileId: string | undefined, editors: string[], viewers: string[], before: string[]): Promise<string[]> {
+    async #shareWithPeople(uniqueId: string, fileId: string | undefined, editors: string[], viewers: string[]) {
         const header = await this.#fetchHeader(uniqueId, fileId);
-        const shares = [
-            ...editors.map((circleId) => [circleId, DrivePermissionType.Read | DrivePermissionType.Write] as const),
-            ...viewers.filter((circleId) => !editors.includes(circleId)).map((circleId) => [circleId, DrivePermissionType.Read] as const),
+        const circles = new ShareCircleProvider(this.#dotYouClient);
+        const kept: string[] = [];
+        const unsealed: string[] = [];
+        const failed: string[] = [];
+        const people = [
+            ...editors.map((odinId) => [odinId, DrivePermissionType.Read | DrivePermissionType.Write] as const),
+            ...viewers.map((odinId) => [odinId, DrivePermissionType.Read] as const),
         ];
-        for (const [circleId, permissions] of shares) await shareFiles(this.#dotYouClient, this.#drive, [header], circleId, permissions);
-        for (const circleId of before) {
-            if (!shares.some(([id]) => id === circleId)) await withdrawShare(this.#dotYouClient, this.#drive, header.fileId, circleId);
+        for (const [odinId, permissions] of people) {
+            try {
+                const circleId = await circles.personalCircle(odinId);
+                await shareFiles(this.#dotYouClient, this.#drive, [header], circleId, permissions);
+                kept.push(circleId);
+                await sealCircleKeyToMembers(this.#dotYouClient, circleId, JOURNAL_APP_SLUG, JOURNAL_PRIVATE_DRIVE_SLUG);
+                if ((await getUnsealedCircleMembers(this.#dotYouClient, circleId)).length > 0) unsealed.push(odinId);
+            } catch (err) {
+                console.error(`[NotesDriveProvider] Could not share ${uniqueId} with ${odinId}:`, err);
+                failed.push(odinId);
+            }
         }
-        const unsealed = await Promise.all(shares.map(async ([circleId]) => {
-            await sealCircleKeyToMembers(this.#dotYouClient, circleId, JOURNAL_APP_SLUG, JOURNAL_PRIVATE_DRIVE_SLUG);
-            return getUnsealedCircleMembers(this.#dotYouClient, circleId);
-        }));
-        return [...new Set(unsealed.flat())];
+        await this.#withdrawShares(header.fileId, kept);
+        return { unsealed, failed };
+    }
+
+    /** Withdraws every share of the file but those with the circles in `keep` (#1542). */
+    async #withdrawShares(fileId: string, keep: string[] = []): Promise<void> {
+        for (const { circleId } of await getShares(this.#dotYouClient, this.#drive, fileId)) {
+            if (!keep.some((id) => stringGuidsEqual(id, circleId))) await withdrawShare(this.#dotYouClient, this.#drive, fileId, circleId);
+        }
     }
 
     /**
@@ -1199,8 +1216,8 @@ export class NotesDriveProvider {
 
     /**
      * Revoke collaboration, returning note to private (Owner only). The note stays in
-     * `folderId` (#682). On the zero-knowledge drive every circle's share is withdrawn (#1542);
-     * what its members already opened stays with them, as the key isn't changed.
+     * `folderId` (#682). On the zero-knowledge drive every share is withdrawn (#1542): the server
+     * then refuses its people's reads, but what they already opened stays with them (no re-key).
      *
      * @param uniqueId - The unique ID of the note
      * @param editorOdinId - OdinId of the user making this change
@@ -1212,32 +1229,25 @@ export class NotesDriveProvider {
         recipients: string[] | undefined,
         folderId: string
     ): Promise<{ versionTag: string; previousUpdated: number }> {
-        let sharedBefore: string[] = [];
         const result = await this.#rewriteNoteHeader(uniqueId, {
             mode: 'patch',
-            content: (existing) => {
-                sharedBefore = sharedCircles(existing);
-                return {
-                    ...existing,
-                    isPublic: false,
-                    isCollaborative: false,
-                    circleIds: undefined,
-                    odinIds: undefined,
-                    recipients: undefined,
-                    viewerCircleIds: undefined,
-                    viewerRecipients: undefined,
-                    lastEditedBy: editorOdinId,
-                };
-            },
+            content: (existing) => ({
+                ...existing,
+                isPublic: false,
+                isCollaborative: false,
+                circleIds: undefined,
+                odinIds: undefined,
+                recipients: undefined,
+                viewerCircleIds: undefined,
+                viewerRecipients: undefined,
+                lastEditedBy: editorOdinId,
+            }),
             groupId: folderId,
             isEncrypted: true, // Private notes should be encrypted
             acl: { requiredSecurityGroup: SecurityGroupType.Owner },
             errorMessage: 'Failed to revoke note collaboration',
         });
-        if (this.#zk && sharedBefore.length > 0) {
-            const { fileId } = await this.#fetchHeader(uniqueId);
-            for (const circleId of sharedBefore) await withdrawShare(this.#dotYouClient, this.#drive, fileId, circleId);
-        }
+        if (this.#zk) await this.#withdrawShares((await this.#fetchHeader(uniqueId)).fileId);
 
         await this.#invitations.deleteInvitation(uniqueId, recipients);
 
