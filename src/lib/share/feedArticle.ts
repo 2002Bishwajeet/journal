@@ -156,10 +156,7 @@ export async function buildFeedArticle(input: FeedArticleInput): Promise<BuiltFe
 }
 
 /** The note a post was published from (#1543), kept on the post's content. */
-type SourcedArticle = Article & { sourceNoteId?: string };
-
-/** Whether `post` may be overwritten from note `noteId`: one it published, or one from before posts named their note. */
-export const isNotesPost = (post: HomebaseFile<SourcedArticle>, noteId: string) => (post.fileMetadata.appData.content.sourceNoteId ?? noteId) === noteId;
+export type SourcedArticle = Article & { sourceNoteId?: string };
 
 /**
  * Publishes note `noteId`'s article on the public channel and returns the post's global transit
@@ -170,7 +167,8 @@ export const isNotesPost = (post: HomebaseFile<SourcedArticle>, noteId: string) 
 export async function saveFeedPost(client: DotYouClient, article: BuiltFeedArticle, noteId: string, feedPostId?: string): Promise<string> {
     const channelId = BlogConfig.PublicChannelId;
     const found = feedPostId ? await getPostByGlobalTransitId<SourcedArticle>(client, channelId, feedPostId) : null;
-    const existing = found && isNotesPost(found, noteId) ? found : null;
+    // Only a post this note published, or one from before posts named their note
+    const existing = found && (found.fileMetadata.appData.content.sourceNoteId ?? noteId) === noteId ? found : null;
 
     let file: HomebaseFile<Article> | NewHomebaseFile<Article>;
     if (existing) {

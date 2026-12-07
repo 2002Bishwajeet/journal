@@ -116,7 +116,7 @@ export class ConnectorDriveProvider {
                 throw new Error('CONNECTOR_INDEX_CONFLICT');
             }
         );
-        if (!result) throw new Error('Failed to save the connector index');
+        if (!result) throw new Error(`Failed to save connector file ${file.uniqueId}`);
     }
 
     /** No index yet: EMPTY_INDEX with no fileId/versionTag. */

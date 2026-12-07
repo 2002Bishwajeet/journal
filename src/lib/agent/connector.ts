@@ -125,12 +125,12 @@ const isShareEntry = (entry: unknown): boolean =>
 export function parseRequest(json: unknown): AgentRequest | null {
     if (!isRecord(json)) return null;
     if (json.kind === 'share' && typeof json.noteId === 'string' && isRecord(json.share)) {
-        const { access, by, at } = json.share;
-        const share = { access, by, at: typeof at === 'number' ? at : 0, ...(json.share.with !== undefined && { with: json.share.with }) } as ShareRequest;
+        const { access, by, at, with: entries } = json.share;
         const valid =
             (access === 'private' || access === 'public' || access === 'people') &&
             typeof by === 'string' &&
-            (share.with === undefined || (Array.isArray(share.with) && share.with.every(isShareEntry)));
+            (entries === undefined || (Array.isArray(entries) && entries.every(isShareEntry)));
+        const share = { access, by, at: typeof at === 'number' ? at : 0, ...(entries !== undefined && { with: entries }) } as ShareRequest;
         const refused = valid ? (typeof json.refused === 'string' ? json.refused : undefined) : MALFORMED_SHARE;
         return { kind: 'share', noteId: json.noteId, share, ...(refused && { refused }) };
     }

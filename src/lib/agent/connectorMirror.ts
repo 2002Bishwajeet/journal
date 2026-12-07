@@ -29,7 +29,6 @@ import {
 import { getNewId } from '@/lib/utils';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
 import { clearCover, clearDarkCover, getCover, setCover, setDarkCover } from '@/lib/editor/cover';
-import { collectImageRefs } from '@/lib/yjs/imageRefs';
 import { documentBroadcast } from '@/lib/broadcast';
 import { JOURNAL_CONNECTOR_DRIVE } from '@/lib/homebase/config';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
@@ -154,11 +153,16 @@ function imageSrcs(blob: Uint8Array): Set<string> {
     const doc = new Y.Doc();
     try {
         Y.applyUpdate(doc, blob);
+        const srcs = new Set<string>();
+        const walk = (node: Y.XmlElement | Y.XmlFragment) => {
+            const src = node instanceof Y.XmlElement && node.nodeName === 'image' ? node.getAttribute('src') : undefined;
+            if (typeof src === 'string') srcs.add(src);
+            for (const child of node.toArray()) if (child instanceof Y.XmlElement || child instanceof Y.XmlFragment) walk(child);
+        };
+        walk(doc.getXmlFragment('prosemirror'));
         const cover = getCover(doc);
-        return new Set([
-            ...collectImageRefs(doc.getXmlFragment('prosemirror')).map(({ fileId, payloadKey }) => `attachment://${fileId}/${payloadKey}`),
-            ...(cover ? [cover.src, ...(cover.dark ? [cover.dark.src] : [])] : []),
-        ]);
+        for (const image of [cover, cover?.dark]) if (image) srcs.add(image.src);
+        return srcs;
     } finally {
         doc.destroy();
     }
@@ -247,10 +251,10 @@ async function mergeAgentEdit(
     let changed = false;
     const blob = await store.readCopy(copy);
     if (blob) {
-        const local = await getDocumentUpdates(id);
-        const known = local.length > 0 ? imageSrcs(Y.mergeUpdates(local)) : new Set<string>();
-        const merged = await takeCopyImages(store, copy, id, await mergeYjsDocuments(id, blob), known);
-        if (local.length === 0 || hasChangesMissingFrom(merged, Y.mergeUpdates(local))) {
+        const updates = await getDocumentUpdates(id);
+        const local = updates.length > 0 ? Y.mergeUpdates(updates) : null;
+        const merged = await takeCopyImages(store, copy, id, await mergeYjsDocuments(id, blob), local ? imageSrcs(local) : new Set());
+        if (!local || hasChangesMissingFrom(merged, local)) {
             await replaceDocumentUpdates(id, merged);
             documentBroadcast.notifyDocumentUpdated(id);
             changed = true;
@@ -388,20 +392,19 @@ export async function runConnectorPass(
             }
         } catch (err) {
             failed.add(copy.id);
-            logError(`take in the agent's write to ${copy.id}`)(err);
+            console.error(`[connector] Could not take in the agent's write to ${copy.id}:`, err);
         }
     }
     if (changed) local = await localState(grants, host);
 
     // 2. Requests: files that aren't requests, stale share requests and access requests past the cap are deleted
     const fresh = (r: StoredRequest) => now - r.created <= REQUEST_TTL_MS;
-    const shares = requests.filter((r) => r.request.kind === 'share');
+    const shares = requests.filter((r): r is StoredRequest & { request: Extract<AgentRequest, { kind: 'share' }> } => r.request.kind === 'share');
     const accessRequests = requests.filter((r) => r.request.kind === 'access');
     const dropped = [...invalid, ...shares.filter((r) => !fresh(r)).map((r) => r.fileId), ...accessRequests.slice(MAX_ACCESS_REQUESTS).map((r) => r.fileId)];
     await Promise.all(dropped.map((id) => store.deleteRequest(id).catch(logError('delete a request'))));
-    const waiting = shares.filter((r) => fresh(r) && !(r.request.kind === 'share' && r.request.refused));
+    const waiting = shares.filter((r) => fresh(r) && !r.request.refused);
     for (const { fileId: requestFileId, request } of waiting.slice(0, MAX_SHARES_PER_PASS)) {
-        if (request.kind !== 'share') continue;
         try {
             const note = local.notes.get(request.noteId);
             const refused =
@@ -410,7 +413,7 @@ export async function runConnectorPass(
             await (refused ? store.saveRequest({ ...request, refused }, requestFileId) : store.deleteRequest(requestFileId));
             if (!refused) changed = true;
         } catch (err) {
-            logError(`carry out the share request for ${request.noteId}`)(err);
+            console.error(`[connector] Could not carry out the share request for ${request.noteId}:`, err);
         }
     }
     if (changed) local = await localState(grants, host);
@@ -446,7 +449,7 @@ export async function runConnectorPass(
         } catch (err) {
             // Written again on the next pass (after a pull, if this device was behind); an agent's write that landed meanwhile is taken in first
             if (entry) next.notes[id] = entry;
-            logError(`copy note ${id}`)(err);
+            console.error(`[connector] Could not copy note ${id}:`, err);
         }
     }
     if (JSON.stringify(next) !== JSON.stringify(state)) await store.saveState(next, fileId, versionTag).catch(logError('save the mirror state'));

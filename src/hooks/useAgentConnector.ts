@@ -13,7 +13,8 @@ import { openSettings } from '@/hooks/useSettingsOpener';
 import { useHasWriteAccess } from '@/hooks/securityContext/useHasWriteAccess';
 import { getNotesByIds } from '@/lib/db';
 import { getFileHeaderByUniqueId } from '@homebase-id/js-lib/core';
-import { BlogConfig, getPostByGlobalTransitId, type Article } from '@homebase-id/js-lib/public';
+import { BlogConfig, getPostByGlobalTransitId } from '@homebase-id/js-lib/public';
+import type { SourcedArticle } from '@/lib/share/feedArticle';
 import { JOURNAL_CONNECTOR_DRIVE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { isZkEnabled } from '@/lib/homebase/zk';
 import { ConnectorDriveProvider, type StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
@@ -91,8 +92,9 @@ export function useAgentConnector(): void {
             const found = await Promise.all(drives.map((drive) => getFileHeaderByUniqueId(client, drive, id, { decrypt: false })));
             return found.some((header) => header !== null);
         },
+        // Stricter than saveFeedPost: a post from before posts named their note is never one an agent may point a note at
         isNotesFeedPost: async (id, postId) =>
-            (await getPostByGlobalTransitId<Article & { sourceNoteId?: string }>(client, BlogConfig.PublicChannelId, postId))?.fileMetadata.appData.content
+            (await getPostByGlobalTransitId<SourcedArticle>(client, BlogConfig.PublicChannelId, postId))?.fileMetadata.appData.content
                 .sourceNoteId === id,
     };
     const pass = async () => {
