@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
-import type { EncryptedKeyHeader, ThumbnailFile } from "@homebase-id/js-lib/core";
+import type { EncryptedKeyHeader, KeyHeader, ThumbnailFile } from "@homebase-id/js-lib/core";
 import { jsonStringify64 } from "@homebase-id/js-lib/helpers";
 
 
@@ -40,10 +40,11 @@ export function sanitizeReturnUrl(raw: string, origin: string): string {
 
 /**
  * Serialize EncryptedKeyHeader to JSON string for database storage.
- * Converts Uint8Array fields to base64 strings.
+ * Converts Uint8Array fields to base64 strings. A header that is already open (a shared
+ * note's from a peer websocket notification, #1542) holds the file key itself: never stored.
  */
-export function serializeKeyHeader(keyHeader: EncryptedKeyHeader): string {
-  return jsonStringify64(keyHeader);
+export function serializeKeyHeader(keyHeader: EncryptedKeyHeader | KeyHeader): string | undefined {
+  return !keyHeader || 'aesKey' in keyHeader ? undefined : jsonStringify64(keyHeader);
 }
 
 

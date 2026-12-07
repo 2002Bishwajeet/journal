@@ -12,7 +12,7 @@ import { test as setup, expect, type Browser, type Page } from '@playwright/test
 import crypto from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { assertTestOrigin } from '../support/origin-guard';
-import { LIVE_STORAGE_STATE, LIVE_OWNER_PASSWORD_FILE, LIVE_SHARING_IDENTITIES, LIVE_CIRCLE_NAME, waitForAppReady } from '../fixtures';
+import { LIVE_STORAGE_STATE, LIVE_OWNER_PASSWORD_FILE, LIVE_PEER_PASSWORD_FILE, LIVE_SHARING_IDENTITIES, LIVE_CIRCLE_NAME, waitForAppReady } from '../fixtures';
 import { createNote } from '../support/actions';
 
 const IDENTITY = process.env.E2E_LIVE_IDENTITY;
@@ -131,7 +131,8 @@ setup('bootstrap a fresh dev identity non-interactively and save storage state',
 // identities on the same container.
 for (const { role, identity, storageState } of LIVE_SHARING_IDENTITIES) {
     setup(`bootstrap the ${role} identity (${identity}) and save storage state`, async ({ browser }) => {
-        await bootstrapIdentity(browser, identity, storageState);
+        const password = await bootstrapIdentity(browser, identity, storageState);
+        if (role === 'peer') writeFileSync(LIVE_PEER_PASSWORD_FILE, password);
     });
 }
 

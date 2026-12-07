@@ -159,6 +159,16 @@ describe('SharePeopleSection on a shared note', () => {
         host.remove();
     });
 
+    // #1542: no key rotation, so a removal can't reach what was already read
+    it("says removing someone doesn't take back what they already opened, only while someone has access", async () => {
+        const notice = () => [...document.querySelectorAll('section p')].some((p) => p.textContent?.includes("doesn't take back what they've already opened"));
+        expect(notice()).toBe(true);
+
+        await choose('Role for Friends', 'remove');
+        await choose('Role for sam.id', 'remove');
+        expect(notice()).toBe(false);
+    });
+
     it('starts from who the note is shared with, and saves nothing until something changes', async () => {
         expect(document.querySelector('ul[aria-label="People with access"]')?.textContent).toContain('Owner');
         expect(document.querySelector<HTMLSelectElement>('select[aria-label="Role for Friends"]')?.value).toBe('editor');

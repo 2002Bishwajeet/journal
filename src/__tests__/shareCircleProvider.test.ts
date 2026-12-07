@@ -4,8 +4,15 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { DotYouClient } from '@homebase-id/js-lib/core';
-import { ShareCircleProvider, SHARE_CIRCLE_SLUG, READ_CIRCLE_SLUG, VIEWER_CIRCLE_SLUG } from '@/lib/homebase/ShareCircleProvider';
-import { JOURNAL_APP_ID, JOURNAL_DRIVE } from '@/lib/homebase/config';
+import {
+    ShareCircleProvider,
+    SHARE_CIRCLE_SLUG,
+    READ_CIRCLE_SLUG,
+    VIEWER_CIRCLE_SLUG,
+    PRIVATE_EDITOR_CIRCLE_SLUG,
+    PRIVATE_VIEWER_CIRCLE_SLUG,
+} from '@/lib/homebase/ShareCircleProvider';
+import { JOURNAL_APP_ID, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 
 const ROOT = 'https://owner.dotyou.cloud';
 const V2 = `${ROOT}/api/v2/connections/circles`;
@@ -195,8 +202,58 @@ describe('viewers', () => {
 });
 
 // odin-core refuses a longer or differently shaped slug with a 400 (journal-viewers was 15)
+// #1542: the server shares a private drive's file only with the app's own circles
+describe('private notes (#1542)', () => {
+    it('gives editors Read and Write and viewers Read on the private drive, each through its own circle', async () => {
+        routePosts((slug) => `id-${slug}`);
+
+        const results = await new ShareCircleProvider(client).enrollPrivate(['sam.id'], ['pip.id']);
+
+        expect(results).toEqual([{ odinId: 'sam.id', status: 'added' }, { odinId: 'pip.id', status: 'added' }]);
+        expect(post).toHaveBeenCalledWith(`${V2}/create`, expect.objectContaining({
+            slug: PRIVATE_EDITOR_CIRCLE_SLUG,
+            driveGrants: [{ permissionedDrive: { drive: JOURNAL_PRIVATE_DRIVE, permission: 3 } }],
+        }));
+        expect(post).toHaveBeenCalledWith(`${V2}/create`, expect.objectContaining({
+            slug: PRIVATE_VIEWER_CIRCLE_SLUG,
+            driveGrants: [{ permissionedDrive: { drive: JOURNAL_PRIVATE_DRIVE, permission: 1 } }],
+        }));
+        expect(post).toHaveBeenCalledWith(`${V2}/add`, { circleId: `id-${PRIVATE_EDITOR_CIRCLE_SLUG}`, odinId: 'sam.id' });
+        expect(post).toHaveBeenCalledWith(`${V2}/add`, { circleId: `id-${PRIVATE_VIEWER_CIRCLE_SLUG}`, odinId: 'pip.id' });
+    });
+
+    it('makes each person an individual circle of their own, the same one each time, and adds them', async () => {
+        routePosts((slug) => `id-${slug}`);
+        const provider = new ShareCircleProvider(client);
+
+        const circleId = await provider.personalCircle('Sam.id');
+        expect(await provider.personalCircle('sam.id')).toBe(circleId);
+
+        const create = post.mock.calls.find(([url]) => url === `${V2}/create`)![1];
+        expect(create).toMatchObject({ name: 'Sam.id', designation: 'individual', driveGrants: [] });
+        expect(create.slug).toMatch(/^(?=.{1,14}$)[a-z0-9]+(-[a-z0-9]+)*$/);
+        expect(post).toHaveBeenCalledWith(`${V2}/add`, { circleId, odinId: 'Sam.id' });
+        expect(await provider.personalCircle('pip.id')).not.toBe(circleId);
+    });
+
+    it('throws when the person can\'t be added to their circle', async () => {
+        routePosts((slug) => `id-${slug}`, () => refusal(400, { errorCode: 'notAConnectedIdentity' }));
+
+        await expect(new ShareCircleProvider(client).personalCircle('sam.id')).rejects.toThrow('refused');
+    });
+
+    it('removes people from the private drive\'s editors\' circle only', async () => {
+        routePosts((slug) => `id-${slug}`);
+
+        await new ShareCircleProvider(client).unenrollPrivate(['sam.id'], 'editors');
+
+        expect(post).toHaveBeenCalledWith(`${V2}/revoke`, { circleId: `id-${PRIVATE_EDITOR_CIRCLE_SLUG}`, odinId: 'sam.id' });
+        expect(post).not.toHaveBeenCalledWith(`${V2}/create`, expect.objectContaining({ slug: PRIVATE_VIEWER_CIRCLE_SLUG }));
+    });
+});
+
 it('every circle slug passes odin-core\'s rule: lowercase letters, digits and internal hyphens, 1-14 characters', () => {
-    for (const slug of [SHARE_CIRCLE_SLUG, READ_CIRCLE_SLUG, VIEWER_CIRCLE_SLUG]) {
+    for (const slug of [SHARE_CIRCLE_SLUG, READ_CIRCLE_SLUG, VIEWER_CIRCLE_SLUG, PRIVATE_EDITOR_CIRCLE_SLUG, PRIVATE_VIEWER_CIRCLE_SLUG]) {
         expect(slug).toMatch(/^(?=.{1,14}$)[a-z0-9]+(-[a-z0-9]+)*$/);
     }
 });

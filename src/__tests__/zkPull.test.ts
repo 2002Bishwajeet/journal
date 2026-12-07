@@ -90,6 +90,20 @@ describe('pulling notes on the zero-knowledge drive', () => {
         expect(record?.zkDrive).toBe(true);
     });
 
+    // #1542: an edit the owner's websocket reports, of a note they share with the host through Private Share
+    it("opens a peer's note on their zero-knowledge drive through its share, from the owner", async () => {
+        const OWNER = 'frodo.dotyou.cloud';
+        await upsertSyncRecord({ localId: NOTE_ID, entityType: 'note', remoteFileId: 'peer-file', versionTag: 'peer-file-v0', syncStatus: 'synced', authorOdinId: OWNER, zkDrive: true });
+        const edited = header('peer-file');
+
+        await sync().handleRemoteNote(edited, true);
+
+        expect(mockDsr).toHaveBeenCalledWith(edited, true, OWNER);
+        expect(drives).toEqual([JOURNAL_PRIVATE_DRIVE.alias]);
+        expect(mockGetNotePayload).toHaveBeenCalledWith('peer-file', OWNER, 1);
+        expect((await getSyncRecord(NOTE_ID))?.versionTag).toBe('peer-file-v1');
+    });
+
     it('skips the public copy on the journal drive of a note on the zero-knowledge drive', async () => {
         await upsertSyncRecord({ localId: NOTE_ID, entityType: 'note', remoteFileId: 'zk-file', versionTag: 'zk-file-v1', syncStatus: 'synced', zkDrive: true });
 

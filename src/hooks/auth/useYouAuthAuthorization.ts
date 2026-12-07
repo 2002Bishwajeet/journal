@@ -18,6 +18,7 @@ import {
     JOURNAL_DRIVE,
     JOURNAL_DRIVE_ATTRIBUTES,
     JOURNAL_PRIVATE_DRIVE,
+    JOURNAL_PRIVATE_DRIVE_SLUG,
     STORAGE_KEY_AUTH_TOKEN,
     STORAGE_KEY_SHARED_SECRET,
 } from '@/lib/homebase/config';
@@ -54,8 +55,8 @@ const journalPrivateDriveRequest: TargetDriveAccessRequest = {
     permissions: [DrivePermissionType.Read, DrivePermissionType.Write],
     sharingModel: 'selectiveShare',
     // Permanent address: /apps/{JOURNAL_APP_SLUG}/drives/private-notes
-    driveSlug: 'private-notes',
-    driveTypeSlug: 'private-notes',
+    driveSlug: JOURNAL_PRIVATE_DRIVE_SLUG,
+    driveTypeSlug: JOURNAL_PRIVATE_DRIVE_SLUG,
 };
 
 /**

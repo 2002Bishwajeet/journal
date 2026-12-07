@@ -12,7 +12,9 @@ import {
     getSharedNoteIds,
     getAppState,
     saveAppState,
+    markOnZkDrive,
 } from '@/lib/db';
+import { isZkEnabled } from '../zk';
 import { computeContentHash } from '@/lib/utils/hash';
 import { serializeKeyHeader } from '@/lib/utils';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
@@ -21,7 +23,7 @@ import { httpStatus } from '../httpStatus';
 import type { CollaborationInviteContent, DocumentMetadata } from '@/types';
 import { stringGuidsEqual, toGuidId } from '@homebase-id/js-lib/helpers';
 import { documentBroadcast } from '@/lib/broadcast';
-import type { SyncContext } from './context';
+import { notesProviderOf, type SyncContext } from './context';
 import { mergeYjsDocuments } from './merge';
 import type { DeletedFileRef } from './pull';
 import { e2eSwitches } from '@/lib/e2e/switches';
@@ -83,9 +85,11 @@ async function fetchAndStorePeerNote(
     docId: string,
     authorOdinId: string,
 ): Promise<EnsureNoteContentResult> {
+    // A note shared through Private Share is on the owner's zero-knowledge drive (#1542)
+    const notesProvider = notesProviderOf(ctx, !!(await getSyncRecord(docId))?.zkDrive);
     let peerNote;
     try {
-        peerNote = await ctx.notesProvider.getNote(docId, authorOdinId, { decrypt: true });
+        peerNote = await notesProvider.getNote(docId, authorOdinId, { decrypt: true });
     } catch (err) {
         return { status: classifyPeerFetchError(err) };
     }
@@ -95,7 +99,7 @@ async function fetchAndStorePeerNote(
 
     let blob: Uint8Array | null;
     try {
-        blob = await ctx.notesProvider.getNotePayload(
+        blob = await notesProvider.getNotePayload(
             peerNote.fileId, authorOdinId, peerNote.fileMetadata.updated,
         );
     } catch (err) {
@@ -136,31 +140,39 @@ export async function revalidatePeerNote(
 ): Promise<'skipped' | 'unchanged' | 'updated' | 'removed'> {
     if (!authorOdinId || authorOdinId === ctx.hostIdentity) return 'skipped';
 
+    const record = await getSyncRecord(docId);
+    let notesProvider = notesProviderOf(ctx, !!record?.zkDrive);
     let header;
     try {
-        header = await ctx.notesProvider.getNote(docId, authorOdinId, { decrypt: false });
+        header = await notesProvider.getNote(docId, authorOdinId, { decrypt: false });
     } catch (err) {
         // The owner answered 403/404: the share is revoked. Anything else (offline, 5xx) keeps the copy.
         const status = classifyPeerFetchError(err);
         if (status !== 'forbidden' && status !== 'notfound') return 'skipped';
-        await removeLocalPeerNote(docId);
-        return 'removed';
     }
-    // A successful call with no header is a 404: the owner no longer has the note shared with us
+    // Gone from the journal drive: the owner may have moved it to their zero-knowledge drive and
+    // shared it there (#1541, #1542). The note then follows it; the record takes the new file below.
+    if (!header && !record?.zkDrive && isZkEnabled()) {
+        header = await ctx.zkNotesProvider.getNote(docId, authorOdinId, { decrypt: false }).catch(() => null);
+        if (header) {
+            notesProvider = ctx.zkNotesProvider;
+            await markOnZkDrive(docId);
+        }
+    }
+    // No header (a 403 or 404): the owner no longer has the note shared with us
     if (!header) {
         await removeLocalPeerNote(docId);
         return 'removed';
     }
     if (!header.fileId) return 'skipped';
 
-    const record = await getSyncRecord(docId);
     if (record?.versionTag && stringGuidsEqual(header.fileMetadata.versionTag, record.versionTag)) {
         return 'unchanged';
     }
 
     let remoteBlob: Uint8Array | null;
     try {
-        remoteBlob = await ctx.notesProvider.getNotePayload(
+        remoteBlob = await notesProvider.getNotePayload(
             header.fileId, authorOdinId, header.fileMetadata.updated,
         );
     } catch {
@@ -217,7 +229,8 @@ export async function handleInvitation(ctx: SyncContext, remoteFile: HomebaseFil
 /**
  * Import a note shared with the host, from its invite or from the shared pull (#732).
  * A note already synced here is left to the peer-note update path, so the second
- * of the two to arrive does nothing.
+ * of the two to arrive does nothing. `zk`: shared through Private Share, from the
+ * owner's zero-knowledge drive (#1542).
  */
 export async function bootstrapCollaborativeNote(
     ctx: SyncContext,
@@ -226,12 +239,15 @@ export async function bootstrapCollaborativeNote(
     inviteTitle: string,
     invitePreview: string,
     sharedAt: string,
+    zk = false,
 ): Promise<void> {
     if (await getSyncRecord(noteUniqueId)) return;
 
+    const notesProvider = notesProviderOf(ctx, zk);
     let peerNote;
     try {
-        peerNote = await ctx.notesProvider.getNote(noteUniqueId, authorOdinId, { decrypt: true });
+        // A Private Share note's content opens over peer in dsrToContent below, from the header as sent
+        peerNote = await notesProvider.getNote(noteUniqueId, authorOdinId, { decrypt: !zk });
     } catch (err) {
         console.error(`[SyncService] bootstrapCollaborativeNote peer fetch failed for ${noteUniqueId}:`, err);
         // The owner answered 403/404: the share is revoked, so a leftover invite must not bring the note back
@@ -262,8 +278,8 @@ export async function bootstrapCollaborativeNote(
 
     const lastModified = peerNote.fileMetadata.updated;
     const [content, remoteBlob] = await Promise.all([
-        ctx.notesProvider.dsrToContent(peerNote, true),
-        ctx.notesProvider.getNotePayload(peerNote.fileId, authorOdinId, lastModified),
+        notesProvider.dsrToContent(peerNote, true, authorOdinId),
+        notesProvider.getNotePayload(peerNote.fileId, authorOdinId, lastModified),
     ]);
     if (await isDismissedPeerNote(noteUniqueId, content ?? null)) return;
     const noteTitle = content?.title || inviteTitle || 'Untitled';
@@ -322,6 +338,7 @@ export async function bootstrapCollaborativeNote(
             contentHash,
             authorOdinId,
             globalTransitId: peerNote.fileMetadata.globalTransitId || undefined,
+            zkDrive: zk,
         }),
     ]);
 }

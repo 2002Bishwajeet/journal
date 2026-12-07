@@ -372,7 +372,7 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
                 // A copy from before the note was published elsewhere must not erase the server's
                 // feed post id: the next Update on feed would publish a second post (#1414).
                 const feedPostId = doc.metadata.feedPostId
-                    ?? (await notesProvider.dsrToContent(freshFile, true))?.feedPostId;
+                    ?? (await notesProvider.dsrToContent(freshFile, true, record.authorOdinId))?.feedPostId;
                 const mergedMetadata = { ...doc.metadata, folderId: serverFolderId, feedPostId };
                 const result = await notesProvider.updateNote(
                     record.localId,

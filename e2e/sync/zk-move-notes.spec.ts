@@ -4,7 +4,8 @@ import { assertTestOrigin } from '../support/origin-guard';
 
 // #1541: notes written before the opt-in move from the journal drive to the private drive. Each is
 // copied, read back, and only then deleted from the journal drive; it stays readable here, and its
-// next edit goes to the private drive. A shared note isn't moved yet. Hermetic: the drives' answers
+// next edit goes to the private drive. A shared note isn't moved while someone it's shared with
+// has no private notes (#1542). Hermetic: the drives' answers
 // are canned per request. A file is answered unencrypted with the Yjs content the note holds, which
 // is what the private drive gives back once the SDK has decrypted the copy; the encryption itself
 // is covered in odin-js.
@@ -14,7 +15,7 @@ const PRIVATE = '05ccb3a80d2741f5af7b3a333379f703';
 const JOURNAL = 'd5f411fa83fd4854a3bd7e974cc9bca9';
 const MAIN_FOLDER_ID = '06cf9262-4eae-4276-b0d1-8ca3cf5be6f4';
 
-interface Note { docId: string; title: string; state?: Buffer; old: boolean; copy?: 'empty' | 'filled' }
+interface Note { docId: string; title: string; state?: Buffer; old: boolean; copy?: 'empty' | 'filled'; content?: object }
 
 test('opting in moves each private note to the private drive, read back before its old file goes', async ({ app }) => {
   await assertTestOrigin(app);
@@ -40,11 +41,13 @@ test('opting in moves each private note to the private drive, read back before i
       payloads: drive === 'old' || note.copy === 'filled'
         ? [{ key: 'jrnl_txt', contentType: 'application/octet-stream', lastModified: 1, thumbnails: [] }]
         : [],
-      appData: { uniqueId: note.docId, fileType: 605, dataType: 706, groupId: MAIN_FOLDER_ID, content: JSON.stringify({ title: note.title }) },
+      appData: { uniqueId: note.docId, fileType: 605, dataType: 706, groupId: MAIN_FOLDER_ID, content: JSON.stringify(note.content ?? { title: note.title }) },
     },
     serverMetadata: { accessControlList: { requiredSecurityGroup: 'Owner' } },
   });
 
+  // Nobody the shared note is shared with has a private notes drive
+  await app.route(`https://${IDENTITY}/api/v2/peer/**/public-key`, (route) => route.fulfill({ status: 404, json: {} }));
   await app.route(`https://${IDENTITY}/api/v2/drives/**`, (route) => {
     const request = route.request();
     const match = new URL(request.url()).pathname.match(/^\/api\/v2\/drives\/([0-9a-f]+)\/files(\/.*)?$/);
@@ -110,6 +113,11 @@ test('opting in moves each private note to the private drive, read back before i
     notes.get(key(docId))!.state = Buffer.from(state);
   }
   await app.evaluate(() => window.__journalE2E!.seedCollaborativeNote('Team plan'));
+  const teamPlan = '00000000-0000-4000-8000-000000000828';
+  notes.set(key(teamPlan), {
+    docId: teamPlan, title: 'Team plan', old: true,
+    content: { title: 'Team plan', isCollaborative: true, odinIds: ['sam.homebase.test', 'alex.homebase.test'] },
+  });
   // On disk before the reload below: a commit returns before PGlite flushes it to IndexedDB
   await app.evaluate(() => window.__journalE2E!.syncToDisk());
   expect(events).toEqual(['POST journal Before private notes', 'POST journal Second old note']);
@@ -157,7 +165,7 @@ test('opting in moves each private note to the private drive, read back before i
   await openSettingsSection(dialog, 'Account');
   const panel = settingsPanel(dialog);
   await expect(panel.getByText('1 note not moved yet')).toBeVisible();
-  await expect(panel.getByText(/Team plan\. Shared notes stay where they are/)).toBeVisible();
+  await expect(panel.getByText(/Team plan\. Shared notes move once everyone/)).toBeVisible();
   await expect(panel.getByText(/Moving notes/)).toHaveCount(0);
   await expect(panel.getByText(/couldn't move/)).toHaveCount(0);
   await inBothThemes(app, (theme) => app.screenshot({ path: test.info().outputPath(`zk-move-settings-${theme}-1280.png`) }));
