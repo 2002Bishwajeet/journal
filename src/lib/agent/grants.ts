@@ -15,7 +15,29 @@ export interface AgentGrants {
      * confirm. Optional so an older app reads the file as before, and drops it (off) on save.
      */
     allowShareRequests?: true;
+    /**
+     * Until when (ms since the epoch) agents may read copies on the connector drive (#1559). Unset
+     * means no term yet (the app starts one); 0 or a past time means read access is off.
+     */
+    readUntil?: number;
 }
+
+/** How long read access lasts after it is granted or renewed. */
+export const READ_TERM_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Whether copies may be on the connector drive now. */
+export const readActive = (grants: AgentGrants, now: number): boolean => grants.readUntil === undefined || grants.readUntil > now;
+
+export const renewRead = (grants: AgentGrants, now: number): AgentGrants => ({ ...grants, readUntil: now + READ_TERM_MS });
+
+/** Read access off: every copy goes at the next pass. */
+export const stopRead = (grants: AgentGrants): AgentGrants => ({ ...grants, readUntil: 0 });
+
+/** Every grant gone and read access off. */
+export const revokeAll = (): AgentGrants => ({ ...EMPTY_GRANTS, readUntil: 0 });
+
+/** After a grant is set: starts a term when none runs, so a grant made while access is off or expired switches it on. */
+export const withReadTerm = (grants: AgentGrants, now: number): AgentGrants => (grants.readUntil !== undefined && readActive(grants, now) ? grants : renewRead(grants, now));
 
 export const EMPTY_GRANTS: AgentGrants = {
     version: 1,
@@ -87,7 +109,7 @@ function parseAccessMap(value: unknown): Record<string, AgentAccess> {
 export function parseGrants(json: unknown): AgentGrants {
     if (typeof json !== 'object' || json === null) return EMPTY_GRANTS;
 
-    const candidate = json as { version?: unknown; folders?: unknown; notes?: unknown; allowShareRequests?: unknown };
+    const candidate = json as { version?: unknown; folders?: unknown; notes?: unknown; allowShareRequests?: unknown; readUntil?: unknown };
     if (
         candidate.version !== 1 ||
         typeof candidate.folders !== 'object' || candidate.folders === null ||
@@ -101,5 +123,6 @@ export function parseGrants(json: unknown): AgentGrants {
         folders: parseAccessMap(candidate.folders),
         notes: parseAccessMap(candidate.notes),
         ...(candidate.allowShareRequests === true && { allowShareRequests: true }),
+        ...(typeof candidate.readUntil === 'number' && Number.isFinite(candidate.readUntil) && { readUntil: candidate.readUntil }),
     };
 }

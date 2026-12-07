@@ -34,6 +34,7 @@ import { requestDraft } from '@/lib/share/shareRequest';
 import { targetsFromAccess } from '@/lib/share/shareAccess';
 
 export const AGENT_REQUESTS_QUERY_KEY = ['agent-requests'] as const;
+export const AGENT_READ_LOG_QUERY_KEY = ['agent-read-log'] as const;
 
 /** The pass with the latest grants and actions (useAgentConnector mounts once, in JournalLayout). */
 let latestPass = async () => {};
@@ -159,4 +160,20 @@ export function useAgentAccessRequests(folders: readonly Folder[]) {
         approve,
         decline,
     };
+}
+
+/** The notes the MCP read, newest first (#1559): id, time and the note's title when it is on this device. */
+export function useAgentReadLog() {
+    const client = useDotYouClientContext();
+    const hasDrive = useHasWriteAccess(JOURNAL_CONNECTOR_DRIVE);
+    const { data } = useQuery({
+        queryKey: AGENT_READ_LOG_QUERY_KEY,
+        queryFn: async () => {
+            const reads = [...(await new ConnectorDriveProvider(client).loadReadLog()).reads].reverse();
+            const titles = new Map((await getNotesByIds([...new Set(reads.map((r) => r.noteId))])).map((n) => [n.docId, n.title]));
+            return reads.map((r) => ({ ...r, title: titles.get(r.noteId) }));
+        },
+        enabled: !!hasDrive,
+    });
+    return data ?? [];
 }

@@ -79,6 +79,10 @@ export const AGENT_GRANTS_UNIQUE_ID = '17c711ea-6c10-49c9-a9e0-1a3acf329e1c'; //
 export const CONNECTOR_INDEX_FILE_TYPE = 608;
 export const CONNECTOR_INDEX_DATA_TYPE = 709;
 export const CONNECTOR_INDEX_UNIQUE_ID = '48db7b7a-f5e7-42fb-ae3d-243715b06e21'; // fixed: one index per identity
+// The MCP's log of the notes it read (#1559): note id and time only, small and rolled over
+export const CONNECTOR_READ_LOG_FILE_TYPE = 618;
+export const CONNECTOR_READ_LOG_DATA_TYPE = 719;
+export const CONNECTOR_READ_LOG_UNIQUE_ID = '1496ff1a-37a0-4fd0-97fa-2965b2220570'; // fixed: one log per identity
 export const AGENT_REQUEST_FILE_TYPE = 609;
 // Each kind of agent request has its own dataType, so it is listed apart and neither can crowd out the other
 export const AGENT_REQUEST_DATA_TYPES = { share: 710, access: 712 } as const;
@@ -139,6 +143,9 @@ export const OWNER_CONSOLE_APP_ID = 'ac126e09-54cb-4878-a690-856be692da16';
  */
 export const ownerConsoleDriveUrl = (root: string, appId?: string | null) =>
     `${root}/owner/apps/${encodeURIComponent(appId || OWNER_CONSOLE_APP_ID)}/drives/${JOURNAL_DRIVE.alias}_${JOURNAL_DRIVE.type}`;
+
+/** An app's page on the owner console, where the owner can remove it. `root` as for ownerConsoleDriveUrl. */
+export const ownerConsoleAppUrl = (root: string, appId: string) => `${root}/owner/apps/${encodeURIComponent(appId)}`;
 
 /** Owner console deep link for a note. `docId` is the Homebase `uniqueId`, which the console accepts in place of a fileId. */
 export const ownerConsoleNoteUrl = (root: string, docId: string, appId?: string | null) =>

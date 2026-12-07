@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
     load: vi.fn(),
 }));
 
-vi.mock('@/components/auth', () => ({ useDotYouClientContext: () => ({}) }));
+vi.mock('@/components/auth', () => ({ useDotYouClientContext: () => ({ getRoot: () => 'https://frodo.dotyou.cloud' }) }));
 vi.mock('@/lib/homebase/AgentGrantsDriveProvider', () => ({
     AgentGrantsDriveProvider: class {
         load = mocks.load;
@@ -27,7 +27,7 @@ vi.mock('@/hooks/useFolders', () => ({
 vi.mock('@/hooks/useNotes', () => ({ useNotesByFolder: () => ({ data: [] }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 vi.mock('@/hooks/auth/useMissingPermissions', () => ({ useMissingPermissions: () => undefined }));
-vi.mock('@/hooks/useAgentConnector', () => ({ useAgentAccessRequests: () => ({ requests: [], approve: vi.fn(), decline: vi.fn() }) }));
+vi.mock('@/hooks/useAgentConnector', () => ({ useAgentAccessRequests: () => ({ requests: [], approve: vi.fn(), decline: vi.fn() }), useAgentReadLog: () => [] }));
 
 import AgentAccessSection from '@/components/settings/sections/AgentAccessSection';
 

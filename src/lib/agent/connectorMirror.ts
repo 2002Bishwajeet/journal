@@ -5,7 +5,8 @@
  *    tags, folder, trash and feed post as the app's own actions do them). Edits to a read-only
  *    copy are dropped: the copy is written again.
  * 2. carries out agents' share requests, or marks them refused, and drops stale and junk ones;
- * 3. makes the drive hold exactly the granted notes, each a current copy, and writes the index.
+ * 3. makes the drive hold exactly the granted notes, each a current copy (none once read access
+ *    has expired or been turned off), and writes the index.
  * Access requests wait for the owner (Settings → Agent access).
  * What the app knows of each copy (MirrorState) lives on the journal drive, never on the connector
  * drive, where an agent could forge it.
@@ -37,7 +38,7 @@ import { notesProviderFor } from '@/lib/homebase/noteDrive';
 import { hasChangesMissingFrom, mergeYjsDocuments } from '@/lib/homebase/sync/merge';
 import { newNoteShareFields } from '@/lib/share/sharedFolder';
 import { isAgentEditor } from './attribution';
-import type { AgentGrants } from './grants';
+import { readActive, type AgentGrants } from './grants';
 import {
     agentChanges,
     agentFields,
@@ -46,6 +47,7 @@ import {
     shareRefusal,
     type AgentFields,
     type AgentRequest,
+    type CopyAccess,
     type ConnectorIndex,
     type MirrorState,
     type Refusal,
@@ -444,12 +446,14 @@ export async function runConnectorPass(
             .slice(0, MAX_REFUSALS)
     );
     const next: MirrorState = { version: 1, notes: {}, ...(Object.keys(refused).length > 0 && { refused }) };
+    // Read access over (expired or turned off, #1559): no copy stays. What agents made was taken in above.
+    const wanted = readActive(grants, now) ? local.plan.notes : new Map<string, CopyAccess>();
     const copyById = new Map(copies.map((c) => [c.id, c]));
     for (const copy of copies) {
-        if (local.plan.notes.has(copy.id) || failed.has(copy.id)) continue;
+        if (wanted.has(copy.id) || failed.has(copy.id)) continue;
         await store.deleteCopy(copy.fileId).catch(logError(`delete the copy of ${copy.id}`));
     }
-    for (const [id, access] of local.plan.notes) {
+    for (const [id, access] of wanted) {
         const entry = state.notes[id];
         const copy = copyById.get(id);
         if (failed.has(id)) {

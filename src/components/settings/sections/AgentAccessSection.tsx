@@ -18,8 +18,11 @@ import type { Folder } from "@/types";
 import { cn } from "@/lib/utils";
 import { useWebMcpSetting } from "@/hooks/useWebMcp";
 import { useMissingPermissions } from "@/hooks/auth/useMissingPermissions";
-import { describeAccessRequest, useAgentAccessRequests } from "@/hooks/useAgentConnector";
-import { CONNECTOR_DRIVE_REQUEST, JOURNAL_APP_ID } from "@/lib/homebase/config";
+import { describeAccessRequest, useAgentAccessRequests, useAgentReadLog } from "@/hooks/useAgentConnector";
+import { useDotYouClientContext } from "@/components/auth";
+import { CONNECTOR_DRIVE_REQUEST, JOURNAL_APP_ID, ownerConsoleAppUrl } from "@/lib/homebase/config";
+import { JOURNAL_MCP_APP_ID } from "../../../../mcp/config";
+import { readActive } from "@/lib/agent/grants";
 import { SectionHeader } from "../SectionHeader";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsSelect } from "../SettingsSelect";
@@ -205,8 +208,75 @@ function AccessRequests({ folders }: { folders: Folder[] }) {
   );
 }
 
+/** Read access lasts 30 days unless renewed (#1559); off or revoked, the connector drive holds no copy. */
+function ReadAccessLimits({ grants, onRenew, onStop, onRevoke }: { grants: AgentGrants; onRenew: () => void; onStop: () => void; onRevoke: () => void }) {
+  const client = useDotYouClientContext();
+  const reads = useAgentReadLog();
+  const [now] = useState(Date.now);
+  const active = readActive(grants, now);
+  const until = grants.readUntil ? new Date(grants.readUntil).toLocaleDateString() : null;
+  return (
+    <div className="space-y-4">
+      <SectionHeader subtitle="Agents read copies of your notes for 30 days at a time">Read access</SectionHeader>
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <SettingsRow
+          id="agent-read-access"
+          label={active ? (until ? `Read access ends ${until}` : "Read access is on") : "Read access is off"}
+          description={
+            active
+              ? "When it ends, or when you turn it off, Journal deletes every copy from the agent notes drive. Notes agents made are taken in first."
+              : "Journal has deleted every copy from the agent notes drive. Renew to share your granted notes again."
+          }
+          control={
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onRenew}>
+                {active ? "Renew" : "Turn on"}
+              </Button>
+              {active && (
+                <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onStop}>
+                  Turn off
+                </Button>
+              )}
+            </div>
+          }
+        />
+        <SettingsRow
+          id="agent-revoke"
+          label="Revoke agent access"
+          description="Removes every grant and deletes every copy. To remove the Journal MCP app from your Homebase entirely, use its page in the owner console."
+          control={
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onRevoke}>
+                Revoke
+              </Button>
+              <Button asChild variant="outline" size="sm" className="min-h-11 md:min-h-0">
+                <a href={ownerConsoleAppUrl(client.getRoot(), JOURNAL_MCP_APP_ID)} target="_blank" rel="noopener noreferrer">
+                  Owner console <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                </a>
+              </Button>
+            </div>
+          }
+        />
+      </div>
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <p className="border-b px-4 py-3 text-sm font-medium">Notes agents read</p>
+        {reads.length === 0 ? (
+          <p className="px-4 py-3 text-xs text-muted-foreground">No reads yet.</p>
+        ) : (
+          reads.slice(0, 20).map((read, i) => (
+            <div key={`${read.noteId}-${read.at}-${i}`} className="flex items-center justify-between gap-3 border-b px-4 py-2 last:border-b-0">
+              <span className="truncate text-sm">{read.title || "A note not on this device"}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{new Date(read.at).toLocaleString()}</span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function AgentAccessSection() {
-  const { grants, isLoaded, setFolder, setNote, setAllowShareRequests } = useAgentGrants();
+  const { grants, isLoaded, setFolder, setNote, setAllowShareRequests, renewRead, stopRead, revokeAll } = useAgentGrants();
   const { data: folders } = useFolders().get;
   const webMcp = useWebMcpSetting();
   // The app's web view has no browser agent.
@@ -234,6 +304,8 @@ export default function AgentAccessSection() {
       <ConnectorDriveRow />
 
       <AccessRequests folders={folders} />
+
+      {isLoaded && <ReadAccessLimits grants={grants} onRenew={renewRead} onStop={stopRead} onRevoke={revokeAll} />}
 
       <div className="space-y-4">
         <SectionHeader subtitle="Choose what agents can read or edit, per folder">

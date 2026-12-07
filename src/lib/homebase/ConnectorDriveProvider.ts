@@ -21,18 +21,25 @@ import {
     CONNECTOR_INDEX_DATA_TYPE,
     CONNECTOR_INDEX_UNIQUE_ID,
     PAYLOAD_KEY_CONNECTOR_INDEX,
+    CONNECTOR_READ_LOG_FILE_TYPE,
+    CONNECTOR_READ_LOG_DATA_TYPE,
+    CONNECTOR_READ_LOG_UNIQUE_ID,
     AGENT_REQUEST_FILE_TYPE,
     AGENT_REQUEST_DATA_TYPES,
 } from './config';
 import {
     EMPTY_INDEX,
+    EMPTY_READ_LOG,
     EMPTY_STATE,
+    appendReads,
     parseIndex,
+    parseReadLog,
     parseRequest,
     parseState,
     type AgentRequest,
     type ConnectorIndex,
     type MirrorState,
+    type ReadLog,
 } from '@/lib/agent/connector';
 import { getNewId } from '@/lib/utils';
 
@@ -62,6 +69,13 @@ const INDEX_FILE: JsonFile = {
     uniqueId: CONNECTOR_INDEX_UNIQUE_ID,
     fileType: CONNECTOR_INDEX_FILE_TYPE,
     dataType: CONNECTOR_INDEX_DATA_TYPE,
+    key: PAYLOAD_KEY_CONNECTOR_INDEX,
+};
+const READ_LOG_FILE: JsonFile = {
+    drive: JOURNAL_CONNECTOR_DRIVE,
+    uniqueId: CONNECTOR_READ_LOG_UNIQUE_ID,
+    fileType: CONNECTOR_READ_LOG_FILE_TYPE,
+    dataType: CONNECTOR_READ_LOG_DATA_TYPE,
     key: PAYLOAD_KEY_CONNECTOR_INDEX,
 };
 // On the journal drive, encrypted: an MCP has no grant there, and can't decrypt it even through anonymous read
@@ -127,6 +141,18 @@ export class ConnectorDriveProvider {
 
     saveIndex(index: ConnectorIndex, fileId?: string, versionTag?: string): Promise<void> {
         return this.#save(INDEX_FILE, index, fileId, versionTag);
+    }
+
+    /** No log yet: EMPTY_READ_LOG. */
+    async loadReadLog(): Promise<ReadLog> {
+        const { json } = await this.#load(READ_LOG_FILE);
+        return json ? parseReadLog(json) : EMPTY_READ_LOG;
+    }
+
+    /** The MCP's record that it read `noteIds` at `at`. Best effort: a read racing another's write is skipped. */
+    async recordReads(noteIds: readonly string[], at = Date.now()): Promise<void> {
+        const { json, ...file } = await this.#load(READ_LOG_FILE);
+        await this.#save(READ_LOG_FILE, appendReads(json ? parseReadLog(json) : EMPTY_READ_LOG, noteIds, at), file.fileId, file.versionTag);
     }
 
     /** The app's own record of the copies; no file yet: EMPTY_STATE. */
