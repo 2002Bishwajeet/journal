@@ -1,5 +1,5 @@
-import { drivesEqual } from '@homebase-id/js-lib/helpers';
 import { JOURNAL_CONNECTOR_DRIVE } from '@/lib/homebase/config';
+import { holdsDriveGrant } from '@/lib/agent/oldGrant';
 import { useSecurityContext } from './useSecurityContext';
 
 /**
@@ -9,7 +9,5 @@ import { useSecurityContext } from './useSecurityContext';
  */
 export const useHasConnectorDrive = (): boolean => {
     const { data } = useSecurityContext().fetch;
-    return !!data?.permissionContext.permissionGroups.some((group) =>
-        group.driveGrants.some((grant) => drivesEqual(grant.permissionedDrive.drive, JOURNAL_CONNECTOR_DRIVE))
-    );
+    return !!data && holdsDriveGrant(data, JOURNAL_CONNECTOR_DRIVE);
 };
