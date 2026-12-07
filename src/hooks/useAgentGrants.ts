@@ -6,9 +6,13 @@ import {
     type AgentAccess,
     type AgentGrants,
     EMPTY_GRANTS,
+    renewRead,
     resolveAccess,
+    revokeAll,
     setFolderAccess,
     setNoteAccess,
+    stopRead,
+    withReadTerm,
 } from '@/lib/agent/grants';
 import type { NoteListEntry } from '@/types';
 
@@ -100,8 +104,15 @@ export function useAgentGrants({ enabled = true }: { enabled?: boolean } = {}) {
         // Until the grants file loads, `grants` is EMPTY_GRANTS with no fileId: saving then
         // would drop every existing grant and collide with the file's fixed uniqueId.
         isLoaded: data !== undefined,
-        setFolder: (folderId: string, access: AgentAccess) => mutation.mutate(setFolderAccess(grants, folderId, access)),
-        setNote: (noteId: string, access: AgentAccess | null) => mutation.mutate(setNoteAccess(grants, noteId, access)),
+        hasGrantsFile: !!data?.fileId,
+        setFolder: (folderId: string, access: AgentAccess) => mutation.mutate(withReadTerm(setFolderAccess(grants, folderId, access), access, Date.now())),
+        setNote: (noteId: string, access: AgentAccess | null) => mutation.mutate(withReadTerm(setNoteAccess(grants, noteId, access), access, Date.now())),
+        /** Another 30 days of read access (#1559). */
+        renewRead: () => mutation.mutate(renewRead(grants, Date.now())),
+        /** Read access off: the next pass deletes every copy. */
+        stopRead: () => mutation.mutate(stopRead(grants)),
+        /** Every grant gone and read access off. */
+        revokeAll: () => mutation.mutate(revokeAll()),
         setAllowShareRequests: (allow: boolean) => {
             const { allowShareRequests: _, ...rest } = grants;
             mutation.mutate(allow ? { ...rest, allowShareRequests: true } : rest);

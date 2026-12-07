@@ -67,6 +67,32 @@ export interface MirrorState {
     refused?: Record<string, Refusal>;
 }
 
+/** The notes the MCP read (#1559): id and time only, never content. Oldest first. */
+export interface ReadLog {
+    version: 1;
+    reads: { noteId: string; at: number }[];
+}
+
+/** The most reads the log keeps: the oldest roll off, so the file stays small. */
+export const MAX_READ_LOG = 200;
+
+export const EMPTY_READ_LOG: ReadLog = { version: 1, reads: [] };
+
+/** EMPTY_READ_LOG for anything that isn't a log; keeps only each read's id and time, up to the cap. */
+export function parseReadLog(json: unknown): ReadLog {
+    if (!isRecord(json) || json.version !== 1 || !Array.isArray(json.reads)) return EMPTY_READ_LOG;
+    const reads = json.reads
+        .filter((r): r is { noteId: string; at: number } => isRecord(r) && typeof r.noteId === 'string' && typeof r.at === 'number')
+        .map(({ noteId, at }) => ({ noteId, at }));
+    return { version: 1, reads: reads.slice(-MAX_READ_LOG) };
+}
+
+/** `log` with a read of each note in `noteIds` at `at`, rolled over to the cap. */
+export const appendReads = (log: ReadLog, noteIds: readonly string[], at: number): ReadLog => ({
+    version: 1,
+    reads: [...log.reads, ...noteIds.map((noteId) => ({ noteId, at }))].slice(-MAX_READ_LOG),
+});
+
 export const EMPTY_INDEX: ConnectorIndex = { version: 1, folders: [], notes: {} };
 export const EMPTY_STATE: MirrorState = { version: 1, notes: {} };
 

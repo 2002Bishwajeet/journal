@@ -23,7 +23,7 @@ import {
 import { appendMarkdown, toMarkdown } from '@/lib/agent/editEngine';
 import { agentFields, EMPTY_INDEX, EMPTY_STATE, MALFORMED_SHARE, type AgentRequest, type ConnectorIndex, type MirrorState } from '@/lib/agent/connector';
 import { coalesced, MAX_ACCESS_REQUESTS, MAX_SHARES_PER_PASS, REQUEST_TTL_MS, MERGE_ERROR, onConnectorPassRequest, requestConnectorPass, runConnectorPass, type ConnectorActions, type ConnectorCopy, type ConnectorStore } from '@/lib/agent/connectorMirror';
-import type { AgentGrants } from '@/lib/agent/grants';
+import { READ_TERM_MS, type AgentGrants } from '@/lib/agent/grants';
 import type { StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
 import type { DocumentMetadata } from '@/types';
 
@@ -375,6 +375,45 @@ describe("connector pass: agents' writes", () => {
         drive.agentWrite(MADE, 'Again', { folderId: OTHER });
         await runConnectorPass(drive.store, fakeActions(), grants({ folders: { [OTHER]: 'read' } }), HOST);
         expect(await getSearchIndexEntry(MADE)).toBeNull();
+    });
+});
+
+describe('connector pass: read access limits (#1559)', () => {
+    it('deletes every copy once the term has ended, and copies again on renewal', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const now = Date.now();
+        await runConnectorPass(drive.store, fakeActions(), grants({ readUntil: now + READ_TERM_MS }), HOST, now);
+        expect(drive.copies.has(NOTE)).toBe(true);
+
+        // Renewed: the copy stays, untouched
+        drive.written.length = 0;
+        await runConnectorPass(drive.store, fakeActions(), grants({ readUntil: now + 2 * READ_TERM_MS }), HOST, now + READ_TERM_MS - 1);
+        expect(drive.copies.has(NOTE)).toBe(true);
+        expect(drive.written).toEqual([]);
+
+        // Expired
+        await runConnectorPass(drive.store, fakeActions(), grants({ readUntil: now + READ_TERM_MS }), HOST, now + READ_TERM_MS);
+        expect(drive.copies.size).toBe(0);
+        expect(drive.state().notes).toEqual({});
+        expect(drive.index().notes).toEqual({});
+
+        // Renewed after: copied again
+        await runConnectorPass(drive.store, fakeActions(), grants({ readUntil: now + 3 * READ_TERM_MS }), HOST, now + READ_TERM_MS);
+        expect(drive.copies.has(NOTE)).toBe(true);
+    });
+
+    it('empties the drive at once when read access is turned off, and still takes in what agents made', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+        expect(drive.copies.size).toBe(1);
+
+        drive.agentWrite(MADE, 'agent note');
+        await runConnectorPass(drive.store, fakeActions(), grants({ readUntil: 0 }), HOST);
+        expect(drive.copies.size).toBe(0);
+        // The note the agent made is a real note now, not lost with the copies
+        expect((await getSearchIndexEntry(MADE))?.docId).toBe(MADE);
     });
 });
 

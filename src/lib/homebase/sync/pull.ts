@@ -312,6 +312,8 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         && !(await wasFiledBeforeItsFolder(uniqueId, existingRecord, remoteFile.fileMetadata.appData.groupId))) {
         return;
     }
+    // The note's metadata before this pull's fetches: a field edited here meanwhile is kept
+    const before = existingRecord ? (await getSearchIndexEntry(uniqueId))?.metadata : undefined;
 
     // Use senderOdinId for peer-based fetches when the note is from another identity
     const authorOdinId = existingRecord?.authorOdinId
@@ -475,6 +477,12 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
             || folderId !== remoteFolderId
             || updatedMetadata.feedPostId !== content?.feedPostId
             || (!!mergedBlob && !!remoteBlob && hasChangesMissingFrom(mergedBlob, remoteBlob));
+        // A field edited here while this pull ran is newer than this header: keep it. The echo of this
+        // device's own push used to undo a rename made right after; the next push sends what is kept.
+        const now = (await getSearchIndexEntry(uniqueId))?.metadata;
+        const kept = Object.fromEntries(Object.entries(now ?? {}).filter(
+            ([key, value]) => JSON.stringify(value) !== JSON.stringify(before?.[key as keyof typeof before])));
+        const metadata = { ...updatedMetadata, ...kept };
 
         // This header predates a header rewrite made here since it was fetched (a revoke
         // right after a peer's edit, #689): keep the merged content, not its metadata.
@@ -483,10 +491,10 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
 
         await upsertSearchIndex({
             docId: uniqueId,
-            title: noteTitle,
+            title: metadata.title,
             // No remote payload: keep the stored text rather than blanking it.
             plainTextContent: plainTextContent ?? existingDoc?.plainTextContent ?? '',
-            metadata: updatedMetadata
+            metadata
         });
         // Setting 'pending' bumps dirty_generation, so the guarded markSynced below records
         // the new versionTag/hash but leaves the status alone. Otherwise the guard still

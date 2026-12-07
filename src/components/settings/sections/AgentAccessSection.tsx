@@ -13,13 +13,16 @@ import {
   buildNoteRows,
   type AgentAccessNoteRow,
 } from "@/hooks/useAgentGrants";
-import { folderAccess, type AgentAccess, type AgentGrants } from "@/lib/agent/grants";
+import { folderAccess, readActive, type AgentAccess, type AgentGrants } from "@/lib/agent/grants";
 import type { Folder } from "@/types";
 import { cn } from "@/lib/utils";
 import { useWebMcpSetting } from "@/hooks/useWebMcp";
 import { useMissingPermissions } from "@/hooks/auth/useMissingPermissions";
-import { describeAccessRequest, useAgentAccessRequests } from "@/hooks/useAgentConnector";
+import { describeAccessRequest, useAgentAccessRequests, useAgentReadLog } from "@/hooks/useAgentConnector";
 import { CONNECTOR_DRIVE_REQUEST, JOURNAL_APP_ID } from "@/lib/homebase/config";
+import { useDotYouClientContext } from "@/components/auth";
+import { ownerConsoleAppUrl, showOldGrantNotice } from "@/lib/agent/oldGrant";
+import { JOURNAL_MCP_APP_ID } from "../../../../mcp/config";
 import { SectionHeader } from "../SectionHeader";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsSelect } from "../SettingsSelect";
@@ -168,6 +171,44 @@ function ConnectorDriveRow() {
   );
 }
 
+const OLD_GRANT_DISMISSED_KEY = "journal-old-mcp-grant-dismissed";
+
+/**
+ * Agent logins from before #1543 still hold the whole journal drive, and only the owner console
+ * can remove that (#1558). The app can't read another app's registration, so this shows once to
+ * anyone who has set up agent access, until dismissed.
+ */
+function OldGrantNotice({ hasGrantsFile }: { hasGrantsFile: boolean }) {
+  const client = useDotYouClientContext();
+  const [dismissed, setDismissed] = useState(() => localStorage.getItem(OLD_GRANT_DISMISSED_KEY) === "1");
+  if (!showOldGrantNotice({ hasGrantsFile, dismissed })) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5">
+      <p className="min-w-0 flex-1 text-sm leading-relaxed text-pretty">
+        Agent access changed: agents now only see notes you pick. Remove their old access to all your notes.
+      </p>
+      <div className="flex gap-2">
+        <Button asChild size="sm" className="min-h-11 md:min-h-0">
+          <a href={ownerConsoleAppUrl(client.getRoot(), JOURNAL_MCP_APP_ID)} target="_blank" rel="noopener noreferrer">
+            Open <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          </a>
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          className="min-h-11 md:min-h-0"
+          onClick={() => {
+            localStorage.setItem(OLD_GRANT_DISMISSED_KEY, "1");
+            setDismissed(true);
+          }}
+        >
+          Dismiss
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** Agents' requests for a folder (#1543): nothing is granted until you approve one. */
 function AccessRequests({ folders }: { folders: Folder[] }) {
   const { requests, approve, decline } = useAgentAccessRequests(folders);
@@ -205,8 +246,75 @@ function AccessRequests({ folders }: { folders: Folder[] }) {
   );
 }
 
+/** Read access lasts 30 days unless renewed (#1559); off or revoked, the connector drive holds no copy. */
+function ReadAccessLimits({ grants, onRenew, onStop, onRevoke }: { grants: AgentGrants; onRenew: () => void; onStop: () => void; onRevoke: () => void }) {
+  const client = useDotYouClientContext();
+  const reads = useAgentReadLog();
+  const [now] = useState(Date.now);
+  const active = readActive(grants, now);
+  const until = grants.readUntil ? new Date(grants.readUntil).toLocaleDateString() : null;
+  return (
+    <div className="space-y-4">
+      <SectionHeader subtitle="Agents read copies of your notes for 30 days at a time">Read access</SectionHeader>
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <SettingsRow
+          id="agent-read-access"
+          label={active ? (until ? `Read access ends ${until}` : "Read access is on") : "Read access is off"}
+          description={
+            active
+              ? "When it ends, or when you turn it off, Journal deletes every copy from the agent notes drive. Notes agents made are taken in first."
+              : "Journal has deleted every copy from the agent notes drive. Renew to share your granted notes again."
+          }
+          control={
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onRenew}>
+                {active ? "Renew" : "Turn on"}
+              </Button>
+              {active && (
+                <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onStop}>
+                  Turn off
+                </Button>
+              )}
+            </div>
+          }
+        />
+        <SettingsRow
+          id="agent-revoke"
+          label="Revoke agent access"
+          description="Removes every grant and deletes every copy. To remove the Journal MCP app from your Homebase entirely, use its page in the owner console."
+          control={
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onRevoke}>
+                Revoke
+              </Button>
+              <Button asChild variant="outline" size="sm" className="min-h-11 md:min-h-0">
+                <a href={ownerConsoleAppUrl(client.getRoot(), JOURNAL_MCP_APP_ID)} target="_blank" rel="noopener noreferrer">
+                  Owner console <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                </a>
+              </Button>
+            </div>
+          }
+        />
+      </div>
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <p className="border-b px-4 py-3 text-sm font-medium">Notes agents read</p>
+        {reads.length === 0 ? (
+          <p className="px-4 py-3 text-xs text-muted-foreground">No reads yet.</p>
+        ) : (
+          reads.map((read, i) => (
+            <div key={`${read.noteId}-${read.at}-${i}`} className="flex items-center justify-between gap-3 border-b px-4 py-2 last:border-b-0">
+              <span className="truncate text-sm">{read.title || "A note not on this device"}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{new Date(read.at).toLocaleString()}</span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function AgentAccessSection() {
-  const { grants, isLoaded, setFolder, setNote, setAllowShareRequests } = useAgentGrants();
+  const { grants, isLoaded, hasGrantsFile, setFolder, setNote, setAllowShareRequests, renewRead, stopRead, revokeAll } = useAgentGrants();
   const { data: folders } = useFolders().get;
   const webMcp = useWebMcpSetting();
   // The app's web view has no browser agent.
@@ -233,7 +341,11 @@ export default function AgentAccessSection() {
 
       <ConnectorDriveRow />
 
+      <OldGrantNotice hasGrantsFile={hasGrantsFile} />
+
       <AccessRequests folders={folders} />
+
+      {isLoaded && <ReadAccessLimits grants={grants} onRenew={renewRead} onStop={stopRead} onRevoke={revokeAll} />}
 
       <div className="space-y-4">
         <SectionHeader subtitle="Choose what agents can read or edit, per folder">

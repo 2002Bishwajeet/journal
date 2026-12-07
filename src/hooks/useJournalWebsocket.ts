@@ -17,7 +17,7 @@ import type { SyncService } from '@/lib/homebase/SyncService';
 import type { NotificationType } from '@homebase-id/js-lib/core';
 import { WebSocketProcessQueue } from '@/lib/sync';
 import { isZkEnabled } from '@/lib/homebase/zk';
-import { useHasReadAccess } from '@/hooks/securityContext/useHasReadAccess';
+import { useHasConnectorDrive } from '@/hooks/securityContext/useHasConnectorDrive';
 import { requestConnectorPass } from '@/lib/agent/connectorMirror';
 
 // Stable references to prevent useWebsocketSubscriber from re-subscribing
@@ -162,7 +162,7 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
         }
     }, [onReconnect]);
 
-    const connector = useHasReadAccess(JOURNAL_CONNECTOR_DRIVE) === true;
+    const connector = useHasConnectorDrive();
 
     return useWebsocketSubscriber(
         isEnabled ? handleNotification : undefined,

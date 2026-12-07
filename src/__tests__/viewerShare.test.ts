@@ -38,6 +38,10 @@ vi.mock('@/lib/homebase/InboxProcessor', () => ({
     InboxProcessor: class InboxProcessor { constructor() {} },
 }));
 vi.mock('../../mcp/client', () => ({ createClient: () => fakeDotYouClient() }));
+vi.mock('@homebase-id/js-lib/core', async (orig) => ({
+    ...(await orig<object>()),
+    getSecurityContext: async () => ({ permissionContext: { permissionGroups: [] } }),
+}));
 
 import { SecurityGroupType } from '@homebase-id/js-lib/core';
 import { SyncService } from '@/lib/homebase/SyncService';
