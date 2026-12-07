@@ -27,6 +27,7 @@ import {
     type ConnectorActions,
 } from '@/lib/agent/connectorMirror';
 import { agentDisplayName } from '@/lib/agent/attribution';
+import { needsFirstTerm } from '@/lib/agent/grants';
 import { requestedFolder } from '@/lib/agent/connector';
 import { findOrCreateFolderByName } from '@/hooks/useFolders';
 import type { Folder } from '@/types';
@@ -58,7 +59,7 @@ export function useAgentConnector(): void {
     const queryClient = useQueryClient();
     const hasDrive = useHasWriteAccess(JOURNAL_CONNECTOR_DRIVE);
     // Not loaded until the app may use the connector drive: nothing to keep in step before then
-    const { grants, isLoaded } = useAgentGrants({ enabled: hasDrive === true });
+    const { grants, isLoaded, renewRead } = useAgentGrants({ enabled: hasDrive === true });
     const { lastSyncedAt, sync, syncNote } = useSyncService();
     const { share, revoke } = useNoteCollaboration();
     const moveNote = useMoveNote();
@@ -108,6 +109,7 @@ export function useAgentConnector(): void {
                 toast(describeAccessRequest(request), { action: { label: 'Review', onClick: () => openSettings('agent-access') } });
             }
             if (changed) void sync();
+            void queryClient.invalidateQueries({ queryKey: AGENT_READ_LOG_QUERY_KEY });
         } catch (err) {
             console.error('[useAgentConnector] Pass failed:', err);
         }
@@ -115,6 +117,11 @@ export function useAgentConnector(): void {
     useEffect(() => {
         latestPass = pass;
     });
+
+    // Grants from before read terms existed get their first 30 days now, not forever
+    useEffect(() => {
+        if (isLoaded && needsFirstTerm(grants)) renewRead();
+    }, [isLoaded, grants]);
 
     // Not before a sync that worked: the local notes decide what the drive keeps
     const ready = hasDrive && isLoaded && !!lastSyncedAt;

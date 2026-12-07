@@ -17,7 +17,7 @@ export interface AgentGrants {
     allowShareRequests?: true;
     /**
      * Until when (ms since the epoch) agents may read copies on the connector drive (#1559). Unset
-     * means no term yet (the app starts one); 0 or a past time means read access is off.
+     * means no term yet (the app starts one for existing grants as soon as it loads them); 0 or a past time means read access is off.
      */
     readUntil?: number;
 }
@@ -36,8 +36,13 @@ export const stopRead = (grants: AgentGrants): AgentGrants => ({ ...grants, read
 /** Every grant gone and read access off. */
 export const revokeAll = (): AgentGrants => ({ ...EMPTY_GRANTS, readUntil: 0 });
 
-/** After a grant is set: starts a term when none runs, so a grant made while access is off or expired switches it on. */
-export const withReadTerm = (grants: AgentGrants, now: number): AgentGrants => (grants.readUntil !== undefined && readActive(grants, now) ? grants : renewRead(grants, now));
+/** After a grant is set: starts a term when none runs, so a read or write grant made while access is off or expired switches it on. Setting 'none' never does. */
+export const withReadTerm = (grants: AgentGrants, access: AgentAccess | null, now: number): AgentGrants =>
+    access === null || access === 'none' || (grants.readUntil !== undefined && readActive(grants, now)) ? grants : renewRead(grants, now);
+
+/** Grants made before terms existed have none: they get the first term now. */
+export const needsFirstTerm = (grants: AgentGrants): boolean =>
+    grants.readUntil === undefined && (Object.keys(grants.folders).length > 0 || Object.keys(grants.notes).length > 0);
 
 export const EMPTY_GRANTS: AgentGrants = {
     version: 1,

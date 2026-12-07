@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EMPTY_GRANTS, READ_TERM_MS, parseGrants, readActive, renewRead, revokeAll, setFolderAccess, stopRead, withReadTerm, type AgentGrants } from '@/lib/agent/grants';
+import { EMPTY_GRANTS, READ_TERM_MS, parseGrants, needsFirstTerm, readActive, renewRead, revokeAll, setFolderAccess, stopRead, withReadTerm, type AgentGrants } from '@/lib/agent/grants';
 import { EMPTY_READ_LOG, MAX_READ_LOG, appendReads, parseReadLog } from '@/lib/agent/connector';
 
 const NOW = 1_800_000_000_000;
@@ -22,10 +22,23 @@ describe('read access term (#1559)', () => {
     });
 
     it('starts a term on a first grant, keeps a running one, and restarts an ended one', () => {
-        const first = withReadTerm(setFolderAccess(EMPTY_GRANTS, 'f', 'read'), NOW);
+        const first = withReadTerm(setFolderAccess(EMPTY_GRANTS, 'f', 'read'), 'read', NOW);
         expect(first.readUntil).toBe(NOW + READ_TERM_MS);
-        expect(withReadTerm(first, NOW + 1000).readUntil).toBe(first.readUntil);
-        expect(withReadTerm(stopRead(first), NOW + 1000).readUntil).toBe(NOW + 1000 + READ_TERM_MS);
+        expect(withReadTerm(first, 'read', NOW + 1000).readUntil).toBe(first.readUntil);
+        expect(withReadTerm(stopRead(first), 'write', NOW + 1000).readUntil).toBe(NOW + 1000 + READ_TERM_MS);
+    });
+
+    it('never switches read access back on by setting an access to none', () => {
+        const off = stopRead(granted);
+        expect(withReadTerm(setFolderAccess(off, 'f', 'none'), 'none', NOW).readUntil).toBe(0);
+        expect(withReadTerm(off, null, NOW).readUntil).toBe(0);
+    });
+
+    it('gives grants from before terms existed a first term, and empty grants none', () => {
+        expect(needsFirstTerm(granted)).toBe(true);
+        expect(needsFirstTerm(renewRead(granted, NOW))).toBe(false);
+        expect(needsFirstTerm(stopRead(granted))).toBe(false);
+        expect(needsFirstTerm(EMPTY_GRANTS)).toBe(false);
     });
 
     it('survives a save and load', () => {

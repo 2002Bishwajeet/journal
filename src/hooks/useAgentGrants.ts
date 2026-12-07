@@ -104,8 +104,8 @@ export function useAgentGrants({ enabled = true }: { enabled?: boolean } = {}) {
         // Until the grants file loads, `grants` is EMPTY_GRANTS with no fileId: saving then
         // would drop every existing grant and collide with the file's fixed uniqueId.
         isLoaded: data !== undefined,
-        setFolder: (folderId: string, access: AgentAccess) => mutation.mutate(withReadTerm(setFolderAccess(grants, folderId, access), Date.now())),
-        setNote: (noteId: string, access: AgentAccess | null) => mutation.mutate(withReadTerm(setNoteAccess(grants, noteId, access), Date.now())),
+        setFolder: (folderId: string, access: AgentAccess) => mutation.mutate(withReadTerm(setFolderAccess(grants, folderId, access), access, Date.now())),
+        setNote: (noteId: string, access: AgentAccess | null) => mutation.mutate(withReadTerm(setNoteAccess(grants, noteId, access), access, Date.now())),
         /** Another 30 days of read access (#1559). */
         renewRead: () => mutation.mutate(renewRead(grants, Date.now())),
         /** Read access off: the next pass deletes every copy. */
