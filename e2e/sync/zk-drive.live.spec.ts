@@ -81,8 +81,12 @@ async function consent(page: Page, identity: string, passwordFile: string): Prom
                 await reenter.click();
                 await password.waitFor({ timeout: 10_000 });
             }
-            if (existsSync(passwordFile) && (await password.isVisible())) await password.fill(readFileSync(passwordFile, 'utf8'));
+            const login = existsSync(passwordFile) && (await password.isVisible());
+            if (login) await password.fill(readFileSync(passwordFile, 'utf8'));
             await page.getByRole('button', { name: /^(Allow|Next|Login)$/i }).first().click({ timeout: 5_000 });
+            // One password submit at a time: a second while the first is in flight leaves the console
+            // with a key that doesn't match its cookie, and its pages fail ("App registration not found")
+            if (login) await expect(password).toBeHidden({ timeout: 30_000 });
         }
         const url = new URL(page.url());
         expect(url.origin === appOrigin && !url.pathname.startsWith('/auth')).toBe(true);
