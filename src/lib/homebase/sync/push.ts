@@ -20,6 +20,7 @@ import {
     removePendingImageDeletion,
     setNoteFolderLocal,
     setFeedPostIdLocal,
+    markOnZkDrive,
 } from '@/lib/db';
 import { computeContentHash } from '@/lib/utils/hash';
 import { serializeKeyHeader, tryJsonParse, validateKeyHeader } from '@/lib/utils';
@@ -27,9 +28,11 @@ import { collectImageRefs } from '@/lib/yjs/imageRefs';
 import { ydocFromUpdates } from '@/lib/yjs/loadDoc';
 import type { FolderFile, SyncRecord, SyncProgress } from '@/types';
 import type { SyncService } from '../SyncService';
-import type { SyncContext } from './context';
+import { notesProviderOf, type SyncContext } from './context';
 import { mergeYjsDocuments, ownersFolderId, resolveNoteFolderId } from './merge';
 import { isViewOnly } from '../shareTargets';
+import { onZkDrive } from '../noteDrive';
+import { zkDriveReady } from '../zk';
 
 // When this tab last sent the owner an edit push, per note. In memory only: a reload may push once more (#746).
 const EDIT_PUSH_WINDOW_MS = 15 * 60 * 1000;
@@ -225,6 +228,9 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
         await deleteSyncRecord(record.localId);
         return;
     }
+    // A device opted in that holds no drive key yet creates new notes on the journal drive
+    const zk = onZkDrive(record, doc.metadata) && (!!record.zkDrive || (await zkDriveReady()));
+    const notesProvider = notesProviderOf(ctx, zk);
 
     // A note the host can only view never sends a peer update (#897): the editor is read-only
     // too, so anything here came from the owner. Mark it synced so it doesn't stay pending.
@@ -299,7 +305,7 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
 
             // Should happen rarely but if deserialization failed, re-fetch from remote
             if (!cachedKeyHeader || !validateKeyHeader(cachedKeyHeader)) {
-                cachedKeyHeader = (await ctx.notesProvider.getNote(record.localId, record.authorOdinId))?.sharedSecretEncryptedKeyHeader;
+                cachedKeyHeader = (await notesProvider.getNote(record.localId, record.authorOdinId))?.sharedSecretEncryptedKeyHeader;
             }
 
             // Get pending image deletions for this note, minus any payload the doc still
@@ -340,12 +346,12 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
 
             const onVersionConflict = async () => {
                 console.log(`[SyncService] Version conflict for note ${record.localId}`);
-                const freshFile = await ctx.notesProvider.getNote(record.localId, record.authorOdinId, { decrypt: false });
+                const freshFile = await notesProvider.getNote(record.localId, record.authorOdinId, { decrypt: false });
                 if (!freshFile) throw new Error('Remote note not found during conflict resolution');
                 cachedKeyHeader = freshFile.sharedSecretEncryptedKeyHeader;
 
                 const lastModified = freshFile.fileMetadata.updated;
-                const remoteBlob = await ctx.notesProvider.getNotePayload(freshFile.fileId, record.authorOdinId, lastModified);
+                const remoteBlob = await notesProvider.getNotePayload(freshFile.fileId, record.authorOdinId, lastModified);
                 let mergedBlob: Uint8Array | undefined = yjsBlob;
 
                 if (remoteBlob && yjsBlob) {
@@ -366,9 +372,9 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
                 // A copy from before the note was published elsewhere must not erase the server's
                 // feed post id: the next Update on feed would publish a second post (#1414).
                 const feedPostId = doc.metadata.feedPostId
-                    ?? (await ctx.notesProvider.dsrToContent(freshFile, true))?.feedPostId;
+                    ?? (await notesProvider.dsrToContent(freshFile, true))?.feedPostId;
                 const mergedMetadata = { ...doc.metadata, folderId: serverFolderId, feedPostId };
-                const result = await ctx.notesProvider.updateNote(
+                const result = await notesProvider.updateNote(
                     record.localId,
                     freshFile.fileId,
                     freshFile.fileMetadata.versionTag,
@@ -402,7 +408,7 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
             const notifyOwner = isCollaboratorEdit
                 && Date.now() - (lastEditPushAt.get(record.localId) ?? -Infinity) >= EDIT_PUSH_WINDOW_MS;
 
-            const result = await ctx.notesProvider.updateNote(
+            const result = await notesProvider.updateNote(
                 record.localId,
                 record.remoteFileId,
                 record.versionTag || '',
@@ -447,8 +453,10 @@ async function pushNoteNow(ctx: SyncContext, record: SyncRecord): Promise<void> 
             throw error;
         }
     } else {
-        // File doesn't exist remotely, create it
-        const result = await ctx.notesProvider.createNote(
+        // File doesn't exist remotely, create it. A note going to the zero-knowledge drive is
+        // recorded as there first, so a failed create is retried there too (#1540).
+        if (zk && !record.zkDrive) await markOnZkDrive(record.localId);
+        const result = await notesProvider.createNote(
             record.localId,
             doc.metadata,
             yjsBlob, undefined, {

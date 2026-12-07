@@ -21,6 +21,10 @@ const editorContext = vi.hoisted(() => ({ readOnly: false }));
 vi.mock('@/hooks/usePeerAccess', () => ({ usePeerAccess: () => true }));
 vi.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => editorContext }));
 vi.mock('@/hooks/image/useNoteImagePreviews', () => ({ useNoteImagePreviews: () => undefined }));
+vi.mock('@/hooks/image/useFileDrive', async () => {
+    const { JOURNAL_DRIVE } = await import('@/lib/homebase/config');
+    return { useFileDrive: () => JOURNAL_DRIVE };
+});
 vi.mock('@/hooks/usePendingImage', () => ({ usePendingImage: () => m.pending }));
 vi.mock('@/hooks/useSyncService', () => ({ useSyncService: () => ({ sync: m.sync }) }));
 vi.mock('@/lib/db', () => ({ retryPendingImageUploadNow: m.retry, deletePendingImageUpload: m.remove }));

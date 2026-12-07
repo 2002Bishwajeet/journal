@@ -5,6 +5,7 @@ import { getDecryptedImageUrlOverPeer } from '@homebase-id/js-lib/peer';
 import { useDotYouClientContext } from '@/components/auth';
 import { ImageOwnerContext } from '@/components/editor/nodes/imageOwnerContext';
 import { JOURNAL_DRIVE } from '@/lib/homebase/config';
+import { fileDrive } from '@/lib/homebase/noteDrive';
 import { getLocalImageBytes, getPendingImageUpload } from '@/lib/db';
 import { imageFilename, saveBlob } from '@/lib/images/imageDownload';
 import { usePeerAccess } from '@/hooks/usePeerAccess';
@@ -29,7 +30,7 @@ export function useImageDownload(src: string, alt: string, pendingId?: string | 
             const options = { preferObjectUrl: true };
             const url = owner
                 ? await getDecryptedImageUrlOverPeer(dotYouClient, owner, JOURNAL_DRIVE, fileId, key, undefined, undefined, options)
-                : await getDecryptedImageUrl(dotYouClient, JOURNAL_DRIVE, fileId, key, undefined, undefined, options);
+                : await getDecryptedImageUrl(dotYouClient, await fileDrive(fileId), fileId, key, undefined, undefined, options);
             return url ? (await fetch(url)).blob() : null;
         }
         if (pendingId) {

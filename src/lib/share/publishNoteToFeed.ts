@@ -6,7 +6,7 @@
 import * as Y from 'yjs';
 import type { TargetDriveAccessRequest } from '@homebase-id/js-lib/auth';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
-import { DrivePermissionType, getFileHeader, type DotYouClient } from '@homebase-id/js-lib/core';
+import { DrivePermissionType, getFileHeader, type DotYouClient, type TargetDrive } from '@homebase-id/js-lib/core';
 import { BlogConfig } from '@homebase-id/js-lib/public';
 import { getCover } from '@/lib/editor/cover';
 import { JOURNAL_DRIVE } from '@/lib/homebase/config';
@@ -33,6 +33,8 @@ export interface PublishNoteToFeedInput extends Pick<FeedArticleInput, 'title' |
     noteFileId: string | undefined;
     /** The post published before, to update. */
     feedPostId: string | undefined;
+    /** The drive the note's file is on: the zero-knowledge drive for a private note (#1540). */
+    noteDrive?: TargetDrive;
 }
 
 /** Publishes the note and returns its post's global transit id (see saveFeedPost): `feedPostId` on an update. */
@@ -44,8 +46,9 @@ export async function publishNoteToFeed(client: DotYouClient, input: PublishNote
     const doc = yXmlFragmentToProsemirrorJSON(ydoc.getXmlFragment('prosemirror'));
     const cover = getCover(ydoc);
 
-    const header = await getFileHeader<NoteFileContent>(client, JOURNAL_DRIVE, fileId, { decrypt: true });
-    const provider = new NotesDriveProvider(client);
+    const drive = input.noteDrive ?? JOURNAL_DRIVE;
+    const header = await getFileHeader<NoteFileContent>(client, drive, fileId, { decrypt: true });
+    const provider = new NotesDriveProvider(client, drive);
     const article = await buildFeedArticle({
         doc,
         title: input.title,

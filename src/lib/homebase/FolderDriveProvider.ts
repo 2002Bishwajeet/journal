@@ -12,6 +12,7 @@ import {
     type UploadInstructionSet,
     type UpdateInstructionSet,
     type AccessControlList,
+    type TargetDrive,
     getFileHeader,
     getPayloadBytes,
     deleteFilesByGroupId
@@ -274,11 +275,11 @@ export class FolderDriveProvider {
     /**
      * Delete a folder from Homebase
      */
-    async deleteFolder(fileId: string | undefined, uniqueId: string): Promise<void> {
+    async deleteFolder(fileId: string | undefined, uniqueId: string, noteDrives: TargetDrive[] = [JOURNAL_DRIVE]): Promise<void> {
         // No fileId: the folder file was never uploaded, but its notes may have been
         if (fileId) await deleteFile(this.#dotYouClient, JOURNAL_DRIVE, fileId);
         // Notes are uploaded with groupId = the folder's uniqueId, not its fileId
-        await deleteFilesByGroupId(this.#dotYouClient, JOURNAL_DRIVE, [uniqueId]);
+        await Promise.all(noteDrives.map((drive) => deleteFilesByGroupId(this.#dotYouClient, drive, [uniqueId])));
     }
 
 

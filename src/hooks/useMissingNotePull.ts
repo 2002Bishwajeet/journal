@@ -27,8 +27,8 @@ export function useMissingNotePull(noteId: string | undefined, isLoading: boolea
         if (!canCheck || !noteId || !syncService || started.current === noteId) return;
         started.current = noteId;
         (async () => {
-            const header = await syncService.getNoteProvider().getNote(noteId, undefined, { decrypt: false });
-            if (header) await syncService.handleRemoteNote(header);
+            const { header, zk } = await syncService.findRemoteNote(noteId);
+            if (header) await syncService.handleRemoteNote(header, zk);
             // A pull can skip a note (a planted one, #730): only a stored note will open.
             // The editor opens only active notes, so a trashed or archived one is not found.
             const entry = header && (await getSearchIndexEntry(noteId));

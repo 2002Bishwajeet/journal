@@ -12,6 +12,10 @@ import type { NodeViewProps } from '@tiptap/react';
 vi.mock('@/hooks/usePeerAccess', () => ({ usePeerAccess: () => true }));
 vi.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ readOnly: false }) }));
 vi.mock('@/hooks/image/useNoteImagePreviews', () => ({ useNoteImagePreviews: () => undefined }));
+vi.mock('@/hooks/image/useFileDrive', async () => {
+    const { JOURNAL_DRIVE } = await import('@/lib/homebase/config');
+    return { useFileDrive: () => JOURNAL_DRIVE };
+});
 vi.mock('@/components/OdinImage/OdinImage', () => ({ OdinImage: () => null }));
 vi.mock('@/hooks/usePendingImage', () => ({ usePendingImage: () => ({ url: undefined, state: 'remote' as const }) }));
 vi.mock('@/hooks/useSyncService', () => ({ useSyncService: () => ({ sync: async () => {} }) }));

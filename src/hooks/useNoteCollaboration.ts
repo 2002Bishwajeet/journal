@@ -4,6 +4,7 @@ import { useDotYouClientContext } from '@/components/auth';
 import { useSyncService } from '@/hooks/useSyncService';
 import { useNotes } from '@/hooks/useNotes';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
+import { onZkDrive } from '@/lib/homebase/noteDrive';
 import { ShareCircleProvider, type EnrollResult } from '@/lib/homebase/ShareCircleProvider';
 import { SharePushProvider } from '@/lib/homebase/SharePushProvider';
 import { ownerConsoleDriveUrl } from '@/lib/homebase/config';
@@ -165,6 +166,11 @@ export function useNoteCollaboration() {
             // The note may have just been created by the flush above: pass its fileId,
             // since a fresh note's uniqueId lookup can 404 (#293)
             const record = await getSyncRecord(noteId);
+            // A note on the zero-knowledge drive is Owner only: sharing it with people comes with #1542
+            if (onZkDrive(record, previous)) {
+                toast.error("Private notes can't be shared with people yet");
+                return { shared: false };
+            }
             await provider.makeNoteCollaborative(
                 noteId,
                 { circleIds, odinIds, recipients, viewerCircleIds, viewerRecipients, folderId },

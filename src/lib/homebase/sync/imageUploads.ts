@@ -15,7 +15,7 @@ import { loadLocalYDoc } from '@/lib/yjs/loadDoc';
 import { stringGuidsEqual } from '@homebase-id/js-lib/helpers';
 import { advanceNextImageIndex, getCover, readNextImageIndex, setCover, setDarkCover } from '@/lib/editor/cover';
 import { documentBroadcast } from '@/lib/broadcast';
-import type { SyncContext } from './context';
+import { notesProviderOf, type SyncContext } from './context';
 
 // An uploaded image whose pending node never shows up is marked failed_permanent after this many tries
 const MAX_IMAGE_PROMOTION_ATTEMPTS = 5;
@@ -62,7 +62,7 @@ export async function processPendingImageUploads(ctx: SyncContext, svc: ImageHan
             if (!payloadKey) {
                 await updateImageUploadStatus(upload.id, 'uploading');
 
-                const result = await ctx.notesProvider.addImageToNote(
+                const result = await notesProviderOf(ctx, !!syncRecord.zkDrive).addImageToNote(
                     upload.noteDocId, // uniqueId - consistent with how notes are tracked
                     syncRecord.versionTag,
                     { file: new Blob([new Uint8Array(upload.blobData)], { type: upload.contentType }) },

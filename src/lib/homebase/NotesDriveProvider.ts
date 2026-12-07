@@ -19,17 +19,21 @@ import {
     type ThumbnailFile,
     type EncryptedKeyHeader,
     type ImageSize,
+    type TargetDrive,
 } from '@homebase-id/js-lib/core';
 import {
     getFileHeaderOverPeerByUniqueId,
     getPayloadBytesOverPeer,
 } from '@homebase-id/js-lib/peer';
-import { getRandom16ByteArray, tryJsonParse } from '@homebase-id/js-lib/helpers';
+import { drivesEqual, getRandom16ByteArray, tryJsonParse } from '@homebase-id/js-lib/helpers';
 import { GetProfileCard } from '@homebase-id/js-lib/public';
 import {
     JOURNAL_DRIVE,
+    JOURNAL_PRIVATE_DRIVE,
+    MAIN_FOLDER_ID,
     JOURNAL_FILE_TYPE,
     JOURNAL_DATA_TYPE,
+    PUBLIC_COPY_DATA_TYPE,
     PAYLOAD_KEY_CONTENT,
     PAYLOAD_KEY_IMAGE_PREFIX,
     PAYLOAD_KEY_CARD_IMAGE,
@@ -44,6 +48,7 @@ import { buildPublicCard, sameCardImageFrom, type CardImageFrom, type PublicCard
 import { parseAttachmentSrc } from '@/lib/utils/attachmentSrc';
 import { noteAcl, noteAppData, noteFileContent, sharedAcl } from './noteUploadMetadata';
 import { buildContentPayloads, buildImagePayload } from './noteImagePayloads';
+import { retargetAttachments } from '@/lib/yjs/imageRefs';
 import { InvitationDriveProvider } from './InvitationDriveProvider';
 
 export interface ImageUploadData {
@@ -77,14 +82,38 @@ function isCardImageCurrent(header: HomebaseFile<NoteFileContent>, from: CardIma
  * Notes are stored as files with JOURNAL_FILE_TYPE (605) and JOURNAL_DATA_TYPE (706).
  * Yjs content is stored as a payload with key PAYLOAD_KEY_CONTENT ('jrnl_txt').
  * Images are stored as payloads with keys like 'jrnl_img0', 'jrnl_img1', etc.
+ *
+ * On the zero-knowledge drive (#1540) a note is always encrypted and Owner-only, its tags stay
+ * in the encrypted content only, and a public note gets a public copy on the journal drive.
  */
 export class NotesDriveProvider {
     #dotYouClient: DotYouClient;
     #invitations: InvitationDriveProvider;
+    #drive: TargetDrive;
+    #zk: boolean;
+    #dataType: number;
 
-    constructor(dotYouClient: DotYouClient) {
+    /** `publicCopy`: writes the public copies of notes on the zero-knowledge drive (#1540). */
+    constructor(dotYouClient: DotYouClient, drive: TargetDrive = JOURNAL_DRIVE, publicCopy = false) {
         this.#dotYouClient = dotYouClient;
         this.#invitations = new InvitationDriveProvider(dotYouClient);
+        this.#drive = drive;
+        this.#zk = drivesEqual(drive, JOURNAL_PRIVATE_DRIVE);
+        this.#dataType = publicCopy ? PUBLIC_COPY_DATA_TYPE : JOURNAL_DATA_TYPE;
+    }
+
+    /** The note's ACL; on the zero-knowledge drive never public, as its public copy is what's shared. */
+    #acl(content: Parameters<typeof noteAcl>[0]) {
+        return noteAcl(this.#zk ? { ...content, isPublic: false } : content);
+    }
+
+    /**
+     * The note's appData; on the zero-knowledge drive without the plaintext tag hashes (filtered
+     * locally instead), and a public copy marked by its dataType so no pull takes it for a note.
+     */
+    #appData(uniqueId: string, metadata: DocumentMetadata, content: string) {
+        const appData = { ...noteAppData(uniqueId, metadata, content), dataType: this.#dataType };
+        return this.#zk ? { ...appData, tags: undefined } : appData;
     }
 
     /**
@@ -96,7 +125,7 @@ export class NotesDriveProvider {
         cursor: string;
     }> {
         const response = await queryBatch(this.#dotYouClient, {
-            targetDrive: JOURNAL_DRIVE,
+            targetDrive: this.#drive,
             fileType: [JOURNAL_FILE_TYPE],
         }, {
             maxRecords: pageSize,
@@ -111,7 +140,7 @@ export class NotesDriveProvider {
             response.searchResults.map(async (file) => {
                 const content = await getContentFromHeaderOrPayload<NoteFileContent>(
                     this.#dotYouClient,
-                    JOURNAL_DRIVE,
+                    this.#drive,
                     file,
                     true
                 );
@@ -135,7 +164,7 @@ export class NotesDriveProvider {
      */
     async queryNotesByFolder(folderId: string): Promise<HomebaseFile<NoteFileContent>[]> {
         const response = await queryBatch(this.#dotYouClient, {
-            targetDrive: JOURNAL_DRIVE,
+            targetDrive: this.#drive,
             fileType: [JOURNAL_FILE_TYPE],
             groupId: [folderId],
         }, {
@@ -148,7 +177,7 @@ export class NotesDriveProvider {
             response.searchResults.map(async (file) => {
                 const content = await getContentFromHeaderOrPayload<NoteFileContent>(
                     this.#dotYouClient,
-                    JOURNAL_DRIVE,
+                    this.#drive,
                     file,
                     true
                 );
@@ -196,7 +225,7 @@ export class NotesDriveProvider {
 
         const header = await getFileHeaderByUniqueId<NoteFileContent>(
             this.#dotYouClient,
-            JOURNAL_DRIVE,
+            this.#drive,
             uniqueId,
             { decrypt: options?.decrypt }
         );
@@ -237,7 +266,7 @@ export class NotesDriveProvider {
 
         const result = await getPayloadBytes(
             this.#dotYouClient,
-            JOURNAL_DRIVE,
+            this.#drive,
             fileId,
             PAYLOAD_KEY_CONTENT,
             { decrypt: true, lastModified }
@@ -262,7 +291,8 @@ export class NotesDriveProvider {
         // (invalidUpload) when the file header isn't encrypted. Drive isEncrypted, the
         // payload IV, and the ACL below off metadata.isPublic so they can't diverge
         // (mirrors updateNote). Honor the encrypt option for non-public notes.
-        const isEncrypted = metadata.isPublic ? false : (options?.encrypt ?? true);
+        // On the zero-knowledge drive a public note stays private: its public copy is what's shared.
+        const isEncrypted = this.#zk || (metadata.isPublic ? false : (options?.encrypt ?? true));
         const payloads: PayloadFile[] = buildContentPayloads(yjsBlob, isEncrypted);
         const thumbnails: ThumbnailFile[] = [];
         const imagePayloadKeys: string[] = [];
@@ -280,14 +310,14 @@ export class NotesDriveProvider {
 
         const uploadMetadata: UploadFileMetadata = {
             allowDistribution: false,
-            appData: noteAppData(uniqueId, metadata, JSON.stringify(noteFileContent(metadata))),
+            appData: this.#appData(uniqueId, metadata, JSON.stringify(noteFileContent(metadata))),
             isEncrypted,
-            accessControlList: noteAcl(metadata),
+            accessControlList: this.#acl(metadata),
         };
 
         const instructionSet: UploadInstructionSet = {
             transferIv: getRandom16ByteArray(),
-            storageOptions: { drive: JOURNAL_DRIVE },
+            storageOptions: { drive: this.#drive },
 
         };
 
@@ -304,6 +334,7 @@ export class NotesDriveProvider {
         if (!result) {
             throw new Error('Failed to create note');
         }
+        if (this.#zk && metadata.isPublic && yjsBlob) await this.#writePublicCopy(uniqueId, result.file.fileId, metadata, yjsBlob);
 
         return {
             fileId: result.file.fileId,
@@ -342,10 +373,15 @@ export class NotesDriveProvider {
             toDeletePayloads?: { key: string }[];
             /** Peer update only: also push the note owner (#746). */
             notifyOwner?: boolean;
+            /** More payloads, and their thumbnails, for this same patch (a public copy's images). */
+            payloads?: PayloadFile[];
+            thumbnails?: ThumbnailFile[];
         }
     ): Promise<{ versionTag: string; encryptedKeyHeader?: EncryptedKeyHeader }> {
         const hostIdentity = this.#dotYouClient.getHostIdentity();
         const isPeer = authorOdinId && authorOdinId !== hostIdentity;
+        // On the zero-knowledge drive the note itself stays private: its public copy is updated below
+        const isPublic = metadata.isPublic && !this.#zk;
 
         const noteContent: NoteFileContent = {
             ...noteFileContent(metadata),
@@ -364,10 +400,10 @@ export class NotesDriveProvider {
         // private branch keeps the full object, so making a note private restores it.
         // The owner-authored share fields are meant to be public; undefined ones (and
         // an empty link card) are dropped by JSON.stringify.
-        const card = metadata.isPublic ? buildPublicCard(yjsBlob, metadata) : undefined;
+        const card = isPublic ? buildPublicCard(yjsBlob, metadata) : undefined;
         // The card image rides on this same patch. Without the content we can't tell
         // whether the cover changed, so a content-less save leaves it alone.
-        const cardChange = card && yjsBlob && !isPeer ? await this.#cardImageChange(fileId, card.cardImageFrom) : undefined;
+        const cardChange = card && yjsBlob && !isPeer ? await this.#cardImageChange(fileId, card.cardImageFrom, options?.payloads) : undefined;
         // A card kept as it is (it couldn't be redrawn here) keeps saying what it was drawn from, so the app redraws it.
         if (card && cardChange?.kept) card.cardImageFrom = cardChange.keptFrom;
         const serializedContent = card
@@ -386,8 +422,8 @@ export class NotesDriveProvider {
         // A public note is stored unencrypted; the server rejects a payload IV
         // (invalidUpload) when the file header isn't encrypted. Keep the IV and
         // isEncrypted below driven by this one flag so they can't diverge.
-        const isEncrypted = !metadata.isPublic;
-        const payloads = buildContentPayloads(yjsBlob, isEncrypted);
+        const isEncrypted = !isPublic;
+        const payloads = [...buildContentPayloads(yjsBlob, isEncrypted), ...(options?.payloads ?? [])];
         let toDeletePayloads = options?.toDeletePayloads;
         if (cardChange?.upload) payloads.push({ key: PAYLOAD_KEY_CARD_IMAGE, payload: cardChange.upload });
         if (cardChange?.remove) toDeletePayloads = [...(toDeletePayloads ?? []), { key: PAYLOAD_KEY_CARD_IMAGE }];
@@ -395,12 +431,12 @@ export class NotesDriveProvider {
         const uploadMetadata: UploadFileMetadata = {
             versionTag,
             allowDistribution: isPeer ? true : false,
-            appData: noteAppData(uniqueId, metadata, serializedContent),
+            appData: this.#appData(uniqueId, metadata, serializedContent),
             isEncrypted,
             // A public note is stored Anonymous + unencrypted (see makeNotePublic).
             // Editing one must NOT re-encrypt it or revert the ACL to Owner, or the
             // share breaks and the SDK tries to encrypt with a key the file lacks.
-            accessControlList: noteAcl(metadata),
+            accessControlList: this.#acl(metadata),
         };
 
         // A peer update is addressed by globalTransitId, not fileId; without it the
@@ -434,25 +470,36 @@ export class NotesDriveProvider {
             }
             : {
                 locale: 'local' as const,
-                file: { fileId, targetDrive: JOURNAL_DRIVE },
+                file: { fileId, targetDrive: this.#drive },
                 versionTag,
             };
 
+        // A conflict's own update writes the public copy, from the merged content
+        let conflicted = false;
+        const onVersionConflict = options?.onVersionConflict && (() => {
+            conflicted = true;
+            return options.onVersionConflict!();
+        });
         const result = await patchFile(
             this.#dotYouClient,
             // No key header for a public note — it's stored unencrypted, so passing
             // a cached (or empty) header would make the SDK encrypt the payload.
-            metadata.isPublic ? undefined : cachedKeyHeader,
+            isPublic ? undefined : cachedKeyHeader,
             updateInstructions,
             uploadMetadata,
             payloads,
-            undefined, // thumbnails
+            options?.thumbnails,
             toDeletePayloads,
-            options?.onVersionConflict
+            onVersionConflict
         );
 
         if (!result) {
             throw new Error('Failed to update note');
+        }
+        // The note itself is saved: a copy that fails is written again on its next save
+        if (this.#zk && metadata.isPublic && yjsBlob && !conflicted) {
+            await this.#writePublicCopy(uniqueId, fileId, metadata, yjsBlob)
+                .catch((err: unknown) => console.error(`[NotesDriveProvider] Could not update the public copy of ${uniqueId}:`, err));
         }
 
         return {
@@ -471,10 +518,12 @@ export class NotesDriveProvider {
     async #cardImageChange(
         fileId: string,
         from: CardImageFrom | undefined,
+        /** Payloads the same patch uploads: the cover may be one of them. */
+        uploading: PayloadFile[] = [],
     ): Promise<{ upload?: Blob; remove: boolean; kept?: boolean; keptFrom?: CardImageFrom }> {
         let header: HomebaseFile<NoteFileContent> | null = null;
         try {
-            header = await getFileHeader<NoteFileContent>(this.#dotYouClient, JOURNAL_DRIVE, fileId, { decrypt: true });
+            header = await getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: true });
         } catch (e) {
             console.warn('[NotesDriveProvider] could not read the header for the card image', e);
         }
@@ -488,7 +537,9 @@ export class NotesDriveProvider {
             if (keptFrom?.cover && from?.cover?.src !== keptFrom.cover.src) return { remove: true };
             return { remove: false, kept: true, keptFrom };
         }
-        const upload = from ? await this.#drawCardImage(fileId, from, (key) => this.readPayloadBlob(fileId, key, header)) : null;
+        const readCover = async (key: string) =>
+            uploading.find((p) => p.key === key)?.payload ?? this.readPayloadBlob(fileId, key, header);
+        const upload = from ? await this.#drawCardImage(fileId, from, readCover) : null;
         if (upload) return { upload, remove: false };
         return { remove: !!header?.fileMetadata.payloads?.some((p) => p.key === PAYLOAD_KEY_CARD_IMAGE) };
     }
@@ -527,7 +578,7 @@ export class NotesDriveProvider {
     /** A payload as a Blob, read with its lastModified so the browser can't hand back a stale copy (#451). */
     async readPayloadBlob(fileId: string, key: string, header: HomebaseFile<NoteFileContent> | null): Promise<Blob | null> {
         const lastModified = header?.fileMetadata.payloads?.find((p) => p.key === key)?.lastModified;
-        const data = await getPayloadBytes(this.#dotYouClient, JOURNAL_DRIVE, fileId, key, { decrypt: true, lastModified });
+        const data = await getPayloadBytes(this.#dotYouClient, this.#drive, fileId, key, { decrypt: true, lastModified });
         return data ? new Blob([new Uint8Array(data.bytes)], { type: data.contentType }) : null;
     }
 
@@ -536,7 +587,7 @@ export class NotesDriveProvider {
      * image when that was drawn from `from`, else the same image drawn here.
      */
     async getCardImage(fileId: string, from: CardImageFrom): Promise<Blob | null> {
-        const header = await getFileHeader<NoteFileContent>(this.#dotYouClient, JOURNAL_DRIVE, fileId, { decrypt: true });
+        const header = await getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: true });
         if (header && isCardImageCurrent(header, from)) {
             const uploaded = await this.readPayloadBlob(fileId, PAYLOAD_KEY_CARD_IMAGE, header);
             if (uploaded) return uploaded;
@@ -587,7 +638,8 @@ export class NotesDriveProvider {
         const payloadKey = `${PAYLOAD_KEY_IMAGE_PREFIX}${nextIdx}`;
         const { payload, thumbnails } = await buildImagePayload(
             image.file,
-            image.filename,
+            // A payload descriptor is plaintext to the server: no filename on the zero-knowledge drive
+            this.#zk ? undefined : image.filename,
             payloadKey,
             existingHeader.fileMetadata.isEncrypted ? getRandom16ByteArray() : undefined,
             image.naturalSize
@@ -609,13 +661,13 @@ export class NotesDriveProvider {
                 content: JSON.stringify(existingContent),
             },
             isEncrypted,
-            accessControlList: noteAcl(existingContent),
+            accessControlList: this.#acl(existingContent),
         };
 
         // UpdateLocalInstructionSet for patchFile
         const updateInstructions: UpdateInstructionSet = {
             locale: 'local',
-            file: { fileId, targetDrive: JOURNAL_DRIVE },
+            file: { fileId, targetDrive: this.#drive },
             versionTag: existingHeader.fileMetadata.versionTag || versionTag,
         };
 
@@ -653,8 +705,66 @@ export class NotesDriveProvider {
     /**
      * Delete a note from Homebase
      */
-    async deleteNote(fileId: string): Promise<void> {
-        await deleteFile(this.#dotYouClient, JOURNAL_DRIVE, fileId);
+    async deleteNote(fileId: string, uniqueId?: string): Promise<void> {
+        // The public copy first: a retry after a failed copy delete finds the note still there
+        if (this.#zk && uniqueId) await this.#deletePublicCopy(uniqueId);
+        await deleteFile(this.#dotYouClient, this.#drive, fileId);
+    }
+
+    /** The journal drive's public copy of a note on the zero-knowledge drive (#1540): the file with its uniqueId. */
+    #publicCopy(uniqueId: string) {
+        return getFileHeaderByUniqueId<NoteFileContent>(this.#dotYouClient, JOURNAL_DRIVE, uniqueId, { decrypt: false });
+    }
+
+    async #deletePublicCopy(uniqueId: string): Promise<void> {
+        const copy = await this.#publicCopy(uniqueId);
+        if (copy) await deleteFile(this.#dotYouClient, JOURNAL_DRIVE, copy.fileId);
+    }
+
+    /**
+     * Write the public copy of a note on the zero-knowledge drive (#1540): unencrypted and Anonymous
+     * on the journal drive, under the same uniqueId, so share pages and their Pages Function read it
+     * as before. Images are copied by key (a key is never reused, #373), and the copy's attachment
+     * srcs point at the copy's own file.
+     */
+    async #writePublicCopy(uniqueId: string, fileId: string, metadata: DocumentMetadata, yjsBlob: Uint8Array | undefined): Promise<void> {
+        const copies = new NotesDriveProvider(this.#dotYouClient, JOURNAL_DRIVE, true);
+        const publicMetadata = { ...metadata, isPublic: true };
+        const [existing, header] = await Promise.all([
+            this.#publicCopy(uniqueId),
+            getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: false }),
+        ]);
+        const copy = existing
+            ? { fileId: existing.fileId, versionTag: existing.fileMetadata.versionTag, keys: (existing.fileMetadata.payloads ?? []).map((p) => p.key) }
+            : { ...(await copies.createNote(uniqueId, publicMetadata)), keys: [] as string[] };
+
+        if (!header) throw new Error(`Note ${uniqueId} not found`);
+        const isImage = (key: string) => key !== PAYLOAD_KEY_CONTENT && key !== PAYLOAD_KEY_CARD_IMAGE;
+        const images = (header.fileMetadata.payloads ?? []).map((p) => p.key).filter(isImage);
+        const { payloads, thumbnails } = await this.#readAllPayloads(header, images.filter((key) => !copy.keys.includes(key)));
+        const stale = copy.keys.filter((key) => isImage(key) && !images.includes(key));
+
+        await copies.updateNote(
+            uniqueId,
+            copy.fileId,
+            copy.versionTag,
+            publicMetadata,
+            undefined,
+            undefined,
+            yjsBlob && retargetAttachments(yjsBlob, fileId, copy.fileId),
+            undefined,
+            { payloads, thumbnails, toDeletePayloads: stale.length > 0 ? stale.map((key) => ({ key })) : undefined },
+        );
+    }
+
+    async #fetchHeader(uniqueId: string, fileId?: string) {
+        const header =
+            (fileId ? await getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: true }) : null) ??
+            (await getFileHeaderByUniqueId<NoteFileContent>(this.#dotYouClient, this.#drive, uniqueId, { decrypt: true }));
+        if (!header) {
+            throw new Error(`Note with uniqueId ${uniqueId} not found`);
+        }
+        return header;
     }
 
     /**
@@ -687,27 +797,7 @@ export class NotesDriveProvider {
         payloads?: (payloads: PayloadFile[], fileId: string) => Promise<PayloadFile[]>;
         errorMessage: string;
     }, isRetry = false): Promise<{ versionTag: string; previousVersionTag: string; previousUpdated: number }> {
-        const fetchHeader = async () => {
-            const header =
-                (spec.fileId
-                    ? await getFileHeader<NoteFileContent>(
-                        this.#dotYouClient,
-                        JOURNAL_DRIVE,
-                        spec.fileId,
-                        { decrypt: true }
-                    )
-                    : null) ??
-                (await getFileHeaderByUniqueId<NoteFileContent>(
-                    this.#dotYouClient,
-                    JOURNAL_DRIVE,
-                    uniqueId,
-                    { decrypt: true }
-                ));
-            if (!header) {
-                throw new Error(`Note with uniqueId ${uniqueId} not found`);
-            }
-            return header;
-        };
+        const fetchHeader = () => this.#fetchHeader(uniqueId, spec.fileId);
 
         let existingHeader = await fetchHeader();
         if (spec.ensureEncrypted && existingHeader.fileMetadata.isEncrypted === false) {
@@ -734,7 +824,7 @@ export class NotesDriveProvider {
             allowDistribution: false,
             appData: {
                 fileType: JOURNAL_FILE_TYPE,
-                dataType: JOURNAL_DATA_TYPE,
+                dataType: this.#dataType,
                 uniqueId,
                 groupId: spec.groupId ?? existingAppData.groupId,
                 userDate: existingAppData.userDate,
@@ -753,7 +843,7 @@ export class NotesDriveProvider {
         if (spec.mode === 'reupload') {
             // Full re-upload: re-encrypts (or decrypts) the payloads to match isEncrypted.
             const instructions: UploadInstructionSet = {
-                storageOptions: { drive: JOURNAL_DRIVE, overwriteFileId: existingHeader.fileId },
+                storageOptions: { drive: this.#drive, overwriteFileId: existingHeader.fileId },
                 transferIv: getRandom16ByteArray(),
             };
             const { payloads: existingPayloads, thumbnails } = await this.#readAllPayloads(existingHeader);
@@ -773,7 +863,7 @@ export class NotesDriveProvider {
             // Header-only patch — never changes payload encryption.
             const instructions: UpdateInstructionSet = {
                 locale: 'local',
-                file: { fileId: existingHeader.fileId, targetDrive: JOURNAL_DRIVE },
+                file: { fileId: existingHeader.fileId, targetDrive: this.#drive },
                 versionTag,
             };
             result = await patchFile(
@@ -811,15 +901,16 @@ export class NotesDriveProvider {
      * GETs, and Homebase serves them with a year-long max-age. The browser could then
      * hand back a stale jrnl_txt and the re-upload would overwrite newer edits (#451).
      */
-    async #readAllPayloads(header: HomebaseFile<NoteFileContent>): Promise<{ payloads: PayloadFile[]; thumbnails: ThumbnailFile[] }> {
+    async #readAllPayloads(header: HomebaseFile<NoteFileContent>, keys?: string[]): Promise<{ payloads: PayloadFile[]; thumbnails: ThumbnailFile[] }> {
         const payloads: PayloadFile[] = [];
         const thumbnails: ThumbnailFile[] = [];
         for (const { key, contentType, lastModified, thumbnails: thumbs } of header.fileMetadata.payloads ?? []) {
-            const data = await getPayloadBytes(this.#dotYouClient, JOURNAL_DRIVE, header.fileId, key, { decrypt: true, lastModified });
+            if (keys && !keys.includes(key)) continue;
+            const data = await getPayloadBytes(this.#dotYouClient, this.#drive, header.fileId, key, { decrypt: true, lastModified });
             if (!data) continue;
             payloads.push({ key, payload: new Blob([new Uint8Array(data.bytes)], { type: contentType }) });
             for (const { pixelWidth, pixelHeight, contentType: thumbType } of thumbs ?? []) {
-                const thumb = await getThumbBytes(this.#dotYouClient, JOURNAL_DRIVE, header.fileId, key, pixelWidth, pixelHeight, { lastModified });
+                const thumb = await getThumbBytes(this.#dotYouClient, this.#drive, header.fileId, key, pixelWidth, pixelHeight, { lastModified });
                 if (thumb) thumbnails.push({ key, payload: new Blob([new Uint8Array(thumb.bytes)], { type: thumbType }), pixelWidth, pixelHeight });
             }
         }
@@ -835,6 +926,7 @@ export class NotesDriveProvider {
      * @returns The new version tag, and the one it replaced
      */
     async makeNotePublic(uniqueId: string, fileId?: string, card?: PublicCard): Promise<{ versionTag: string; previousVersionTag: string }> {
+        if (this.#zk) return this.#makeZkNotePublic(uniqueId, fileId, card);
         return this.#rewriteNoteHeader(uniqueId, {
             fileId,
             mode: 'reupload',
@@ -875,6 +967,17 @@ export class NotesDriveProvider {
      * @returns The new version tag, and the one it replaced
      */
     async makeNotePrivate(uniqueId: string, fileId?: string): Promise<{ versionTag: string; previousVersionTag: string }> {
+        if (this.#zk) {
+            // The note was never anything but private: only its flag changes, and its public copy goes
+            const result = await this.#rewriteNoteHeader(uniqueId, {
+                fileId,
+                mode: 'patch',
+                content: (existing) => ({ ...existing, isPublic: false }),
+                errorMessage: 'Failed to make note private',
+            });
+            await this.#deletePublicCopy(uniqueId);
+            return result;
+        }
         return this.#rewriteNoteHeader(uniqueId, {
             fileId,
             mode: 'reupload',
@@ -904,20 +1007,51 @@ export class NotesDriveProvider {
     async setNoteArchivalStatus(uniqueId: string, status: number, fileId?: string): Promise<{ versionTag: string }> {
         // Header-only patch — flips archivalStatus without re-uploading payloads
         // (unlike makeNotePublic/Private, this never changes payload encryption).
-        return this.#rewriteNoteHeader(uniqueId, {
+        const result = await this.#rewriteNoteHeader(uniqueId, {
             fileId,
             mode: 'patch',
             content: (existing) => existing,
             archivalStatus: status,
             errorMessage: 'Failed to update note archival status',
         });
+        // A trashed note's share page is gone: its public copy follows it
+        const copy = this.#zk && (await this.#publicCopy(uniqueId));
+        if (copy) await new NotesDriveProvider(this.#dotYouClient, JOURNAL_DRIVE, true).setNoteArchivalStatus(uniqueId, status, copy.fileId);
+        return result;
+    }
+
+    /**
+     * Public on the zero-knowledge drive (#1540): the note stays private there, flagged public, and
+     * is copied to the journal drive (see #writePublicCopy), from the server's copy of it.
+     */
+    async #makeZkNotePublic(uniqueId: string, fileId: string | undefined, card: PublicCard | undefined) {
+        const result = await this.#rewriteNoteHeader(uniqueId, {
+            fileId,
+            mode: 'patch',
+            content: (existing) => ({ ...existing, isPublic: true }),
+            errorMessage: 'Failed to make note public',
+        });
+        const header = await this.#fetchHeader(uniqueId, fileId);
+        const { appData } = header.fileMetadata;
+        const raw: unknown = appData.content;
+        const content = (typeof raw === 'string' ? tryJsonParse<NoteFileContent>(raw) : (raw as NoteFileContent)) ?? ({} as NoteFileContent);
+        const created = new Date(appData.userDate ?? header.fileMetadata.created).toISOString();
+        const blob = await this.getNotePayload(header.fileId, undefined, header.fileMetadata.updated);
+        await this.#writePublicCopy(uniqueId, header.fileId, {
+            ...content,
+            shareIndexable: card?.indexable ?? content.shareIndexable,
+            folderId: appData.groupId ?? MAIN_FOLDER_ID,
+            timestamps: { created, modified: created },
+            archivalStatus: appData.archivalStatus,
+        }, blob ?? undefined);
+        return result;
     }
 
     async dsrToContent<T = NoteFileContent>(dsr: HomebaseFile<unknown>,
         includeMetadataHeader: boolean): Promise<T | null> {
         try {
             // The SDK types appData.content as string; it only forwards the header, so the content type is irrelevant here.
-            const noteFileContent = await getContentFromHeaderOrPayload<T>(this.#dotYouClient, JOURNAL_DRIVE, dsr as HomebaseFile, includeMetadataHeader);
+            const noteFileContent = await getContentFromHeaderOrPayload<T>(this.#dotYouClient, this.#drive, dsr as HomebaseFile, includeMetadataHeader);
             if (!noteFileContent) {
                 return null;
             }

@@ -18,6 +18,10 @@ const { odinImageProps } = vi.hoisted(() => ({ odinImageProps: [] as Record<stri
 vi.mock('@/hooks/usePeerAccess', () => ({ usePeerAccess: () => true }));
 vi.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ readOnly: false }) }));
 vi.mock('@/hooks/image/useNoteImagePreviews', () => ({ useNoteImagePreviews: () => undefined }));
+vi.mock('@/hooks/image/useFileDrive', async () => {
+    const { JOURNAL_DRIVE } = await import('@/lib/homebase/config');
+    return { useFileDrive: () => JOURNAL_DRIVE };
+});
 vi.mock('@/components/OdinImage/OdinImage', () => ({
     OdinImage: (props: Record<string, unknown>) => { odinImageProps.push(props); return null; },
 }));

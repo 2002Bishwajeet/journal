@@ -10,6 +10,7 @@ import { flushToIndexedDb, getSearchIndexEntry, getSyncRecord, updateSearchIndex
 import { JOURNAL_APP_ID } from '@/lib/homebase/config';
 import { bakeImageEdits } from '@/lib/share/bakeImageEdits';
 import { FEED_DRIVE_REQUEST, publishNoteToFeed } from '@/lib/share/publishNoteToFeed';
+import { noteDrive } from '@/lib/homebase/noteDrive';
 import { collaborateReturnUrl } from '@/lib/share/shareAccess';
 import { noteShareUrl } from '@/lib/share/sharedFolder';
 import { publicOrigin, startPermissionGrant } from '@/lib/native';
@@ -93,7 +94,7 @@ export function usePublishToFeed(noteId: string) {
         mutationFn: async () => {
             // Push the latest edits first: the images are read from the server
             await syncNote(noteId);
-            const fileId = (await getSyncRecord(noteId))?.remoteFileId;
+            const record = await getSyncRecord(noteId);
             const ydoc = await loadLocalYDoc(noteId);
             // As saved on the note: a publish resumed after the consent page has no field to read
             const savedSummary = (await getSearchIndexEntry(noteId))?.metadata.feedSummary;
@@ -102,7 +103,8 @@ export function usePublishToFeed(noteId: string) {
                 ydoc,
                 title: metadata?.title ?? '',
                 summary: savedSummary,
-                noteFileId: fileId,
+                noteFileId: record?.remoteFileId,
+                noteDrive: noteDrive(record),
                 feedPostId,
                 publicNoteUrl: (id) =>
                     notes?.find((n) => n.docId === id)?.metadata.isPublic ? noteShareUrl(publicOrigin(), identity, id) : null,

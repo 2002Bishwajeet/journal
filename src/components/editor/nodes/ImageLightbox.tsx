@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogPortal, DialogTitle } from "@/components/u
 import { OdinImage } from "@/components/OdinImage/OdinImage";
 import { EditedImage } from "@/components/EditedImage";
 import { useDotYouClientContext } from "@/components/auth";
-import { JOURNAL_DRIVE } from "@/lib/homebase/config";
+import { useFileDrive } from "@/hooks/image/useFileDrive";
 import { hasEdits, NO_EDITS, type ImageEdits } from "@/lib/images/imageEdits";
 import { useImageDownload } from "@/hooks/image/useImageDownload";
 import { useZoomPan } from "@/hooks/image/useZoomPan";
@@ -40,6 +40,8 @@ function StageImage({ src, alt, edits }: { src: string; alt: string; edits: Imag
   const owner = useContext(ImageOwnerContext);
   const isAttachment = src.startsWith("attachment://");
   const [fileId, fileKey] = src.replace("attachment://", "").split("/");
+  const drive = useFileDrive(isAttachment ? fileId : undefined);
+  if (isAttachment && !drive) return null;
 
   return hasEdits(edits) ? (
     // The edited box fits the stage; the image fills the frame's layer
@@ -48,7 +50,7 @@ function StageImage({ src, alt, edits }: { src: string; alt: string; edits: Imag
         <OdinImage
           dotYouClient={dotYouClient}
           odinId={owner}
-          targetDrive={JOURNAL_DRIVE}
+          targetDrive={drive!}
           fileId={fileId}
           fileKey={fileKey}
           alt={alt}
@@ -63,7 +65,7 @@ function StageImage({ src, alt, edits }: { src: string; alt: string; edits: Imag
     <OdinImage
       dotYouClient={dotYouClient}
       odinId={owner}
-      targetDrive={JOURNAL_DRIVE}
+      targetDrive={drive!}
       fileId={fileId}
       fileKey={fileKey}
       alt={alt}

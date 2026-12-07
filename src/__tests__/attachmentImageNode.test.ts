@@ -18,6 +18,10 @@ const m = vi.hoisted(() => ({
 vi.mock('@/hooks/usePeerAccess', () => ({ usePeerAccess: () => true }));
 vi.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ readOnly: false }) }));
 vi.mock('@/hooks/image/useNoteImagePreviews', () => ({ useNoteImagePreviews: () => m.previews }));
+vi.mock('@/hooks/image/useFileDrive', async () => {
+    const { JOURNAL_DRIVE } = await import('@/lib/homebase/config');
+    return { useFileDrive: () => JOURNAL_DRIVE };
+});
 vi.mock('@/hooks/image/useLocalImage', () => ({ useLocalImage: () => m.local }));
 vi.mock('@/hooks/usePendingImage', () => ({ usePendingImage: () => ({ url: undefined, state: 'remote' as const }) }));
 vi.mock('@/hooks/useSyncService', () => ({ useSyncService: () => ({ sync: async () => {} }) }));

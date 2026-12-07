@@ -31,6 +31,8 @@ interface JournalE2EHooks {
   seedShareRequest(docId: string, request: import('@/types').ShareRequest): Promise<void>;
   /** Runs the sync's image upload step once. */
   uploadPendingImages(): Promise<void>;
+  /** Pushes one note now, as the sync's push does (#1540). */
+  pushNote(docId: string): Promise<void>;
   /** Marks the identity's share pushes as refused by its server, so Diagnostics shows the drive fixes (#848). */
   refuseSharePush(): Promise<void>;
   /** Deletes the signed-in identity's folders (with their notes), notes and invites whose name matches the regex source; returns the names. */
