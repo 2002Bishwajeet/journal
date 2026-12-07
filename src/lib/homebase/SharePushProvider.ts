@@ -1,6 +1,7 @@
 import {
     uploadFile,
     deleteFile,
+    queryBatch,
     getFileHeaderByUniqueId,
     SecurityGroupType,
     type DotYouClient,
@@ -30,6 +31,8 @@ const PUSHES = {
     unshare: { typeId: JOURNAL_PUSH_TYPE_UNSHARE, file: 'unshare-push', message: 'Stopped sharing a note with you' },
 } as const;
 
+const SWEEP_AFTER_MS = 60 * 60 * 1000;
+
 /**
  * The owner's share push (#745) and unshare push (#1494). A local upload with only
  * notification options (no transit recipients) makes the owner's server send a standalone
@@ -53,6 +56,25 @@ export class SharePushProvider {
         const others = (ids: string[]) => [...new Set(ids)].filter((r) => r && r !== host);
         await this.#push('share', noteId, others(recipients).filter((r) => !previousRecipients.includes(r)));
         await this.#push('unshare', noteId, others(previousRecipients).filter((r) => !recipients.includes(r)));
+    }
+
+    /**
+     * Deletes the share push files older clients wrote unencrypted, which every app token could
+     * read (#1543). Only those older than an hour, so a push still in the outbox goes out. Safe to
+     * run any number of times, and again after an old client writes more. Never throws.
+     */
+    async sweepPlainMarkers(now = Date.now()): Promise<void> {
+        try {
+            const { searchResults } = await queryBatch(
+                this.#dotYouClient,
+                { targetDrive: JOURNAL_DRIVE, fileType: [SHARE_PUSH_FILE_TYPE] },
+                { maxRecords: 1000, includeMetadataHeader: false }
+            );
+            const stale = searchResults.filter((f) => !f.fileMetadata.isEncrypted && now - f.fileMetadata.created > SWEEP_AFTER_MS);
+            await Promise.all(stale.map((f) => deleteFile(this.#dotYouClient, JOURNAL_DRIVE, f.fileId)));
+        } catch (error) {
+            console.warn('[SharePush] Could not sweep old push files:', error);
+        }
     }
 
     async #push(kind: keyof typeof PUSHES, noteId: string, recipients: string[]): Promise<void> {

@@ -34,6 +34,7 @@ const OTHER = '10000000-0000-0000-0000-000000000003';
 const NOTE = '30000000-0000-0000-0000-000000000001';
 const LOCKED = '30000000-0000-0000-0000-000000000002';
 const MADE = '30000000-0000-0000-0000-000000000003';
+const MADE_TWO = '30000000-0000-0000-0000-000000000004';
 const BLOG = '10000000-0000-0000-0000-000000000004';
 
 const grants = (extra: Partial<AgentGrants> = {}): AgentGrants => ({ version: 1, folders: { [WORK]: 'write', [VAULT]: 'write' }, notes: {}, ...extra });
@@ -94,12 +95,7 @@ function fakeDrive() {
         deleteCopy: async (fileId) => {
             for (const [id, { copy }] of copies) if (copy.fileId === fileId) copies.delete(id);
         },
-        listRequests: async () => ({ requests, invalid }),
-        saveRequest: async (request, fileId) => {
-            requests = fileId
-                ? requests.map((r) => (r.fileId === fileId ? { ...r, request } : r))
-                : [...requests, { fileId: `req-${++tag}`, created: Date.now(), request }];
-        },
+        listRequests: async (kind) => ({ requests: requests.filter((r) => r.request.kind === kind), invalid: kind === 'share' ? invalid : [] }),
         deleteRequest: async (fileId) => {
             requests = requests.filter((r) => r.fileId !== fileId);
             invalid = invalid.filter((id) => id !== fileId);
@@ -354,6 +350,19 @@ describe("connector pass: agents' writes", () => {
         expect(drive.copies.has(MADE)).toBe(true);
     });
 
+    it('keeps a note an agent made in a public folder private until the owner let agents share notes', async () => {
+        const drive = fakeDrive();
+        const inBlog = (extra: Partial<AgentGrants> = {}) => grants({ folders: { [WORK]: 'write', [BLOG]: 'write' }, ...extra });
+        drive.agentWrite(MADE, 'Made here', { folderId: BLOG });
+        await runConnectorPass(drive.store, fakeActions(), inBlog(), HOST);
+        expect((await getSearchIndexEntry(MADE))?.metadata).toMatchObject({ folderId: BLOG });
+        expect((await getSearchIndexEntry(MADE))?.metadata.isPublic).toBeFalsy();
+
+        drive.agentWrite(MADE_TWO, 'Made with the toggle on', { folderId: BLOG });
+        await runConnectorPass(drive.store, fakeActions(), inBlog({ allowShareRequests: true }), HOST);
+        expect((await getSearchIndexEntry(MADE_TWO))?.metadata).toMatchObject({ isPublic: true });
+    });
+
     it('takes in no note an agent made in a read-only or locked folder', async () => {
         const drive = fakeDrive();
         drive.agentWrite(MADE, 'Made here', { folderId: VAULT });
@@ -393,10 +402,12 @@ describe('connector pass: requests', () => {
         await runConnectorPass(drive.store, actions, grants({ allowShareRequests: true }), HOST);
 
         expect(actions.share).not.toHaveBeenCalled();
-        expect(drive.requests().map((r) => r.request)).toEqual([
-            { kind: 'share', noteId: LOCKED, share, refused: 'Agents have no access to this note.' },
-            { kind: 'share', noteId: NOTE, share, refused: 'Agents have no access to this note.' },
-        ]);
+        // Deleted, the refusal kept in the index for get_sharing
+        expect(drive.requests()).toEqual([]);
+        expect(drive.index().refused).toEqual({
+            [LOCKED]: { share, reason: 'Agents have no access to this note.', at: expect.any(Number) },
+            [NOTE]: { share, reason: 'Agents have no access to this note.', at: expect.any(Number) },
+        });
     });
 
     it('refuses a share request without the opt-in or on a read-only copy', async () => {
@@ -407,11 +418,12 @@ describe('connector pass: requests', () => {
         drive.addRequest({ kind: 'share', noteId: NOTE, share });
 
         await runConnectorPass(drive.store, actions, grants(), HOST);
-        expect(drive.requests()[0].request).toMatchObject({ refused: expect.stringContaining('Let agents ask to share notes') });
+        expect(drive.index().refused?.[NOTE]?.reason).toContain('Let agents ask to share notes');
 
         drive.addRequest({ kind: 'share', noteId: NOTE, share });
         await runConnectorPass(drive.store, actions, grants({ allowShareRequests: true, notes: { [NOTE]: 'read' } }), HOST);
-        expect(drive.requests()[1].request).toMatchObject({ refused: 'The note is read-only for agents.' });
+        expect(drive.index().refused?.[NOTE]?.reason).toBe('The note is read-only for agents.');
+        expect(drive.requests()).toEqual([]);
         expect(actions.share).not.toHaveBeenCalled();
     });
 
@@ -609,7 +621,7 @@ describe('connector pass: a flooded request queue (#1543 security review)', () =
         );
     });
 
-    it('never runs a malformed share request; it is marked refused', async () => {
+    it('never runs a malformed share request: it is deleted at once, its refusal recorded', async () => {
         await addNote(NOTE, 'Plans', WORK);
         const drive = fakeDrive();
         const actions = fakeActions();
@@ -619,6 +631,36 @@ describe('connector pass: a flooded request queue (#1543 security review)', () =
         await runConnectorPass(drive.store, actions, grants({ allowShareRequests: true }), HOST);
 
         expect(actions.share).not.toHaveBeenCalled();
-        expect(drive.requests()).toHaveLength(1);
+        expect(drive.requests()).toEqual([]);
+        expect(drive.index().refused?.[NOTE]?.reason).toBe(MALFORMED_SHARE);
+    });
+
+    it('forgets a refusal once a later request for the note is carried out, and after a week', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const actions = fakeActions();
+        drive.addRequest({ kind: 'share', noteId: NOTE, share });
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+        expect(drive.state().refused?.[NOTE]).toBeDefined();
+
+        drive.addRequest({ kind: 'share', noteId: NOTE, share });
+        await runConnectorPass(drive.store, actions, grants({ allowShareRequests: true }), HOST);
+        expect(drive.state().refused).toBeUndefined();
+
+        drive.addRequest({ kind: 'share', noteId: NOTE, share });
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+        await runConnectorPass(drive.store, actions, grants(), HOST, Date.now() + REQUEST_TTL_MS + 1);
+        expect(drive.index().refused).toBeUndefined();
+    });
+
+    it('lists access requests apart from share requests, so a flood of one never hides the other', async () => {
+        const drive = fakeDrive();
+        for (let i = 0; i < 250; i++) drive.addRequest({ kind: 'share', noteId: `junk-${i}`, share });
+        const access: AgentRequest = { kind: 'access', folder: 'Other', access: 'read', by: 'agent:claude-ai', at: 1 };
+        drive.addRequest(access);
+
+        const { accessRequests } = await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+
+        expect(accessRequests.map((r) => r.request)).toEqual([access]);
     });
 });

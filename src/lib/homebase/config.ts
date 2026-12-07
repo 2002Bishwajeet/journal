@@ -80,7 +80,8 @@ export const CONNECTOR_INDEX_FILE_TYPE = 608;
 export const CONNECTOR_INDEX_DATA_TYPE = 709;
 export const CONNECTOR_INDEX_UNIQUE_ID = '48db7b7a-f5e7-42fb-ae3d-243715b06e21'; // fixed: one index per identity
 export const AGENT_REQUEST_FILE_TYPE = 609;
-export const AGENT_REQUEST_DATA_TYPE = 710;
+export const AGENT_REQUEST_DATA_TYPE = 710; // share requests
+export const AGENT_ACCESS_REQUEST_DATA_TYPE = 712; // access requests: listed apart, so neither kind can crowd out the other
 // The app's own record of the copies (versionTags, base fields), on the journal drive where no MCP can read or write it
 export const CONNECTOR_STATE_FILE_TYPE = 610;
 export const CONNECTOR_STATE_DATA_TYPE = 711;

@@ -46,6 +46,15 @@ export interface ConnectorIndex {
     notes: Record<string, IndexEntry>;
     /** "Let agents ask to share notes" (#325), as in the grants. */
     allowShareRequests?: true;
+    /** Each note's last share request the app refused, kept here (not as a file) so get_sharing can say why. */
+    refused?: Record<string, Refusal>;
+}
+
+/** A share request the app refused, and when (ms since the epoch). */
+export interface Refusal {
+    share: ShareRequest;
+    reason: string;
+    at: number;
 }
 
 /**
@@ -55,6 +64,7 @@ export interface ConnectorIndex {
 export interface MirrorState {
     version: 1;
     notes: Record<string, IndexedCopy>;
+    refused?: Record<string, Refusal>;
 }
 
 export const EMPTY_INDEX: ConnectorIndex = { version: 1, folders: [], notes: {} };
@@ -69,8 +79,23 @@ export function parseIndex(json: unknown): ConnectorIndex {
     const folders = json.folders.filter(
         (f): f is ConnectorIndex['folders'][number] => isRecord(f) && typeof f.id === 'string' && typeof f.name === 'string' && isCopyAccess(f.access)
     );
-    return { version: 1, folders, notes: wellFormed<IndexEntry>(json.notes), ...(json.allowShareRequests === true && { allowShareRequests: true }) };
+    const refused = parseRefused(json.refused);
+    return {
+        version: 1,
+        folders,
+        notes: wellFormed<IndexEntry>(json.notes),
+        ...(json.allowShareRequests === true && { allowShareRequests: true }),
+        ...(refused && { refused }),
+    };
 }
+
+const parseRefused = (json: unknown): Record<string, Refusal> | undefined => {
+    if (!isRecord(json)) return undefined;
+    const entries = Object.entries(json).filter(
+        (entry): entry is [string, Refusal] => isRecord(entry[1]) && typeof entry[1].reason === 'string' && typeof entry[1].at === 'number' && isRecord(entry[1].share)
+    );
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+};
 
 const wellFormed = <T extends IndexEntry>(notes: Record<string, unknown>, extra: (entry: Record<string, unknown>) => boolean = () => true) =>
     Object.fromEntries(
@@ -82,7 +107,12 @@ const wellFormed = <T extends IndexEntry>(notes: Record<string, unknown>, extra:
 /** EMPTY_STATE for anything that isn't a MirrorState; drops entries that aren't well formed. */
 export function parseState(json: unknown): MirrorState {
     if (!isRecord(json) || json.version !== 1 || !isRecord(json.notes)) return EMPTY_STATE;
-    return { version: 1, notes: wellFormed<IndexedCopy>(json.notes, (e) => typeof e.source === 'string' && typeof e.copy === 'string' && isRecord(e.base)) };
+    const refused = parseRefused(json.refused);
+    return {
+        version: 1,
+        notes: wellFormed<IndexedCopy>(json.notes, (e) => typeof e.source === 'string' && typeof e.copy === 'string' && isRecord(e.base)),
+        ...(refused && { refused }),
+    };
 }
 
 /** The index the MCP reads, from the app's state: each copy's access, original file and merge error only. */
@@ -90,7 +120,7 @@ export function publicIndex(folders: ConnectorIndex['folders'], state: MirrorSta
     const notes = Object.fromEntries(
         Object.entries(state.notes).map(([id, { access, fileId, mergeError }]) => [id, { access, fileId, ...(mergeError && { mergeError }) }])
     );
-    return { version: 1, folders, notes, ...(allowShareRequests && { allowShareRequests: true }) };
+    return { version: 1, folders, notes, ...(allowShareRequests && { allowShareRequests: true }), ...(state.refused && { refused: state.refused }) };
 }
 
 /**

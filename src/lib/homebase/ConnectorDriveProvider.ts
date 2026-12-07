@@ -23,6 +23,7 @@ import {
     PAYLOAD_KEY_CONNECTOR_INDEX,
     AGENT_REQUEST_FILE_TYPE,
     AGENT_REQUEST_DATA_TYPE,
+    AGENT_ACCESS_REQUEST_DATA_TYPE,
 } from './config';
 import {
     EMPTY_INDEX,
@@ -44,6 +45,8 @@ export interface StoredRequest {
 }
 
 const OWNER_ONLY = { requiredSecurityGroup: SecurityGroupType.Owner };
+
+const requestDataType = (kind: AgentRequest['kind']) => (kind === 'access' ? AGENT_ACCESS_REQUEST_DATA_TYPE : AGENT_REQUEST_DATA_TYPE);
 
 /** The most request files one listing reads, oldest first: an agent that floods the drive can't make a pass unbounded. */
 export const MAX_REQUESTS_LISTED = 200;
@@ -140,17 +143,18 @@ export class ConnectorDriveProvider {
     }
 
     /**
-     * Up to MAX_REQUESTS_LISTED request files, oldest first, each read from its header (never a
-     * fetch per file), and the files that aren't requests, for the app to delete.
+     * Up to MAX_REQUESTS_LISTED request files of `kind`, oldest first, each read from its header
+     * (never a fetch per file), and the files there that aren't requests of that kind, for the app
+     * to delete. Each kind is listed on its own, so a flood of one never hides the other.
      */
-    async listRequests(): Promise<{ requests: StoredRequest[]; invalid: string[] }> {
+    async listRequests(kind: AgentRequest['kind']): Promise<{ requests: StoredRequest[]; invalid: string[] }> {
         const requests: StoredRequest[] = [];
         const invalid: string[] = [];
         let cursorState: string | undefined;
         for (let listed = 0; listed < MAX_REQUESTS_LISTED; listed += REQUEST_PAGE) {
             const page = await queryBatch(
                 this.#client,
-                { targetDrive: JOURNAL_CONNECTOR_DRIVE, fileType: [AGENT_REQUEST_FILE_TYPE] },
+                { targetDrive: JOURNAL_CONNECTOR_DRIVE, fileType: [AGENT_REQUEST_FILE_TYPE], dataType: [requestDataType(kind)] },
                 { maxRecords: REQUEST_PAGE, includeMetadataHeader: true, cursorState, sorting: 'createdDate', ordering: 'oldestFirst' }
             );
             for (const file of page.searchResults) {
@@ -158,7 +162,7 @@ export class ConnectorDriveProvider {
                     ? await getContentFromHeaderOrPayload<unknown>(this.#client, JOURNAL_CONNECTOR_DRIVE, file, true).catch(() => null)
                     : null;
                 const request = parseRequest(content);
-                if (request) requests.push({ fileId: file.fileId, created: file.fileMetadata.created, request });
+                if (request?.kind === kind) requests.push({ fileId: file.fileId, created: file.fileMetadata.created, request });
                 else invalid.push(file.fileId);
             }
             if (page.searchResults.length < REQUEST_PAGE || !page.cursorState || page.cursorState === cursorState) break;
@@ -173,7 +177,7 @@ export class ConnectorDriveProvider {
             appData: {
                 uniqueId: fileId ? undefined : getNewId(),
                 fileType: AGENT_REQUEST_FILE_TYPE,
-                dataType: AGENT_REQUEST_DATA_TYPE,
+                dataType: requestDataType(request.kind),
                 ...(request.kind === 'share' && { groupId: request.noteId }),
                 content: JSON.stringify(request),
             },

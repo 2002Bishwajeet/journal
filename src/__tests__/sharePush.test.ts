@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     uploadFile: vi.fn(),
     deleteFile: vi.fn(),
     getFileHeaderByUniqueId: vi.fn(),
+    queryBatch: vi.fn(),
     GetNotifications: vi.fn(),
     MarkNotificationsAsRead: vi.fn(),
     pullOwnerNow: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('@homebase-id/js-lib/core', async (importOriginal) => ({
     uploadFile: mocks.uploadFile,
     deleteFile: mocks.deleteFile,
     getFileHeaderByUniqueId: mocks.getFileHeaderByUniqueId,
+    queryBatch: mocks.queryBatch,
     GetNotifications: mocks.GetNotifications,
     MarkNotificationsAsRead: mocks.MarkNotificationsAsRead,
 }));
@@ -177,6 +179,35 @@ describe('SharePushProvider.send', () => {
             expect.objectContaining({ appNotificationOptions: expect.objectContaining({ typeId: JOURNAL_PUSH_TYPE_SHARE, recipients: ['pippin.dotyou.cloud'] }) }),
             expect.objectContaining({ appNotificationOptions: expect.objectContaining({ typeId: JOURNAL_PUSH_TYPE_UNSHARE, recipients: ['merry.dotyou.cloud'] }) }),
         ]);
+    });
+});
+
+describe('SharePushProvider.sweepPlainMarkers', () => {
+    const HOUR = 60 * 60 * 1000;
+    const now = 10 * HOUR;
+    const marker = (fileId: string, isEncrypted: boolean, created: number) => ({ fileId, fileMetadata: { isEncrypted, created } });
+
+    beforeEach(() => mocks.deleteFile.mockReset().mockResolvedValue(true));
+
+    it('deletes the unencrypted push files old clients wrote, once their push has gone out, and nothing else', async () => {
+        mocks.queryBatch.mockResolvedValue({
+            searchResults: [marker('old-plain', false, now - 2 * HOUR), marker('new-plain', false, now - 60_000), marker('encrypted', true, now - 2 * HOUR)],
+        });
+
+        await new SharePushProvider(client).sweepPlainMarkers(now);
+
+        expect(mocks.queryBatch.mock.calls[0][1]).toEqual({ targetDrive: JOURNAL_DRIVE, fileType: [SHARE_PUSH_FILE_TYPE] });
+        expect(mocks.deleteFile.mock.calls).toEqual([[client, JOURNAL_DRIVE, 'old-plain']]);
+    });
+
+    it('does nothing once they are gone, and never throws', async () => {
+        mocks.queryBatch.mockResolvedValueOnce({ searchResults: [] });
+        await new SharePushProvider(client).sweepPlainMarkers(now);
+        expect(mocks.deleteFile).not.toHaveBeenCalled();
+
+        mocks.queryBatch.mockRejectedValueOnce(new Error('offline'));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await expect(new SharePushProvider(client).sweepPlainMarkers(now)).resolves.toBeUndefined();
     });
 });
 

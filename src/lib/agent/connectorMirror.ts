@@ -48,6 +48,7 @@ import {
     type AgentRequest,
     type ConnectorIndex,
     type MirrorState,
+    type Refusal,
 } from './connector';
 import type { DocumentMetadata, NoteFileContent, SearchIndexEntry, ShareRequest, SyncRecord } from '@/types';
 
@@ -73,9 +74,8 @@ export interface ConnectorStore {
     /** Writes note `id`'s copy from its original file (images by key) over the copy at `expected`; resolves to the copy's new versionTag. */
     writeCopy(id: string, record: SyncRecord, metadata: DocumentMetadata, yjsBlob: Uint8Array, expected: string | null): Promise<string>;
     deleteCopy(fileId: string): Promise<void>;
-    /** The oldest requests (at most MAX_REQUESTS_LISTED), and the files there that aren't requests. */
-    listRequests(): Promise<{ requests: StoredRequest[]; invalid: string[] }>;
-    saveRequest(request: AgentRequest, fileId?: string): Promise<void>;
+    /** The oldest requests of `kind` (at most MAX_REQUESTS_LISTED), and the files there that aren't requests of that kind. */
+    listRequests(kind: AgentRequest['kind']): Promise<{ requests: StoredRequest[]; invalid: string[] }>;
     deleteRequest(fileId: string): Promise<void>;
 }
 
@@ -87,7 +87,7 @@ export interface ConnectorActions {
     share(id: string, request: ShareRequest): Promise<string | undefined>;
     /** Whether note `id` is on the server (journal or private drive), though not on this device yet. */
     noteOnServer(id: string): Promise<boolean>;
-    /** Whether feed post `postId` is the one note `id` published (its sourceNoteId). */
+    /** Whether feed post `postId` is the one note `id` published (its sourceNote marker). */
     isNotesFeedPost(id: string, postId: string): Promise<boolean>;
 }
 
@@ -120,8 +120,7 @@ export function createConnectorStore(client: DotYouClient): ConnectorStore {
         writeCopy: async (id, record, metadata, yjsBlob, expected) =>
             (await notesProviderFor(client, record).copyTo(notes, id, record.remoteFileId!, metadata, yjsBlob, false, expected, record.versionTag)).versionTag,
         deleteCopy: (fileId) => notes.deleteNote(fileId),
-        listRequests: () => files.listRequests(),
-        saveRequest: (request, fileId) => files.saveRequest(request, fileId),
+        listRequests: (kind) => files.listRequests(kind),
         deleteRequest: (fileId) => files.deleteRequest(fileId),
     };
 }
@@ -219,7 +218,7 @@ async function takeCopyImages(store: ConnectorStore, copy: ConnectorCopy, docId:
 }
 
 /** A note an agent made on the connector drive, made a real note in its folder; pushed to its home drive by the next sync. */
-async function takeInNewNote(store: ConnectorStore, copy: ConnectorCopy, folder: { isPublic?: boolean } | undefined): Promise<void> {
+async function takeInNewNote(store: ConnectorStore, copy: ConnectorCopy, folder: { isPublic?: boolean }, mayShare: boolean): Promise<void> {
     const blob = await store.readCopy(copy);
     const yjs = await takeCopyImages(store, copy, copy.id, blob ?? Y.encodeStateAsUpdate(new Y.Doc()), new Set());
     const now = new Date().toISOString();
@@ -231,8 +230,9 @@ async function takeInNewNote(store: ConnectorStore, copy: ConnectorCopy, folder:
         excludeFromAI: false,
         isPinned: false,
         ...(isAgentEditor(copy.metadata.lastEditedBy) && { lastEditedBy: copy.metadata.lastEditedBy }),
-        // As a note made in the app: in a shared folder it starts public (#618)
-        ...newNoteShareFields(folder),
+        // As a note made in the app: in a shared folder it starts public (#618), but only once the
+        // owner let agents share notes; until then it is private there
+        ...(mayShare && newNoteShareFields(folder)),
     };
     await saveDocumentUpdate(copy.id, yjs);
     await upsertSearchIndex({ docId: copy.id, title: metadata.title, plainTextContent: await extractPreviewTextFromYjs(copy.id, yjs), metadata });
@@ -343,6 +343,10 @@ export const REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_SHARES_PER_PASS = 20;
 /** Access requests kept waiting for the owner; newer ones past this are deleted. */
 export const MAX_ACCESS_REQUESTS = 20;
+/** Refused share requests remembered for get_sharing. */
+export const MAX_REFUSALS = 100;
+
+type ShareAgentRequest = Extract<AgentRequest, { kind: 'share' }>;
 
 const logError = (what: string) => (err: unknown) => console.error(`[connector] Could not ${what}:`, err);
 
@@ -357,11 +361,12 @@ export async function runConnectorPass(
     host: string,
     now = Date.now()
 ): Promise<{ accessRequests: StoredRequest[]; changed: boolean }> {
-    const [{ state, fileId, versionTag }, published, copies, { requests, invalid }] = await Promise.all([
+    const [{ state, fileId, versionTag }, published, copies, shareFiles, accessFiles] = await Promise.all([
         store.loadState(),
         store.loadIndex(),
         store.listCopies(),
-        store.listRequests(),
+        store.listRequests('share'),
+        store.listRequests('access'),
     ]);
     let local = await localState(grants, host);
     let changed = false;
@@ -382,7 +387,7 @@ export async function runConnectorPass(
                 const folder = local.plan.folders.find((f) => f.id === copy.metadata.folderId);
                 // Never under the id of a note this device hasn't pulled yet: that would merge into it
                 if (!entry && folder?.access === 'write' && !(await actions.noteOnServer(copy.id))) {
-                    await takeInNewNote(store, copy, folder);
+                    await takeInNewNote(store, copy, folder, folders.mayChangeVisibility);
                     changed = true;
                 }
             } else if (copy.versionTag !== entry?.copy && local.plan.notes.get(copy.id) === 'write') {
@@ -397,29 +402,49 @@ export async function runConnectorPass(
     }
     if (changed) local = await localState(grants, host);
 
-    // 2. Requests: files that aren't requests, stale share requests and access requests past the cap are deleted
+    // 2. Requests. Each share request is deleted once handled, its refusal kept in the state for
+    // get_sharing; files that aren't requests, share requests failing for a week and access
+    // requests past the cap are deleted too.
     const fresh = (r: StoredRequest) => now - r.created <= REQUEST_TTL_MS;
-    const shares = requests.filter((r): r is StoredRequest & { request: Extract<AgentRequest, { kind: 'share' }> } => r.request.kind === 'share');
-    const accessRequests = requests.filter((r) => r.request.kind === 'access');
-    const dropped = [...invalid, ...shares.filter((r) => !fresh(r)).map((r) => r.fileId), ...accessRequests.slice(MAX_ACCESS_REQUESTS).map((r) => r.fileId)];
-    await Promise.all(dropped.map((id) => store.deleteRequest(id).catch(logError('delete a request'))));
+    const shares = shareFiles.requests.filter((r): r is StoredRequest & { request: ShareAgentRequest } => r.request.kind === 'share');
+    const accessRequests = accessFiles.requests;
+    const refusals: Record<string, Refusal> = { ...state.refused };
+    const refuse = ({ noteId, share }: ShareAgentRequest, reason: string) => void (refusals[noteId] = { share, reason, at: now });
+    const dropped = [...shareFiles.invalid, ...accessFiles.invalid, ...accessRequests.slice(MAX_ACCESS_REQUESTS).map((r) => r.fileId)];
+    for (const stored of shares) {
+        // Refused as it was parsed (malformed)
+        if (stored.request.refused) refuse(stored.request, stored.request.refused);
+        if (stored.request.refused || !fresh(stored)) dropped.push(stored.fileId);
+    }
     const waiting = shares.filter((r) => fresh(r) && !r.request.refused);
     for (const { fileId: requestFileId, request } of waiting.slice(0, MAX_SHARES_PER_PASS)) {
         try {
             const note = local.notes.get(request.noteId);
-            const refused =
+            const reason =
                 shareRefusal(grants, local.plan.notes.get(request.noteId), copies.some((c) => c.id === request.noteId), note?.metadata ?? {}, request.share) ??
                 (await actions.share(request.noteId, request.share));
-            await (refused ? store.saveRequest({ ...request, refused }, requestFileId) : store.deleteRequest(requestFileId));
-            if (!refused) changed = true;
+            if (reason) refuse(request, reason);
+            else {
+                delete refusals[request.noteId];
+                changed = true;
+            }
+            dropped.push(requestFileId);
         } catch (err) {
             console.error(`[connector] Could not carry out the share request for ${request.noteId}:`, err);
         }
     }
+    await Promise.all(dropped.map((id) => store.deleteRequest(id).catch(logError('delete a request'))));
     if (changed) local = await localState(grants, host);
 
     // 3. The drive holds exactly the granted notes, each a current copy
-    const next: MirrorState = { version: 1, notes: {} };
+    // The newest refusals of the last week, so the state can't grow without end
+    const refused = Object.fromEntries(
+        Object.entries(refusals)
+            .filter(([, refusal]) => now - refusal.at <= REQUEST_TTL_MS)
+            .sort(([, a], [, b]) => b.at - a.at)
+            .slice(0, MAX_REFUSALS)
+    );
+    const next: MirrorState = { version: 1, notes: {}, ...(Object.keys(refused).length > 0 && { refused }) };
     const copyById = new Map(copies.map((c) => [c.id, c]));
     for (const copy of copies) {
         if (local.plan.notes.has(copy.id) || failed.has(copy.id)) continue;

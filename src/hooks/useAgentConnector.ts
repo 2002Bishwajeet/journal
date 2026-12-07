@@ -14,7 +14,7 @@ import { useHasWriteAccess } from '@/hooks/securityContext/useHasWriteAccess';
 import { getNotesByIds } from '@/lib/db';
 import { getFileHeaderByUniqueId } from '@homebase-id/js-lib/core';
 import { BlogConfig, getPostByGlobalTransitId } from '@homebase-id/js-lib/public';
-import type { SourcedArticle } from '@/lib/share/feedArticle';
+import { sourceNoteMarker, type SourcedArticle } from '@/lib/share/feedArticle';
 import { JOURNAL_CONNECTOR_DRIVE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { isZkEnabled } from '@/lib/homebase/zk';
 import { ConnectorDriveProvider, type StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
@@ -95,7 +95,7 @@ export function useAgentConnector(): void {
         // Stricter than saveFeedPost: a post from before posts named their note is never one an agent may point a note at
         isNotesFeedPost: async (id, postId) =>
             (await getPostByGlobalTransitId<SourcedArticle>(client, BlogConfig.PublicChannelId, postId))?.fileMetadata.appData.content
-                .sourceNoteId === id,
+                .sourceNote === (await sourceNoteMarker(id)),
     };
     const pass = async () => {
         try {
@@ -138,7 +138,7 @@ export function useAgentAccessRequests(folders: readonly Folder[]) {
     const { syncFolder } = useSyncService();
     const { data } = useQuery({
         queryKey: AGENT_REQUESTS_QUERY_KEY,
-        queryFn: async () => (await new ConnectorDriveProvider(client).listRequests()).requests.filter((r) => r.request.kind === 'access').slice(0, MAX_ACCESS_REQUESTS),
+        queryFn: async () => (await new ConnectorDriveProvider(client).listRequests('access')).requests.slice(0, MAX_ACCESS_REQUESTS),
         enabled: !!hasDrive,
     });
     const decline = async (fileId: string) => {

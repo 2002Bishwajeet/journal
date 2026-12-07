@@ -15,7 +15,7 @@ vi.mock('@homebase-id/js-lib/public', async (importOriginal) => ({
 }));
 
 import { BlogConfig, readingTimeOf } from '@homebase-id/js-lib/public';
-import { buildFeedArticle, saveFeedPost, type FeedArticleInput } from '@/lib/share/feedArticle';
+import { buildFeedArticle, saveFeedPost, sourceNoteMarker, type FeedArticleInput } from '@/lib/share/feedArticle';
 import type { TiptapJSONContent } from '@homebase-id/js-lib/public';
 import { fakeDotYouClient } from './fakes';
 
@@ -191,7 +191,16 @@ describe('saveFeedPost', () => {
         expect(channelId).toBe(BlogConfig.PublicChannelId);
         expect(file.fileId).toBeUndefined();
         expect(file.serverMetadata.accessControlList).toEqual({ requiredSecurityGroup: SecurityGroupType.Anonymous });
-        expect(file.fileMetadata.appData.content).toMatchObject({ type: 'Article', channelId: BlogConfig.PublicChannelId, caption: 'T', slug: 't', sourceNoteId: 'note-1' });
+        expect(file.fileMetadata.appData.content).toMatchObject({ type: 'Article', channelId: BlogConfig.PublicChannelId, caption: 'T', slug: 't', sourceNote: await sourceNoteMarker('note-1') });
+        // The public post never names the note
+        expect(JSON.stringify(file.fileMetadata.appData.content)).not.toContain('note-1');
+    });
+
+    it('marks the source note with a fixed, one-way stand-in', async () => {
+        const marker = await sourceNoteMarker('note-1');
+        expect(marker).toMatch(/^[0-9a-f]{64}$/);
+        expect(await sourceNoteMarker('note-1')).toBe(marker);
+        expect(await sourceNoteMarker('note-2')).not.toBe(marker);
     });
 
     it('updates the post published before instead of creating one', async () => {
@@ -209,18 +218,30 @@ describe('saveFeedPost', () => {
         expect(mockGetPost).toHaveBeenCalledWith(client, BlogConfig.PublicChannelId, 'post-1');
         expect(file.fileId).toBe('post-file');
         expect(file.fileMetadata.versionTag).toBe('v1');
-        expect(file.fileMetadata.appData.content).toMatchObject({ id: 'p', slug: 'old-slug', caption: 'T', sourceNoteId: 'note-1' });
+        expect(file.fileMetadata.appData.content).toMatchObject({ id: 'p', slug: 'old-slug', caption: 'T', sourceNote: await sourceNoteMarker('note-1') });
     });
 
     it("never overwrites a post another note published: a feedPostId an agent set publishes anew (#1543)", async () => {
         mockGetPost.mockResolvedValue({
             fileId: 'other-post-file',
-            fileMetadata: { versionTag: 'v1', appData: { content: { id: 'p', slug: 'theirs', caption: 'Theirs', type: 'Article', sourceNoteId: 'note-2' } } },
+            fileMetadata: { versionTag: 'v1', appData: { content: { id: 'p', slug: 'theirs', caption: 'Theirs', type: 'Article', sourceNote: await sourceNoteMarker('note-2') } } },
             serverMetadata: { accessControlList: { requiredSecurityGroup: SecurityGroupType.Anonymous } },
         });
 
         expect(await saveFeedPost(client, built, 'note-1', 'post-of-note-2')).toBe('post-new');
         expect(mockSavePost.mock.calls[0][1].fileId).toBeUndefined();
+    });
+
+    it('updates a post this note published, found by its marker', async () => {
+        mockGetPost.mockResolvedValue({
+            fileId: 'own-post-file',
+            fileMetadata: { versionTag: 'v1', appData: { content: { id: 'p', slug: 'mine', caption: 'Old', type: 'Article', sourceNote: await sourceNoteMarker('note-1') } } },
+            serverMetadata: { accessControlList: { requiredSecurityGroup: SecurityGroupType.Anonymous } },
+        });
+        mockSavePost.mockResolvedValue({ newVersionTag: 'v2' });
+
+        expect(await saveFeedPost(client, built, 'note-1', 'post-1')).toBe('post-1');
+        expect(mockSavePost.mock.calls[0][1].fileId).toBe('own-post-file');
     });
 
     it('publishes anew when the earlier post is gone from the feed', async () => {

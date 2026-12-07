@@ -155,8 +155,14 @@ export async function buildFeedArticle(input: FeedArticleInput): Promise<BuiltFe
     };
 }
 
-/** The note a post was published from (#1543), kept on the post's content. */
-export type SourcedArticle = Article & { sourceNoteId?: string };
+/** The note a post was published from (#1543), as sourceNoteMarker(id): the public post never names the note. */
+export type SourcedArticle = Article & { sourceNote?: string };
+
+/** A one-way, fixed stand-in for note `noteId` on its public feed post. */
+export async function sourceNoteMarker(noteId: string): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`journal-feed-post:${noteId}`));
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 /**
  * Publishes note `noteId`'s article on the public channel and returns the post's global transit
@@ -167,12 +173,13 @@ export type SourcedArticle = Article & { sourceNoteId?: string };
 export async function saveFeedPost(client: DotYouClient, article: BuiltFeedArticle, noteId: string, feedPostId?: string): Promise<string> {
     const channelId = BlogConfig.PublicChannelId;
     const found = feedPostId ? await getPostByGlobalTransitId<SourcedArticle>(client, channelId, feedPostId) : null;
+    const sourceNote = await sourceNoteMarker(noteId);
     // Only a post this note published, or one from before posts named their note
-    const existing = found && (found.fileMetadata.appData.content.sourceNoteId ?? noteId) === noteId ? found : null;
+    const existing = found && (found.fileMetadata.appData.content.sourceNote ?? sourceNote) === sourceNote ? found : null;
 
     let file: HomebaseFile<Article> | NewHomebaseFile<Article>;
     if (existing) {
-        const content = { ...existing.fileMetadata.appData.content, ...article.content, sourceNoteId: noteId };
+        const content = { ...existing.fileMetadata.appData.content, ...article.content, sourceNote };
         file = { ...existing, fileMetadata: { ...existing.fileMetadata, appData: { ...existing.fileMetadata.appData, content } } };
     } else {
         const content: SourcedArticle = {
@@ -182,7 +189,7 @@ export async function saveFeedPost(client: DotYouClient, article: BuiltFeedArtic
             slug: '',
             reactAccess: true,
             ...article.content,
-            sourceNoteId: noteId,
+            sourceNote,
         };
         file = {
             fileMetadata: { appData: { content, userDate: Date.now() } },

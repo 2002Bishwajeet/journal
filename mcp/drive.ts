@@ -302,7 +302,7 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
     }
 
     const shareRequestsOf = async (id: string) =>
-        (await connector.listRequests()).requests.filter((stored) => stored.request.kind === 'share' && stored.request.noteId === id);
+        (await connector.listRequests('share')).requests.filter((stored) => stored.request.kind === 'share' && stored.request.noteId === id);
 
     return {
         loadGrants,
@@ -323,7 +323,10 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
         },
         pendingShare: async (id) => {
             const stored = (await shareRequestsOf(id))[0]?.request;
-            return stored?.kind === 'share' ? { ...stored.share, ...(stored.refused && { refused: stored.refused }) } : undefined;
+            if (stored?.kind === 'share') return { ...stored.share, ...(stored.refused && { refused: stored.refused }) };
+            // Refused requests are deleted once the app records why in the index
+            const refusal = (await loadIndex()).refused?.[id];
+            return refusal && { ...refusal.share, refused: refusal.reason };
         },
         requestAccess: (request) => connector.saveRequest(request),
         ownerIdentity: () => creds.identity,
