@@ -10,12 +10,12 @@ import { useMoveNote } from '@/hooks/useMoveNote';
 import { useNotes } from '@/hooks/useNotes';
 import { setNoteShared } from '@/hooks/useFolderSharing';
 import { openSettings } from '@/hooks/useSettingsOpener';
-import { useHasWriteAccess } from '@/hooks/securityContext/useHasWriteAccess';
+import { useHasConnectorDrive } from '@/hooks/securityContext/useHasConnectorDrive';
 import { getNotesByIds } from '@/lib/db';
 import { getFileHeaderByUniqueId } from '@homebase-id/js-lib/core';
 import { BlogConfig, getPostByGlobalTransitId } from '@homebase-id/js-lib/public';
 import { sourceNoteMarker, type SourcedArticle } from '@/lib/share/feedArticle';
-import { JOURNAL_CONNECTOR_DRIVE, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
+import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { isZkEnabled } from '@/lib/homebase/zk';
 import { ConnectorDriveProvider, type StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
 import {
@@ -57,9 +57,9 @@ export const describeAccessRequest = (request: Extract<StoredRequest['request'],
 export function useAgentConnector(): void {
     const client = useDotYouClientContext();
     const queryClient = useQueryClient();
-    const hasDrive = useHasWriteAccess(JOURNAL_CONNECTOR_DRIVE);
+    const hasDrive = useHasConnectorDrive();
     // Not loaded until the app may use the connector drive: nothing to keep in step before then
-    const { grants, isLoaded, renewRead } = useAgentGrants({ enabled: hasDrive === true });
+    const { grants, isLoaded, renewRead } = useAgentGrants({ enabled: hasDrive });
     const { lastSyncedAt, sync, syncNote } = useSyncService();
     const { share, revoke } = useNoteCollaboration();
     const moveNote = useMoveNote();
@@ -138,13 +138,13 @@ export function useAgentConnector(): void {
 export function useAgentAccessRequests(folders: readonly Folder[]) {
     const client = useDotYouClientContext();
     const queryClient = useQueryClient();
-    const hasDrive = useHasWriteAccess(JOURNAL_CONNECTOR_DRIVE);
+    const hasDrive = useHasConnectorDrive();
     const { setFolder } = useAgentGrants();
     const { syncFolder } = useSyncService();
     const { data } = useQuery({
         queryKey: AGENT_REQUESTS_QUERY_KEY,
         queryFn: async () => (await new ConnectorDriveProvider(client).listRequests('access')).requests.slice(0, MAX_ACCESS_REQUESTS),
-        enabled: !!hasDrive,
+        enabled: hasDrive,
     });
     const decline = async (fileId: string) => {
         await new ConnectorDriveProvider(client).deleteRequest(fileId);
@@ -171,7 +171,7 @@ const MAX_READS_SHOWN = 20;
 /** The latest notes the MCP read, newest first (#1559): id, time and the note's title when it is on this device. */
 export function useAgentReadLog() {
     const client = useDotYouClientContext();
-    const hasDrive = useHasWriteAccess(JOURNAL_CONNECTOR_DRIVE);
+    const hasDrive = useHasConnectorDrive();
     const { data } = useQuery({
         queryKey: AGENT_READ_LOG_QUERY_KEY,
         queryFn: async () => {
@@ -179,7 +179,7 @@ export function useAgentReadLog() {
             const titles = new Map((await getNotesByIds([...new Set(reads.map((r) => r.noteId))])).map((n) => [n.docId, n.title]));
             return reads.map((r) => ({ ...r, title: titles.get(r.noteId) }));
         },
-        enabled: !!hasDrive,
+        enabled: hasDrive,
     });
     return data ?? [];
 }
