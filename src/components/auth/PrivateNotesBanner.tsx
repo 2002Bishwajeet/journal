@@ -123,7 +123,7 @@ function MoveRows() {
         <SettingsRow
           id="account-private-notes-not-moved"
           label={`${notesCount(notMoved.length)} not moved yet`}
-          description={`${titles(notMoved)}. Shared notes stay where they are until private notes can be shared.`}
+          description={`${titles(notMoved)}. Shared notes move once everyone they're shared with turns on private notes.`}
           control={null}
         />
       )}
