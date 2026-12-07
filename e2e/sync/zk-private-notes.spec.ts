@@ -44,7 +44,7 @@ test('a private note lives on the private drive, and only its public copy on the
       appData: { uniqueId, fileType: 605, dataType: 0, groupId: 'main', content: JSON.stringify({ title: 'Diary' }) },
     },
     serverMetadata: { accessControlList: { requiredSecurityGroup: alias === JOURNAL ? 'Anonymous' : 'Owner' } },
-    sharedSecretEncryptedKeyHeader: { iv: '', encryptedAesKey: '', encryptionVersion: 1, type: 11 },
+    // No key header: an edit's push would hand the SDK this one to decrypt, and a fake can't be decrypted
   });
 
   await app.route(`https://${IDENTITY}/api/v2/drives/**`, (route) => {
