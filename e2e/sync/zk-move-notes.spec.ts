@@ -110,6 +110,8 @@ test('opting in moves each private note to the private drive, read back before i
     notes.get(key(docId))!.state = Buffer.from(state);
   }
   await app.evaluate(() => window.__journalE2E!.seedCollaborativeNote('Team plan'));
+  // On disk before the reload below: a commit returns before PGlite flushes it to IndexedDB
+  await app.evaluate(() => window.__journalE2E!.syncToDisk());
   expect(events).toEqual(['POST journal Before private notes', 'POST journal Second old note']);
 
   // Opt in: from here on the app's own sync may start the move too
