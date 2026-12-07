@@ -66,8 +66,7 @@ function fakeDrive(notes: Stored[], { readDelayMs = 0 } = {}) {
         },
         createNote: record('createNote'),
         setNotePublic: record('setNotePublic'),
-        createFolder: async () => void writes.push('createFolder'),
-        grantFolder: async () => void writes.push('grantFolder'),
+        requestAccess: async () => void writes.push('requestAccess'),
         trashNote: async () => void writes.push('trashNote'),
         uploadNoteImage: async () => {
             writes.push('uploadNoteImage');

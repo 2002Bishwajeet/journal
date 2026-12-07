@@ -70,8 +70,7 @@ function makeDeps(): {
         setNotePublic: async () => {
             throw new Error('not used');
         },
-        createFolder: async () => {},
-        grantFolder: async () => {},
+        requestAccess: async () => {},
         trashNote: async (id) => void store.delete(id),
         uploadNoteImage: async (id) => {
             const note = store.get(id)!;

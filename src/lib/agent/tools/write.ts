@@ -12,7 +12,8 @@ import * as Y from 'yjs';
 import { formatGuidId } from '@homebase-id/js-lib/helpers';
 import type { EncryptedKeyHeader } from '@homebase-id/js-lib/core';
 import { getNewId } from '@/lib/utils';
-import { folderAccess, type AgentAccess, type AgentGrants } from '@/lib/agent/grants';
+import { folderAccess, type AgentGrants } from '@/lib/agent/grants';
+import type { AgentRequest, CopyAccess } from '@/lib/agent/connector';
 import { agentEditor } from '@/lib/agent/attribution';
 import { newNoteShareFields, publicAfterMove } from '@/lib/share/sharedFolder';
 import {
@@ -45,7 +46,7 @@ import { collectImageRefs } from '@/lib/yjs/imageRefs';
 import { truncateAtWord } from '@/lib/share/publicCard';
 import { parseAttachmentSrc } from '@/lib/utils/attachmentSrc';
 import type { PreparedImage } from '@/lib/images/imageBytes';
-import type { DocumentMetadata } from '@/types';
+import type { DocumentMetadata, ShareRequest } from '@/types';
 import { linkTargets, noteAccess, toListResult, type ReadDeps, type NoteSummary, type NoteListResult } from './read';
 
 /** Thrown by `uploadNoteEdit` when the note's versionTag is stale. */
@@ -84,7 +85,6 @@ export type WriteDeps = ReadDeps & {
     createNote(uniqueId: string, metadata: DocumentMetadata, yjsBlob: Uint8Array): Promise<string>;
     /** Makes a note public or private as the app's Share dialog does (#1003); resolves to its new `modified`. */
     setNotePublic(id: string, fileId: string, isPublic: boolean): Promise<string>;
-    createFolder(uniqueId: string, name: string): Promise<void>;
     /**
      * Adds `image` as a new jrnl_img payload on the note's file (as the app's image upload
      * does) and returns its payload key. `minIndex` is the note's own key counter.
@@ -92,8 +92,16 @@ export type WriteDeps = ReadDeps & {
     uploadNoteImage(id: string, versionTag: string, image: PreparedImage, minIndex: number): Promise<string>;
     /** Moves the note to Trash (Homebase archivalStatus 2), like the app's trashNote. */
     trashNote(id: string, fileId: string): Promise<void>;
-    /** Sets one folder's grant in the grants file, keeping every other grant. */
-    grantFolder(folderId: string, access: AgentAccess): Promise<void>;
+    /** Leaves an access request for the owner to approve or decline in Journal (#1543). */
+    requestAccess(request: Extract<AgentRequest, { kind: 'access' }>): Promise<void>;
+    /**
+     * The MCP's (#1543): leaves a share request for the Journal app to carry out, replacing the
+     * note's earlier one, or with null only drops that one. Takes the place of setNotePublic and
+     * of the note's own shareRequest in share_note.
+     */
+    requestShare?(id: string, request: ShareRequest | null): Promise<void>;
+    /** The MCP's (#1543): the note's share request still waiting, and why the app refused it. */
+    pendingShare?(id: string): Promise<(ShareRequest & { refused?: string }) | undefined>;
     /**
      * Reads and checks an image an agent hands a tool: a path to a file on this computer or a
      * base64 `data:` URI. The MCP server supplies it (mcp/imageSource.ts), so these handlers
@@ -401,18 +409,23 @@ export async function createNote(
 }
 
 /**
- * Creates a folder and grants the agent Read+write on it, so it can put notes there.
- * The only grant an agent ever writes, and only for a folder it just created, so no
- * existing note becomes visible. The owner can revoke it in Settings → Agent access.
+ * Asks the owner for access to a folder by name (#1543): one that exists, or a new one Journal
+ * creates on approval. Nothing is granted until the owner approves it in Settings → Agent access.
  */
-export async function createFolder(deps: WriteDeps, params: { name: string }): Promise<{ id: string; name: string }> {
-    const name = params.name.trim();
-    if (!name) throw new Error('Folder name is required');
-
-    const id = formatGuidId(getNewId());
-    await deps.createFolder(id, name);
-    await deps.grantFolder(id, 'write');
-    return { id, name };
+export async function requestAccess(
+    deps: WriteDeps,
+    params: { folder: string; access: CopyAccess; reason?: string }
+): Promise<{ folder: string; access: CopyAccess; status: 'pending'; note: string }> {
+    const folder = params.folder.trim();
+    if (!folder) throw new Error('Folder name is required');
+    const reason = params.reason?.trim();
+    await deps.requestAccess({ kind: 'access', folder, access: params.access, ...(reason && { reason }), by: agentEditor(deps.clientName()), at: Date.now() });
+    return {
+        folder,
+        access: params.access,
+        status: 'pending',
+        note: 'Nothing is granted until the owner approves it in Journal → Settings → Agent access. Check list_folders later.',
+    };
 }
 
 /** A write's result: the note's id and new `modified` (#1003), and any notices. */

@@ -505,7 +505,7 @@ Logged in as <span class="identity">type.your.identity.here</span>. Credentials 
           <div><p class="tool-index-head">Find and read</p><ul><li><a href="#tool-list_folders"><code>list_folders</code></a></li><li><a href="#tool-list_notes"><code>list_notes</code></a></li><li><a href="#tool-search_notes"><code>search_notes</code></a></li><li><a href="#tool-get_note"><code>get_note</code></a></li><li><a href="#tool-get_authoring_guide"><code>get_authoring_guide</code></a></li></ul></div>
           <div><p class="tool-index-head">Write and edit</p><ul><li><a href="#tool-create_note"><code>create_note</code></a></li><li><a href="#tool-append_to_note"><code>append_to_note</code></a></li><li><a href="#tool-replace_in_note"><code>replace_in_note</code></a></li><li><a href="#tool-update_note"><code>update_note</code></a></li><li><a href="#tool-edit_block"><code>edit_block</code></a></li></ul></div>
           <div><p class="tool-index-head">Covers</p><ul><li><a href="#tool-set_note_cover"><code>set_note_cover</code></a></li><li><a href="#tool-clear_note_cover"><code>clear_note_cover</code></a></li><li><a href="#tool-create_image_upload"><code>create_image_upload</code></a></li></ul></div>
-          <div><p class="tool-index-head">Organise</p><ul><li><a href="#tool-create_folder"><code>create_folder</code></a></li><li><a href="#tool-delete_note"><code>delete_note</code></a></li><li><a href="#tool-run_script"><code>run_script</code></a></li></ul></div>
+          <div><p class="tool-index-head">Organise</p><ul><li><a href="#tool-request_access"><code>request_access</code></a></li><li><a href="#tool-delete_note"><code>delete_note</code></a></li><li><a href="#tool-run_script"><code>run_script</code></a></li></ul></div>
           <div><p class="tool-index-head">Share and publish</p><ul><li><a href="#tool-get_sharing"><code>get_sharing</code></a></li><li><a href="#tool-share_note"><code>share_note</code></a></li><li><a href="#tool-publish_to_feed"><code>publish_to_feed</code></a></li></ul></div>
         </nav>
 
@@ -823,22 +823,24 @@ Logged in as <span class="identity">type.your.identity.here</span>. Credentials 
         <div class="tool-group" aria-labelledby="group-organise">
           <h3 class="h3 group-title" id="group-organise" data-reveal>Organise</h3>
 
-          <article class="tool" id="tool-create_folder" aria-labelledby="t-create_folder" data-reveal>
+          <article class="tool" id="tool-request_access" aria-labelledby="t-request_access" data-reveal>
             <div class="tool-main">
-              <h4 class="tool-name" id="t-create_folder"><code>create_folder</code></h4>
-              <p>Creates a folder with Read + write for the agent. Revoke it in Settings like any grant.</p>
+              <h4 class="tool-name" id="t-request_access"><code>request_access</code></h4>
+              <p>Asks you for Read or Read + write on a folder, by name. A folder you don't have yet is made when you approve. Nothing is granted until you approve it in Settings → Agent access.</p>
               <dl class="tool-facts">
-                <dt>Use it when</dt><dd>The work needs its own place.</dd>
-                <dt>Try asking</dt><dd class="ask">Make a Research folder and save these notes in it.</dd>
+                <dt>Use it when</dt><dd>The work needs a folder the agent can't see, or its own place.</dd>
+                <dt>Try asking</dt><dd class="ask">Ask for a Research folder and save these notes in it once I approve.</dd>
               </dl>
             </div>
             <div class="tool-spec">
               <h5 class="spec-head">Inputs</h5>
               <dl class="params">
-                <div><dt><code>name</code> <span>string, required</span></dt><dd>The folder's name.</dd></div>
+                <div><dt><code>folder</code> <span>string, required</span></dt><dd>The folder's name.</dd></div>
+                <div><dt><code>access</code> <span>"read" or "write", required</span></dt><dd>The access to ask for.</dd></div>
+                <div><dt><code>reason</code> <span>string, optional</span></dt><dd>Why, shown to you with the request.</dd></div>
               </dl>
               <h5 class="spec-head">Returns</h5>
-              <p><code>{ id, name }</code> of the new folder.</p>
+              <p><code>{ folder, access, status }</code>, where <code>status</code> is <code>pending</code> until you answer.</p>
             </div>
           </article>
 
@@ -885,7 +887,7 @@ Logged in as <span class="identity">type.your.identity.here</span>. Credentials 
 
         <div class="tool-group" aria-labelledby="group-share">
           <h3 class="h3 group-title" id="group-share" data-reveal>Share and publish</h3>
-          <p class="group-note" data-reveal>Making a public note private is instant. Anything else is a request you confirm in Journal. Allow requests with ‘Let agents ask to share notes’ in Settings → Agent access.</p>
+          <p class="group-note" data-reveal>Journal makes each change as soon as it's open on one of your devices. Anything but making a public note private needs ‘Let agents ask to share notes’ in Settings → Agent access.</p>
 
           <article class="tool" id="tool-get_sharing" aria-labelledby="t-get_sharing" data-reveal>
             <div class="tool-main">
@@ -902,7 +904,7 @@ Logged in as <span class="identity">type.your.identity.here</span>. Credentials 
                 <div><dt><code>id</code> <span>string, required</span></dt><dd>The note's id.</dd></div>
               </dl>
               <h5 class="spec-head">Returns</h5>
-              <p><code>{ id, access, link, with, inSharedFolder, pending }</code>, where <code>access</code> is <code>private</code>, <code>public</code> or <code>people</code>, and <code>pending</code> is a request still waiting for you.</p>
+              <p><code>{ id, access, link, with, inSharedFolder, pending }</code>, where <code>access</code> is <code>private</code>, <code>public</code> or <code>people</code>, and <code>pending</code> is a request Journal hasn't carried out yet, or has refused.</p>
             </div>
           </article>
 
@@ -923,7 +925,7 @@ Logged in as <span class="identity">type.your.identity.here</span>. Credentials 
                 <div><dt><code>with</code> <span>object[], optional</span></dt><dd>For <code>people</code>, the full list: <code>{ kind: "person", id: &lt;their identity&gt; }</code> or <code>{ kind: "circle", id: &lt;id or name&gt; }</code>, with <code>role</code> <code>viewer</code> (default) or <code>editor</code> for circles.</dd></div>
               </dl>
               <h5 class="spec-head">Returns</h5>
-              <p><code>{ id, status, access, link }</code>, where <code>status</code> is <code>shared</code>, <code>pending</code> (waiting for you) or <code>unchanged</code>.</p>
+              <p><code>{ id, status, access, link }</code>, where <code>status</code> is <code>pending</code> (until Journal makes the change) or <code>unchanged</code>.</p>
             </div>
           </article>
 

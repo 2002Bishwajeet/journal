@@ -1,6 +1,6 @@
 import { finalizeAuthentication, getRegistrationParams } from '@homebase-id/js-lib/auth';
 import { getDomainFromUrl } from '@homebase-id/js-lib/helpers';
-import { JOURNAL_MCP_APP_ID, JOURNAL_MCP_APP_NAME, JOURNAL_MCP_APP_SLUG, mcpDriveRequest } from './config';
+import { JOURNAL_MCP_APP_ID, JOURNAL_MCP_APP_NAME, JOURNAL_MCP_APP_SLUG, mcpDriveRequests } from './config';
 
 // The YouAuth steps the CLI login (mcp/login.ts) and the hosted server (mcp/hosted/app.ts) share.
 // Kept apart from login.ts, which pulls in the OS keychain the hosted server has no use for.
@@ -54,7 +54,7 @@ export async function buildAuthUrl(identity: string, finalizeUrl: string, public
         JOURNAL_MCP_APP_SLUG,
         undefined,
         undefined,
-        [mcpDriveRequest],
+        mcpDriveRequests,
         undefined,
         undefined,
         publicKey,

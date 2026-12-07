@@ -75,6 +75,13 @@ export const AGENT_GRANTS_FILE_TYPE = 607;
 export const AGENT_GRANTS_DATA_TYPE = 708;
 export const AGENT_GRANTS_UNIQUE_ID = '17c711ea-6c10-49c9-a9e0-1a3acf329e1c'; // fixed: one grants file per identity
 
+// The connector drive (#1543): its index of what agents may read and write, and the requests agents leave
+export const CONNECTOR_INDEX_FILE_TYPE = 608;
+export const CONNECTOR_INDEX_DATA_TYPE = 709;
+export const CONNECTOR_INDEX_UNIQUE_ID = '48db7b7a-f5e7-42fb-ae3d-243715b06e21'; // fixed: one index per identity
+export const AGENT_REQUEST_FILE_TYPE = 609;
+export const AGENT_REQUEST_DATA_TYPE = 710;
+
 // "Welcome note seeded" marker (#1283): an empty encrypted file, so a later device or sign-in never seeds again
 export const WELCOME_SEEDED_FILE_TYPE = 617;
 export const WELCOME_SEEDED_DATA_TYPE = 718;
@@ -89,6 +96,26 @@ export const JOURNAL_DRIVE: TargetDrive = {
 export const JOURNAL_PRIVATE_DRIVE: TargetDrive = {
     alias: '05ccb3a80d2741f5af7b3a333379f703',
     type: '6ba39b9bc6fd4d38a65dca916cf5cea3',
+};
+
+/**
+ * The connector drive (#1543): a normal drive holding copies of the notes the owner lets AI agents use.
+ * The MCP's grant names only this drive (and the feed, write-only), so Homebase, not the MCP, limits what it reaches.
+ */
+export const JOURNAL_CONNECTOR_DRIVE: TargetDrive = {
+    alias: 'a08796d3eed14a5ebf35b8af923f26a7',
+    type: 'd542c8fc7cb941088205ad6b12035c96',
+};
+
+/** Read+Write on the connector drive: the app's (asked for in Settings → Agent access) and the MCP's. */
+export const CONNECTOR_DRIVE_REQUEST: TargetDriveAccessRequest = {
+    ...JOURNAL_CONNECTOR_DRIVE,
+    name: 'Journal Agent Notes',
+    description: 'Copies of the notes you let AI agents use, chosen in Journal → Settings → Agent access',
+    permissions: [DrivePermissionType.Read, DrivePermissionType.Write],
+    // Permanent address: /apps/{app slug}/drives/agent-notes
+    driveSlug: 'agent-notes',
+    driveTypeSlug: 'agent-notes',
 };
 
 /** Attributes the journal drive needs for peer notifications (#848); Homebase reads `IsCollaborativeChannel` on a share push. */
@@ -127,6 +154,7 @@ export const PAYLOAD_KEY_IMAGE_PREFIX = 'jrnl_img';
 export const PAYLOAD_KEY_CARD_IMAGE = 'jrnl_card';
 export const PAYLOAD_KEY_LINK_PREVIEW_PREFIX = 'jrnl_lnk';
 export const PAYLOAD_KEY_AGENT_GRANTS = 'jrnl_grt';
+export const PAYLOAD_KEY_CONNECTOR_INDEX = 'jrnl_idx';
 
 // Storage keys
 export const STORAGE_KEY_AUTH_TOKEN = 'BX0900';

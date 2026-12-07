@@ -69,11 +69,10 @@ export function createLocalWriteDeps(): WriteDeps {
             return metadata.timestamps.modified;
         },
 
-        createFolder: unavailable('Creating folders'),
         uploadNoteImage: unavailable('Images'),
         trashNote: unavailable('Deleting notes'),
         setNotePublic: unavailable('Sharing notes'),
-        grantFolder: unavailable('Granting access'),
+        requestAccess: unavailable('Asking for access'),
         loadImage: async () => {
             throw new Error("Images can't be added here");
         },

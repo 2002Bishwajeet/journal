@@ -8,7 +8,7 @@ import {
     appendToNote,
     replaceInNote,
     createNote,
-    createFolder,
+    requestAccess,
     updateNote,
     deleteNote,
     setNoteCover,
@@ -21,7 +21,8 @@ import {
 } from '@/lib/agent/tools/write';
 import type { NoteSummary } from '@/lib/agent/tools/read';
 import { loadImage } from '../../mcp/imageSource';
-import type { AgentAccess, AgentGrants } from '@/lib/agent/grants';
+import type { AgentGrants } from '@/lib/agent/grants';
+import type { AgentRequest } from '@/lib/agent/connector';
 import type { DocumentMetadata } from '@/types';
 import { createDoc, appendMarkdown, localImageSources, toMarkdown } from '@/lib/agent/editEngine';
 import { collectImageRefs } from '@/lib/yjs/imageRefs';
@@ -82,8 +83,7 @@ function makeDrive(opts: { clientName?: string; beforeUpload?: (store: Map<strin
     const store = new Map<string, StoredNote>();
     const uploads: Upload[] = [];
     const creates: { uniqueId: string; metadata: DocumentMetadata; yjsBlob: Uint8Array }[] = [];
-    const folderCreates: { uniqueId: string; name: string }[] = [];
-    const folderGrants: { folderId: string; access: AgentAccess }[] = [];
+    const accessRequests: AgentRequest[] = [];
     const trashed: { id: string; fileId: string }[] = [];
     const visibility: { id: string; fileId: string; isPublic: boolean }[] = [];
     const images: { id: string; versionTag: string; image: PreparedImage; payloadKey: string }[] = [];
@@ -144,11 +144,8 @@ function makeDrive(opts: { clientName?: string; beforeUpload?: (store: Map<strin
             store.set(id, { ...note, versionTag: note.versionTag + 1, metadata: { ...note.metadata, isPublic, timestamps: { ...note.metadata.timestamps, modified } } });
             return modified;
         },
-        createFolder: async (uniqueId, name) => {
-            folderCreates.push({ uniqueId, name });
-        },
-        grantFolder: async (folderId, access) => {
-            folderGrants.push({ folderId, access });
+        requestAccess: async (request) => {
+            accessRequests.push(request);
         },
         uploadNoteImage: async (id, versionTag, image, minIndex) => {
             // Like addImageToNote: a new payload changes the file's versionTag, and its key
@@ -178,7 +175,7 @@ function makeDrive(opts: { clientName?: string; beforeUpload?: (store: Map<strin
         store.set(id, { blob: Y.encodeStateAsUpdate(doc), versionTag: 1, metadata });
     }
 
-    return { deps, store, uploads, creates, folderCreates, folderGrants, trashed, visibility, images, put, putDoc };
+    return { deps, store, uploads, creates, accessRequests, trashed, visibility, images, put, putDoc };
 }
 
 function markdownOf(blob: Uint8Array): string {
@@ -433,22 +430,24 @@ describe('write tools: metadata and attribution', () => {
     });
 });
 
-describe('write tools: create_folder', () => {
-    it('creates the folder and grants the agent write on it, and only it', async () => {
-        const { deps, folderCreates, folderGrants } = makeDrive();
+describe('write tools: request_access (#1543)', () => {
+    it('leaves a request and grants nothing', async () => {
+        const { deps, accessRequests } = makeDrive({ clientName: 'claude-ai' });
+        const grantsBefore = await deps.loadGrants();
 
-        const result = await createFolder(deps, { name: '  Research  ' });
+        const result = await requestAccess(deps, { folder: '  Research  ', access: 'write', reason: ' notes for the paper ' });
 
-        expect(folderCreates).toEqual([{ uniqueId: result.id, name: 'Research' }]);
-        expect(folderGrants).toEqual([{ folderId: result.id, access: 'write' }]);
-        expect(result.name).toBe('Research');
+        expect(result).toMatchObject({ folder: 'Research', access: 'write', status: 'pending' });
+        expect(accessRequests).toEqual([
+            { kind: 'access', folder: 'Research', access: 'write', reason: 'notes for the paper', by: expect.stringContaining('claude-ai'), at: expect.any(Number) },
+        ]);
+        expect(await deps.loadGrants()).toEqual(grantsBefore);
     });
 
-    it('rejects a blank name without creating anything', async () => {
-        const { deps, folderCreates, folderGrants } = makeDrive();
-        await expect(createFolder(deps, { name: '   ' })).rejects.toThrow('Folder name is required');
-        expect(folderCreates).toHaveLength(0);
-        expect(folderGrants).toHaveLength(0);
+    it('rejects a blank name without asking', async () => {
+        const { deps, accessRequests } = makeDrive();
+        await expect(requestAccess(deps, { folder: '   ', access: 'read' })).rejects.toThrow('Folder name is required');
+        expect(accessRequests).toHaveLength(0);
     });
 });
 

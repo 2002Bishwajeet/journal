@@ -359,6 +359,7 @@ describe('hosted MCP: the OAuth flow', () => {
         await client.connect(new StreamableHTTPClientTransport(new URL(RESOURCE), { authProvider: provider, fetch: s.appFetch }));
         const result = await client.callTool({ name: 'list_notes', arguments: {} });
         expect(JSON.stringify(result.content)).toContain('Note One');
+        // The grant's props, exactly: no ZK key ever reaches the hosted server (#1543).
         expect(seenCreds.at(-1)).toEqual({ identity: IDENTITY, clientAuthToken: HB_TOKEN, sharedSecret: HB_SECRET });
         await client.close();
     });

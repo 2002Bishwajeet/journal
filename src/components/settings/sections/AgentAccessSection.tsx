@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useSettingsPlatform } from "@/hooks/useSettingsPlatform";
@@ -15,6 +17,9 @@ import { folderAccess, type AgentAccess, type AgentGrants } from "@/lib/agent/gr
 import type { Folder } from "@/types";
 import { cn } from "@/lib/utils";
 import { useWebMcpSetting } from "@/hooks/useWebMcp";
+import { useMissingPermissions } from "@/hooks/auth/useMissingPermissions";
+import { describeAccessRequest, useAgentAccessRequests } from "@/hooks/useAgentConnector";
+import { CONNECTOR_DRIVE_REQUEST, JOURNAL_APP_ID } from "@/lib/homebase/config";
 import { SectionHeader } from "../SectionHeader";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsSelect } from "../SettingsSelect";
@@ -36,7 +41,8 @@ function FolderAccessRow({
     <div className="border-b last:border-b-0">
       <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          <button
+          {/* A locked folder's notes never reach agents (#1427, #1543) */}
+          {!folder.locked && <button
             type="button"
             aria-expanded={isOpen}
             onClick={() => setIsOpen((v) => !v)}
@@ -44,21 +50,27 @@ function FolderAccessRow({
           >
             <ChevronRight className={cn("h-3.5 w-3.5", isOpen && "rotate-90")} aria-hidden="true" />
             Notes
-          </button>
+          </button>}
           <Label className="truncate text-sm leading-5 font-medium">{folder.name}</Label>
         </div>
-        <SettingsSelect
-          aria-label={`Agent access for ${folder.name}`}
-          value={folderAccess(grants, folder.id)}
-          onChange={(e) => onSetFolder(folder.id, e.target.value as AgentAccess)}
-        >
-          <option value="none">None</option>
-          <option value="read">Read</option>
-          <option value="write">Read + write</option>
-        </SettingsSelect>
+        {folder.locked ? (
+          <SettingsSelect aria-label={`Agent access for ${folder.name}`} value="locked" disabled>
+            <option value="locked">Locked</option>
+          </SettingsSelect>
+        ) : (
+          <SettingsSelect
+            aria-label={`Agent access for ${folder.name}`}
+            value={folderAccess(grants, folder.id)}
+            onChange={(e) => onSetFolder(folder.id, e.target.value as AgentAccess)}
+          >
+            <option value="none">None</option>
+            <option value="read">Read</option>
+            <option value="write">Read + write</option>
+          </SettingsSelect>
+        )}
       </div>
 
-      {isOpen && <FolderNotes folderId={folder.id} grants={grants} onSetNote={onSetNote} />}
+      {isOpen && !folder.locked && <FolderNotes folderId={folder.id} grants={grants} onSetNote={onSetNote} />}
     </div>
   );
 }
@@ -102,7 +114,7 @@ function NoteAccessRow({
         <p className="truncate text-sm">{note.title || "Untitled"}</p>
         {note.locked && (
           <p className="text-xs leading-relaxed text-muted-foreground">
-            This note is excluded from AI features, so agents can never see it.
+            This note is locked or excluded from AI features, so agents can never see it.
           </p>
         )}
       </div>
@@ -133,6 +145,66 @@ function NoteAccessRow({
   );
 }
 
+/** Asks for the connector drive (#1543) until the app has it: without it nothing reaches agents. */
+function ConnectorDriveRow() {
+  const queryClient = useQueryClient();
+  const missing = useMissingPermissions({ appId: JOURNAL_APP_ID, drives: [CONNECTOR_DRIVE_REQUEST], permissions: [] });
+  if (!missing) return null;
+  return (
+    <div className="overflow-hidden rounded-xl border bg-card">
+      <SettingsRow
+        id="agent-connector-drive"
+        label="Agent notes drive"
+        description="Journal copies the notes you grant to a separate drive on your Homebase, the only one agents can reach. Allow it once to share notes with agents."
+        control={
+          <Button asChild variant="outline" size="sm" className="min-h-11 md:min-h-0">
+            <a href={missing.url} onClick={() => queryClient.invalidateQueries({ queryKey: ["security-context"], exact: false })}>
+              Allow <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            </a>
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
+/** Agents' requests for a folder (#1543): nothing is granted until you approve one. */
+function AccessRequests({ folders }: { folders: Folder[] }) {
+  const { requests, approve, decline } = useAgentAccessRequests(folders);
+  if (requests.length === 0) return null;
+  return (
+    <div className="space-y-4">
+      <SectionHeader subtitle="Nothing is shared until you approve">Requests</SectionHeader>
+      <div className="overflow-hidden rounded-xl border bg-card">
+        {requests.map((stored) => (
+          <div key={stored.fileId} className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0">
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm text-pretty">{describeAccessRequest(stored.request)}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground text-pretty">
+                {stored.folder?.locked
+                  ? "That folder is locked, so agents can't have it."
+                  : !stored.folder
+                    ? "There is no folder with that name. Approving creates it."
+                    : stored.request.reason}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={() => void decline(stored.fileId)}>
+                Decline
+              </Button>
+              {!stored.folder?.locked && (
+                <Button size="sm" className="min-h-11 md:min-h-0" onClick={() => void approve(stored)}>
+                  Approve
+                </Button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function AgentAccessSection() {
   const { grants, isLoaded, setFolder, setNote, setAllowShareRequests } = useAgentGrants();
   const { data: folders } = useFolders().get;
@@ -144,8 +216,9 @@ export default function AgentAccessSection() {
     <div className="space-y-10">
       <div className="rounded-xl border bg-muted/30 px-4 py-3.5">
         <p className="text-sm leading-relaxed text-muted-foreground text-pretty">
-          Agents like Claude Code and Codex see nothing until you grant it here. Grants
-          are enforced by the Journal MCP server on your computer, not by Homebase.{" "}
+          Agents like Claude Code and Codex see nothing until you grant it here. Journal
+          copies what you grant to a drive of its own, and Homebase lets agents reach
+          nothing else.{" "}
           <a
             href="https://github.com/2002Bishwajeet/journal/tree/main/mcp#readme"
             target="_blank"
@@ -156,6 +229,10 @@ export default function AgentAccessSection() {
           </a>
         </p>
       </div>
+
+      <ConnectorDriveRow />
+
+      <AccessRequests folders={folders} />
 
       <div className="space-y-4">
         <SectionHeader subtitle="Choose what agents can read or edit, per folder">
@@ -183,7 +260,7 @@ export default function AgentAccessSection() {
             <SettingsRow
               id="agent-share-requests"
               label="Let agents ask to share notes"
-              description="An agent with Read + write can ask to make a note public or share it with people. Nothing is shared until you confirm it in the note's Share dialog. Agents can always make a public note private."
+              description="An agent with Read + write can make a note public or share it with people. Journal does it as soon as it is open on one of your devices. Agents can always make a public note private."
               control={<Switch checked={grants.allowShareRequests === true} onCheckedChange={setAllowShareRequests} />}
             />
           </div>

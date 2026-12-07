@@ -3,6 +3,8 @@
  * private is applied directly; every other change is a request (`metadata.shareRequest`) the
  * owner confirms in the app's Share dialog, which runs the app's own share code. The MCP can't
  * share with people itself: that needs the app's collaboration permissions and circles.
+ * The MCP (#1543) can't touch the note itself either: every change is a request file on the
+ * connector drive (`requestShare`), which the app carries out as soon as it is open.
  */
 import { agentEditor } from '@/lib/agent/attribution';
 import { isOdinId, normalizeOdinId } from '@/lib/homebase/shareTargets';
@@ -25,7 +27,7 @@ export interface SharingState {
     link?: string;
     with: AccessEntry[];
     inSharedFolder: boolean;
-    pending?: Omit<ShareRequest, 'at'> & { at: string };
+    pending?: Omit<ShareRequest, 'at'> & { at: string; refused?: string };
 }
 
 export interface ShareResult {
@@ -41,6 +43,8 @@ const kindOf = (metadata: DocumentMetadata): ShareKind =>
     metadata.isPublic ? 'public' : accessFromMetadata(metadata).length > 0 ? 'people' : 'private';
 
 const PENDING_NOTE = 'Nothing is shared until the owner confirms it in Journal.';
+const APP_RUN_NOTE =
+    'Journal makes the change as soon as it is open on one of the owner\'s devices; until then get_sharing shows it as pending, or says why Journal refused it.';
 
 async function inSharedFolder(deps: WriteDeps, note: NoteForEdit): Promise<string | undefined> {
     const folder = (await deps.listFolders()).find((f) => f.id === note.metadata.folderId);
@@ -52,7 +56,7 @@ export async function getSharing(deps: WriteDeps, { id }: { id: string }): Promi
     const [grants, note] = await Promise.all([deps.loadGrants(), deps.fetchNoteForEdit(id)]);
     if (!note || noteAccess(grants, note.summary) === 'none') throw new Error(`Note not found: ${id}`);
     const access = kindOf(note.metadata);
-    const request = note.metadata.shareRequest;
+    const request = deps.pendingShare ? await deps.pendingShare(id) : note.metadata.shareRequest;
     return {
         id,
         access,
@@ -108,7 +112,8 @@ export async function shareNote(
     const unchanged = access === current && (access !== 'people' || sameAccess(accessFromMetadata(metadata), target));
     if (unchanged) {
         // What the agent asks for is already so, so an older request is dropped.
-        if (metadata.shareRequest) await editWithRetry(deps, id, () => {}, { metadata: { shareRequest: undefined }, fetched: [grants, note] });
+        if (deps.requestShare) await deps.requestShare(id, null);
+        else if (metadata.shareRequest) await editWithRetry(deps, id, () => {}, { metadata: { shareRequest: undefined }, fetched: [grants, note] });
         return { ...shared, status: 'unchanged' };
     }
 
@@ -117,7 +122,12 @@ export async function shareNote(
         throw new Error(`share_note: the note is public because it is in the shared folder ${folder}; move it out with update_note folderId first`);
     }
 
+    const by = agentEditor(deps.clientName());
     if (access === 'private' && current === 'public') {
+        if (deps.requestShare) {
+            await deps.requestShare(id, { access, by, at: Date.now() });
+            return { id, status: 'pending', access, note: `Asked Journal to make the note private: its public link will no longer open it. ${APP_RUN_NOTE}` };
+        }
         await deps.setNotePublic(id, note.fileId, false);
         return { id, status: 'shared', access, note: 'The note is private again: its public link no longer opens it.' };
     }
@@ -135,15 +145,17 @@ export async function shareNote(
     const shareRequest: ShareRequest = {
         access,
         ...(access === 'people' && { with: target }),
-        by: agentEditor(deps.clientName()),
+        by,
         at: Date.now(),
     };
-    await editWithRetry(deps, id, () => {}, { metadata: { shareRequest }, fetched: [grants, note] });
+    if (deps.requestShare) await deps.requestShare(id, shareRequest);
+    else await editWithRetry(deps, id, () => {}, { metadata: { shareRequest }, fetched: [grants, note] });
+    const whom = deps.requestShare ? 'Journal' : 'the owner';
     const asked =
         access === 'public'
-            ? `Asked the owner to make the note public: anyone on the web could read it.${current === 'people' ? ' The people it is shared with would lose access.' : ''}`
+            ? `Asked ${whom} to make the note public: anyone on the web could read it.${current === 'people' ? ' The people it is shared with would lose access.' : ''}`
             : access === 'people'
-              ? 'Asked the owner to share the note with these people.'
-              : 'Asked the owner to stop sharing the note.';
-    return { ...shared, status: 'pending', note: `${asked} ${PENDING_NOTE}` };
+              ? `Asked ${whom} to share the note with these people.`
+              : `Asked ${whom} to stop sharing the note.`;
+    return { ...shared, status: 'pending', note: `${asked} ${deps.requestShare ? APP_RUN_NOTE : PENDING_NOTE}` };
 }

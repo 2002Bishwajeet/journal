@@ -149,12 +149,15 @@ export const TOOLS: AnyJournalTool[] = [
         }),
     }),
     defineTool({
-        name: 'create_folder',
-        title: 'Create folder',
-        description: 'Create a Journal folder. This agent gets Read+write access to it, so it can create notes there.',
-        input: z.object({ name: z.string() }),
+        name: 'request_access',
+        title: 'Request access',
+        description:
+            'Ask the owner for Read or Read+write access to a Journal folder, by name: one list_folders does not show, or a new one Journal creates when the owner approves. ' +
+            '`reason` (optional) tells the owner why. Nothing is granted until the owner approves it in Journal → Settings → Agent access; ' +
+            'returns status "pending". Locked folders are never shared with agents.',
+        input: z.object({ folder: z.string().min(1).max(100), access: z.enum(['read', 'write']), reason: z.string().max(300).optional() }),
         readOnly: false,
-        execute: async (deps, { name }) => ({ data: await writeTools.createFolder(deps, { name }) }),
+        execute: async (deps, params) => ({ data: await writeTools.requestAccess(deps, params) }),
     }),
     defineTool({
         name: 'append_to_note',
@@ -263,7 +266,7 @@ export const TOOLS: AnyJournalTool[] = [
         title: 'Get sharing',
         description:
             'Who can see a granted Journal note: access "private", "public" (anyone with the link) or "people" (the circles and people in `with`, each with a role), ' +
-            'its link unless private, whether it is public because it sits in a shared folder, and a share_note request still waiting for the owner (`pending`). ' +
+            'its link unless private, whether it is public because it sits in a shared folder, and a share_note request Journal has not carried out yet (`pending`, with `refused` when Journal turned it down). ' +
             'Circles are listed by id.',
         input: z.object({ id: z.string() }),
         readOnly: true,
@@ -276,7 +279,8 @@ export const TOOLS: AnyJournalTool[] = [
             'Set who can see a Journal note with Read+write access, one call for every kind: access "private", "public" (anyone with the link can read it) or "people". ' +
             'For "people", `with` is the full set (not a change): { kind: "person", id: their Homebase identity } or { kind: "circle", id: the circle\'s id or name }, role "viewer" (default) or "editor" (circles only). ' +
             'Leave someone out of `with` to remove them. A note is public or shared with people, never both. ' +
-            'Making a public note private happens at once. Anything else is a request the owner confirms in Journal (status "pending"), and needs them to turn on "Let agents ask to share notes" in Settings → Agent access; ' +
+            'Every change is a request (status "pending") that Journal carries out as soon as it is open on one of the owner\'s devices; get_sharing shows it until then, or why Journal refused it. ' +
+            'Anything but making a public note private needs the owner to turn on "Let agents ask to share notes" in Settings → Agent access; ' +
             'a newer request replaces an older one, and asking for what is already so (status "unchanged") drops it. ' +
             'Returns the note\'s link unless private. A note in a shared folder is public through the folder: move it with update_note folderId instead.',
         input: z.object({

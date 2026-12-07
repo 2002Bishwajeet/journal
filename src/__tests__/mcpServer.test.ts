@@ -59,8 +59,7 @@ function makeFakeDeps(grants = GRANTS, uploads: DocumentMetadata[] = []): Server
         setNotePublic: async () => MODIFIED_AFTER,
         ownerIdentity: () => 'owner.dotyou.cloud',
         shareLink: (id) => `https://journal.test/share/owner.dotyou.cloud/${id}`,
-        createFolder: async () => {},
-        grantFolder: async () => {},
+        requestAccess: async () => {},
         trashNote: async () => {},
         uploadNoteImage: async () => 'jrnl_img0',
     };
@@ -84,7 +83,6 @@ describe('createJournalMcpServer', () => {
         expect(tools.map((tool) => tool.name).sort()).toEqual([
             'append_to_note',
             'clear_note_cover',
-            'create_folder',
             'create_note',
             'delete_note',
             'edit_block',
@@ -95,6 +93,7 @@ describe('createJournalMcpServer', () => {
             'list_notes',
             'publish_to_feed',
             'replace_in_note',
+            'request_access',
             'run_script',
             'search_notes',
             'set_note_cover',
@@ -277,7 +276,7 @@ describe('createJournalMcpServer', () => {
         expect(hint('readOnlyHint')).toEqual(['get_authoring_guide', 'get_note', 'get_sharing', 'list_folders', 'list_notes', 'search_notes']);
         expect(hint('destructiveHint')).toEqual(['clear_note_cover', 'delete_note', 'edit_block', 'publish_to_feed', 'replace_in_note', 'run_script', 'set_note_cover', 'share_note', 'update_note']);
         // Stated, not left out: a missing destructiveHint means true.
-        for (const name of ['append_to_note', 'create_folder', 'create_note']) {
+        for (const name of ['append_to_note', 'create_note', 'request_access']) {
             expect(tools.find((tool) => tool.name === name)?.annotations).toEqual({ readOnlyHint: false, destructiveHint: false });
         }
     });
