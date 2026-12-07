@@ -246,6 +246,8 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
 
     async function getNote(id: string, targets?: readonly LinkTarget[]) {
         const [note, index] = await Promise.all([fetchNoteForEdit(id), loadIndex()]);
+        // The id and time only, for Settings → Agent access; a log that can't be written never stops a read
+        if (note) void connector.recordReads([id]).catch(() => {});
         return note && { summary: note.summary, markdown: toMarkdown(note.doc, targets), mergeError: index.notes[id]?.mergeError };
     }
 
