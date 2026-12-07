@@ -8,7 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 import type { EncryptedKeyHeader } from '@homebase-id/js-lib/core';
 import * as Y from 'yjs';
 import { createTestDatabase, closeTestDatabase, resetTestDatabase } from './testDb';
-import { getSearchIndexEntry, getSyncRecord, saveDocumentUpdate, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
+import { getSearchIndexEntry, getSyncRecord, saveDocumentUpdate, updateSearchIndexMetadata, updateSyncStatus, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
 import { serializeKeyHeader } from '@/lib/utils';
 import { fakeDotYouClient, fakeOnlineContext } from './fakes';
 import type { DocumentMetadata, SyncRecord } from '@/types';
@@ -129,5 +129,39 @@ describe('a pull keeps an unpushed note lock (#1427)', () => {
 
         expect((await getSearchIndexEntry(NOTE_ID))?.metadata.locked).toBe(locked);
         expect((await getSyncRecord(NOTE_ID))?.syncStatus).toBe('synced');
+    });
+});
+
+// The echo of this device's own push (a websocket notification) is handled while the owner renames
+// the note: the header predates the rename, so the rename stays and is pushed.
+describe('a pull keeps a field edited while it ran', () => {
+    it('keeps the new title and leaves the note pending', async () => {
+        await seed(undefined, 'synced');
+        mockDsr.mockResolvedValue({ title: 'Diary', tags: [], excludeFromAI: false });
+        mockGetNotePayload.mockImplementation(async () => {
+            await updateSearchIndexMetadata(NOTE_ID, 'Diary, renamed', { ...META, title: 'Diary, renamed' });
+            await updateSyncStatus(NOTE_ID, 'pending');
+            return BODY;
+        });
+
+        await new SyncService(fakeClient, fakeOnline).handleRemoteNote(header);
+
+        const entry = await getSearchIndexEntry(NOTE_ID);
+        expect(entry?.title).toBe('Diary, renamed');
+        expect(entry?.metadata.title).toBe('Diary, renamed');
+        expect(await getSyncRecord(NOTE_ID)).toMatchObject({ versionTag: 'v2', syncStatus: 'pending' });
+    });
+
+    it("takes the server's title when only the body was edited meanwhile", async () => {
+        await seed(undefined, 'synced');
+        mockDsr.mockResolvedValue({ title: 'Diary, renamed elsewhere', tags: [], excludeFromAI: false });
+        mockGetNotePayload.mockImplementation(async () => {
+            await updateSyncStatus(NOTE_ID, 'pending');
+            return BODY;
+        });
+
+        await new SyncService(fakeClient, fakeOnline).handleRemoteNote(header);
+
+        expect((await getSearchIndexEntry(NOTE_ID))?.title).toBe('Diary, renamed elsewhere');
     });
 });
