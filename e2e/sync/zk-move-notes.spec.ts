@@ -127,7 +127,8 @@ test('opting in moves each private note to the private drive, read back before i
   const moved = events.slice(beforeMove);
   for (const title of Object.keys(bodies)) {
     const own = moved.filter((e) => e.endsWith(` ${title}`));
-    expect(own).toEqual([`POST private ${title}`, `PATCH private ${title}`, `READ private ${title}`, `DELETE journal ${title}`, `READ private ${title}`]);
+    // Made, filled, read back, made a note once it matches, and only then the old file goes
+    expect(own).toEqual([`POST private ${title}`, `PATCH private ${title}`, `READ private ${title}`, `PATCH private ${title}`, `DELETE journal ${title}`, `READ private ${title}`]);
   }
   expect(moved.filter((e) => e.endsWith(' Team plan'))).toEqual([]);
 

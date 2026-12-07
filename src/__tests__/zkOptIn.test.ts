@@ -4,7 +4,7 @@
  * only once the identity opted in, the keys are sealed at rest, and a sign-out wins over a sign-in
  * still finishing (odin-js#1089 review). IndexedDB (idb-keyval) is in memory here.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -72,9 +72,7 @@ beforeEach(() => {
     localStorage.clear();
     mocks.finalize.mockReset();
     vi.mocked(refreshZkDriveKeys).mockClear();
-    vi.stubEnv('VITE_ZK_PRIVATE_NOTES', 'true');
 });
-afterEach(() => vi.unstubAllEnvs());
 
 describe('the sign-in request', () => {
     it('asks for the journal drive only, without the ZK app key, before opt-in', async () => {
@@ -196,7 +194,7 @@ describe('this device\'s private notes', () => {
     });
 });
 
-describe('the build flag VITE_ZK_PRIVATE_NOTES', () => {
+describe('the offer of private notes', () => {
     /** What the note list and Settings -> Account show. */
     async function renderOffer() {
         const host = document.createElement('div');
@@ -215,21 +213,10 @@ describe('the build flag VITE_ZK_PRIVATE_NOTES', () => {
 
     beforeEach(() => localStorage.setItem('identity', 'frodo.example.com'));
 
-    it('shows the offer and the Account row when on', async () => {
+    it('shows the offer and the Account row in every build', async () => {
         const text = await renderOffer();
         expect(text).toContain(`Make your notes private${PRIVATE_NOTES_OFFER}Not nowTurn on`);
         // The banner, then the Account row
         expect(text.split(PRIVATE_NOTES_OFFER)).toHaveLength(3);
-    });
-
-    it('when off, hides both and never asks for the private drive, even after an opt-in', async () => {
-        optInToZk('frodo.example.com');
-        vi.stubEnv('VITE_ZK_PRIVATE_NOTES', '');
-
-        expect(await renderOffer()).toBe('');
-        expect(isZkOptedIn('frodo.example.com')).toBe(false);
-        expect(isZkEnabled()).toBe(false);
-        expect(await loadZkStatus(client)).toBe('off');
-        expect(refreshZkDriveKeys).not.toHaveBeenCalled();
     });
 });

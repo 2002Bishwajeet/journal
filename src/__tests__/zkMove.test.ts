@@ -14,7 +14,7 @@ import { fakeDotYouClient, fakeOnlineContext } from './fakes';
 vi.mock('@/lib/db/pglite', () => import('./pgliteMock'));
 import { setTestDb } from './pgliteMock';
 
-type Header = { fileId: string; fileMetadata: { versionTag: string; updated: number; created: number; appData: { uniqueId: string; groupId: string; content: string } } };
+type Header = { fileId: string; fileMetadata: { versionTag: string; updated: number; created: number; appData: { uniqueId: string; groupId: string; content: string; dataType: number } } };
 
 const { mockGetNote, mockCopy, mockDelete, mockDsr, mockGetNotePayload, remote, zk } = vi.hoisted(() => ({
     mockGetNote: vi.fn(),
@@ -48,14 +48,14 @@ vi.mock('@/lib/homebase/InboxProcessor', () => ({
 }));
 
 import { SyncService } from '@/lib/homebase/SyncService';
-import { MAIN_FOLDER_ID } from '@/lib/homebase/config';
+import { JOURNAL_DATA_TYPE, MAIN_FOLDER_ID, MOVING_COPY_DATA_TYPE } from '@/lib/homebase/config';
 import { ZK_MOVE_KEY, type ZkMoveProgress } from '@/lib/homebase/sync/zkMove';
 import type { DocumentMetadata } from '@/types';
 
 const id = (n: number) => `15411541-1541-4154-8154-00000000000${n}`;
-const header = (fileId: string, uniqueId: string, content: object = { title: 'Diary' }): Header => ({
+const header = (fileId: string, uniqueId: string, content: object = { title: 'Diary' }, dataType = JOURNAL_DATA_TYPE): Header => ({
     fileId,
-    fileMetadata: { versionTag: `${fileId}-v1`, updated: 1, created: 1, appData: { uniqueId, groupId: MAIN_FOLDER_ID, content: JSON.stringify(content) } },
+    fileMetadata: { versionTag: `${fileId}-v1`, updated: 1, created: 1, appData: { uniqueId, groupId: MAIN_FOLDER_ID, content: JSON.stringify(content), dataType } },
 });
 const sync = () => new SyncService(fakeDotYouClient(), fakeOnlineContext());
 const progress = () => getAppState<ZkMoveProgress>(ZK_MOVE_KEY);
@@ -203,17 +203,62 @@ describe('moving the notes from before the opt-in to the zero-knowledge drive', 
         expect(await progress()).toEqual({ moved: 2, total: 2, failed: [], notMoved: [] });
     });
 
-    it('keeps the old file when the note changed on another device while it was copied', async () => {
+    it('lists a note only the server knows is shared as not moved yet, and leaves it', async () => {
         await seed(1);
-        mockGetNote.mockImplementation(async (drive: 'zk' | 'journal', uniqueId: string, options: { decrypt?: boolean }) =>
-            drive === 'journal' && options.decrypt === false ? { ...header('old-1', uniqueId), fileMetadata: { ...header('old-1', uniqueId).fileMetadata, versionTag: 'edited' } } : remote[drive][uniqueId],
-        );
+        remote.journal[id(1)] = header('old-1', id(1), { title: 'Diary', isCollaborative: true });
+
+        await sync().moveNotesToZk();
+
+        expect(copied()).toEqual([]);
+        expect(deleted()).toEqual([]);
+        expect(await progress()).toEqual({ moved: 0, total: 0, failed: [], notMoved: [{ id: id(1), title: 'Note 1' }] });
+    });
+
+    it("never copies a note whose header content it can't read", async () => {
+        await seed(1);
+        remote.journal[id(1)] = { ...header('old-1', id(1)), fileMetadata: { ...header('old-1', id(1)).fileMetadata, appData: { ...header('old-1', id(1)).fileMetadata.appData, content: 'not json' } } };
+
+        await sync().moveNotesToZk();
+
+        expect(copied()).toEqual([]);
+        expect(deleted()).toEqual([]);
+        expect((await progress())?.failed).toEqual([{ id: id(1), title: 'Note 1' }]);
+    });
+
+    it('keeps the old file when copying it fails, as when the note changed on another device meanwhile', async () => {
+        await seed(1);
+        mockCopy.mockRejectedValue(new Error('Note changed while it was being moved'));
 
         await sync().moveNotesToZk();
 
         expect(deleted()).toEqual([]);
         expect((await getSyncRecord(id(1)))?.zkDrive).toBe(false);
         expect((await progress())?.failed).toEqual([{ id: id(1), title: 'Note 1' }]);
+    });
+
+    it('deletes the copy, and leaves the old file to the pending delete, when the note is deleted here while it is copied', async () => {
+        await seed(1);
+        mockCopy.mockImplementation(async () => {
+            await markPendingDelete(id(1));
+            return 'zk-1';
+        });
+
+        await sync().moveNotesToZk();
+
+        expect(deleted()).toEqual(['zk/zk-1']);
+        expect((await getSyncRecord(id(1)))).toMatchObject({ remoteFileId: 'old-1', syncStatus: 'pending_delete', zkDrive: false });
+        expect(await progress()).toEqual({ moved: 0, total: 0, failed: [], notMoved: [] });
+    });
+
+    it('deletes an unfinished copy of a note whose old file is gone, rather than take it over', async () => {
+        await seed(1);
+        remote.journal[id(1)] = null;
+        remote.zk[id(1)] = header('zk-1', id(1), { title: 'Diary' }, MOVING_COPY_DATA_TYPE);
+
+        await sync().moveNotesToZk();
+
+        expect(deleted()).toEqual(['zk/zk-1']);
+        expect((await getSyncRecord(id(1)))).toMatchObject({ remoteFileId: 'old-1', zkDrive: false });
     });
 
     it('leaves a note deleted here while the run was on', async () => {
@@ -250,6 +295,26 @@ describe('moving the notes from before the opt-in to the zero-knowledge drive', 
 
         expect(await getSearchIndexEntry(id(1))).not.toBeNull();
         expect((await getSyncRecord(id(1)))).toMatchObject({ remoteFileId: 'zk-1', zkDrive: true });
+    });
+
+    it('deletes a note whose old file was deleted when its only copy is an unfinished one', async () => {
+        await seed(1);
+        remote.zk[id(1)] = header('zk-1', id(1), { title: 'Diary' }, MOVING_COPY_DATA_TYPE);
+
+        await sync().handleDeletedNote({ fileMetadata: { appData: { uniqueId: id(1) } } });
+
+        expect(await getSyncRecord(id(1))).toBeNull();
+    });
+
+    it('never pulls an unfinished copy as the note, nor its delete', async () => {
+        await seed(1);
+        const unfinished = header('zk-1', id(1), { title: 'Copy' }, MOVING_COPY_DATA_TYPE);
+
+        await sync().handleRemoteNote(unfinished as never, true);
+        await sync().handleDeletedNote({ fileMetadata: { appData: { uniqueId: id(1), dataType: MOVING_COPY_DATA_TYPE } } }, true);
+
+        expect((await getSyncRecord(id(1)))).toMatchObject({ remoteFileId: 'old-1', zkDrive: false });
+        expect((await getSearchIndexEntry(id(1)))?.title).toBe('Note 1');
     });
 
     it('still deletes a note whose file was deleted and has no copy on the zero-knowledge drive', async () => {

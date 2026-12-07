@@ -11,6 +11,8 @@ const { sync, logout, pending } = vi.hoisted(() => ({
     pending: { total: 0, failed: 0 },
 }));
 
+// The private notes offer needs a query client and the identity's opt-in state (#1539)
+vi.mock('@/components/auth/PrivateNotesBanner', () => ({ PrivateNotesBanner: () => null, PrivateNotesRow: () => null }));
 vi.mock('@/hooks/auth/useAuth', () => ({
     useAuth: () => ({ getIdentity: () => 'frodo.dotyou.cloud', logout }),
 }));

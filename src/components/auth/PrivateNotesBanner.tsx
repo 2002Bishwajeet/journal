@@ -3,7 +3,6 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { useZkMove, useZkOptIn } from "@/hooks/useZkOptIn";
-import { zkPrivateNotesBuilt } from "@/lib/homebase/zk";
 import { readString, writeString, ZK_BANNER_DISMISSED_KEY } from "@/lib/storage";
 
 export const PRIVATE_NOTES_OFFER =
@@ -14,11 +13,8 @@ const PRIVATE_NOTES_LOCKED =
 /**
  * Top of the note list (#1539): the one-time offer of private notes, and, while this device has no
  * key for them, the sign-in that gets it. Settings -> Account offers both too (PrivateNotesRow).
- * Both render nothing without the build flag (zkPrivateNotesBuilt).
  */
-export const PrivateNotesBanner = () => (zkPrivateNotesBuilt() ? <Banner /> : null);
-
-function Banner() {
+export function PrivateNotesBanner() {
   const { status, signIn } = useZkOptIn();
   const [dismissed, setDismissed] = useState(() => readString(ZK_BANNER_DISMISSED_KEY) === "1");
   const locked = status === "locked";
@@ -57,9 +53,7 @@ function Banner() {
 }
 
 /** Settings -> Account's "Private notes" row. */
-export const PrivateNotesRow = () => (zkPrivateNotesBuilt() ? <Row /> : null);
-
-function Row() {
+export function PrivateNotesRow() {
   const { status, signIn } = useZkOptIn();
   if (!status) return null;
   return (

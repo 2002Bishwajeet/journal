@@ -2,6 +2,7 @@ import { getAppState, getNotesToMoveToZk, getSyncRecord, saveAppState } from '@/
 import { tryJsonParse } from '@/lib/utils';
 import type { NoteFileContent } from '@/types';
 import type { SyncService } from '../SyncService';
+import { MOVING_COPY_DATA_TYPE } from '../config';
 import { isZkEnabled, zkDriveReady } from '../zk';
 import type { SyncContext } from './context';
 import { isOutageError } from './syncOutcome';
@@ -56,8 +57,10 @@ async function run(ctx: SyncContext, svc: Pick<SyncService, 'handleRemoteNote'>)
 
     for (const { id, title } of toMove) {
         try {
-            if (await moveNote(ctx, svc, id)) progress.moved++;
+            const result = await moveNote(ctx, svc, id);
+            if (result === true) progress.moved++;
             else progress.total--;
+            if (result === 'shared') progress.notMoved.push({ id, title });
         } catch (error) {
             console.error(`[zkMove] Could not move note ${id}:`, error);
             // Offline or signed out: the rest would fail the same way, so the next run takes them
@@ -69,29 +72,40 @@ async function run(ctx: SyncContext, svc: Pick<SyncService, 'handleRemoteNote'>)
 }
 
 /**
- * One note: copy it, check the copy, delete the old file, then point the note here at the copy.
- * False when it doesn't move after all: changed here meanwhile, public or shared on the server, or
- * on neither drive.
+ * One note: copy it (copyNoteFrom reads the copy back and checks the note is unchanged), delete
+ * the old file, then point the note here at the copy. Shared when the server says it is shared, so
+ * it waits; false when it doesn't move after all: changed or deleted here meanwhile, public on the
+ * server, or on neither drive.
  */
-async function moveNote(ctx: SyncContext, svc: Pick<SyncService, 'handleRemoteNote'>, id: string): Promise<boolean> {
+async function moveNote(ctx: SyncContext, svc: Pick<SyncService, 'handleRemoteNote'>, id: string): Promise<boolean | 'shared'> {
     // Edited or deleted here since the run started: a later run takes it once it is synced
     if ((await getSyncRecord(id))?.syncStatus !== 'synced') return false;
     const old = await ctx.notesProvider.getNote(id, undefined, { decrypt: true });
     if (old) {
         const raw: unknown = old.fileMetadata.appData.content;
-        const content = typeof raw === 'string' ? tryJsonParse<NoteFileContent>(raw) : (raw as NoteFileContent | undefined);
-        if (content?.isPublic || content?.isCollaborative) return false;
-        await ctx.zkNotesProvider.copyNoteFrom(ctx.notesProvider, old);
-        const current = await ctx.notesProvider.getNote(id, undefined, { decrypt: false });
-        // Edited elsewhere while it was copied: the next run copies that too
-        if (current && current.fileMetadata.versionTag !== old.fileMetadata.versionTag) {
-            throw new Error('The note changed while it was being moved');
+        let readable = !!raw;
+        const content = typeof raw === 'string' ? tryJsonParse<NoteFileContent>(raw, () => (readable = false)) : (raw as NoteFileContent);
+        // Unreadable here: copying it would carry what can't be checked
+        if (!readable) throw new Error(`Could not read note ${id}`);
+        if (content.isCollaborative) return 'shared';
+        if (content.isPublic) return false;
+        const copyId = await ctx.zkNotesProvider.copyNoteFrom(ctx.notesProvider, old);
+        // Deleted here while it was copied: the copy goes too, and the push deletes the old file
+        const record = await getSyncRecord(id);
+        if (!record || record.syncStatus === 'pending_delete') {
+            await ctx.zkNotesProvider.deleteNote(copyId);
+            return false;
         }
-        if (current) await ctx.notesProvider.deleteNote(current.fileId);
+        await ctx.notesProvider.deleteNote(old.fileId);
     }
     // Moved here just now, by an earlier run that stopped after the delete, or by another device
     const copy = await ctx.zkNotesProvider.getNote(id, undefined, { decrypt: false });
     if (!copy) return false;
+    // A copy that was never finished, of a note deleted since: nothing moves
+    if (copy.fileMetadata.appData.dataType === MOVING_COPY_DATA_TYPE) {
+        await ctx.zkNotesProvider.deleteNote(copy.fileId);
+        return false;
+    }
     await svc.handleRemoteNote(copy, true);
     return true;
 }
