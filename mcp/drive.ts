@@ -20,6 +20,7 @@ import type { DocumentMetadata, NoteFileContent } from '@/types';
 import type { NoteSummary } from '@/lib/agent/tools/read';
 import { VersionConflictError, type NoteEdit, type NoteForEdit } from '@/lib/agent/tools/write';
 import type { McpCredentials } from './credentials';
+import { holdsJournalDriveGrant, oldGrantMessage, ownerConsoleAppUrl } from '@/lib/agent/oldGrant';
 import { createClient } from './client';
 import { JOURNAL_MCP_APP_ID, MCP_FEED_DRIVE_REQUEST, appOrigin, mcpDriveRequests } from './config';
 import type { FeedDeps } from './feed';
@@ -304,7 +305,22 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
     const shareRequestsOf = async (id: string) =>
         (await connector.listRequests('share')).requests.filter((stored) => stored.request.noteId === id);
 
-    return {
+    // #1558: a login from before #1543 can still read the whole journal drive, and only the owner can
+    // remove that. Refuse every call until it is gone; a pass is remembered, a refusal re-checked.
+    let grantChecked = false;
+    async function refuseOldGrant() {
+        if (grantChecked) return;
+        if (holdsJournalDriveGrant(await getSecurityContext(client))) {
+            throw new Error(oldGrantMessage(ownerConsoleAppUrl(client.getRoot(), JOURNAL_MCP_APP_ID)));
+        }
+        grantChecked = true;
+    }
+    const guard = <A extends unknown[], R>(fn: (...args: A) => R) => async (...args: A): Promise<Awaited<R>> => {
+        await refuseOldGrant();
+        return await fn(...args);
+    };
+
+    const deps: McpDriveDeps = {
         loadGrants,
         listFolders,
         listNotes,
@@ -333,4 +349,10 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
         shareLink: (id) => noteShareUrl(appOrigin(), creds.identity, id),
         feed: createFeedDeps(client, notesProvider, creds.identity, async (id) => (await loadIndex()).notes[id]?.fileId),
     };
+    // ownerIdentity and shareLink are synchronous and read nothing.
+    const sync = new Set(['ownerIdentity', 'shareLink', 'feed']);
+    const guarded = Object.fromEntries(
+        Object.entries(deps).map(([key, value]) => [key, typeof value === 'function' && !sync.has(key) ? guard(value as (...a: unknown[]) => unknown) : value])
+    ) as unknown as McpDriveDeps;
+    return { ...guarded, feed: deps.feed && { ...deps.feed, publish: guard(deps.feed.publish) } };
 }
