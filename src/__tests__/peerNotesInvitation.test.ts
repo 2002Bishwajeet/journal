@@ -90,6 +90,6 @@ describe('handleInvitation', () => {
         const ctx = ctxWithInviteFrom('frodo.dotyou.cloud');
         await handleInvitation(ctx, fileFrom('frodo.dotyou.cloud'));
 
-        expect(ctx.notesProvider.getNote).toHaveBeenCalledWith('note-1', 'frodo.dotyou.cloud', { decrypt: false });
+        expect(ctx.notesProvider.getNote).toHaveBeenCalledWith('note-1', 'frodo.dotyou.cloud', { decrypt: true });
     });
 });

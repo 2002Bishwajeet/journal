@@ -246,8 +246,8 @@ export async function bootstrapCollaborativeNote(
     const notesProvider = notesProviderOf(ctx, zk);
     let peerNote;
     try {
-        // Not decrypted here: dsrToContent below opens the content, which it can't do twice
-        peerNote = await notesProvider.getNote(noteUniqueId, authorOdinId, { decrypt: false });
+        // A Private Share note's content opens over peer in dsrToContent below, from the header as sent
+        peerNote = await notesProvider.getNote(noteUniqueId, authorOdinId, { decrypt: !zk });
     } catch (err) {
         console.error(`[SyncService] bootstrapCollaborativeNote peer fetch failed for ${noteUniqueId}:`, err);
         // The owner answered 403/404: the share is revoked, so a leftover invite must not bring the note back

@@ -36,10 +36,16 @@ async function turnOnPrivateNotes(page: Page, identity: string, passwordFile: st
     const appOrigin = new URL(test.info().project.use.baseURL!).origin;
     await expect(async () => {
         if (new URL(page.url()).hostname === identity) {
-            // The console's session has lapsed: it asks for the password first
+            // The consent page asks for the password again before it hands over the private drives' key
+            const reenter = page.getByRole('link', { name: 'Enter your password' });
             const password = page.getByRole('textbox', { name: 'Password' });
+            if (await reenter.isVisible()) {
+                await reenter.click();
+                await password.waitFor({ timeout: 10_000 });
+            }
+            // The console's session has lapsed: it asks for the password first
             if (existsSync(passwordFile) && (await password.isVisible())) await password.fill(readFileSync(passwordFile, 'utf8'));
-            await page.getByRole('button', { name: /^(Allow|Next|Login)$/ }).first().click({ timeout: 5_000 });
+            await page.getByRole('button', { name: /^(Allow|Next|Login)$/i }).first().click({ timeout: 5_000 });
         }
         const url = new URL(page.url());
         expect(url.origin === appOrigin && !url.pathname.startsWith('/auth')).toBe(true);
