@@ -1,5 +1,5 @@
 import type { DotYouClient, TargetDrive } from '@homebase-id/js-lib/core';
-import { stringGuidsEqual } from '@homebase-id/js-lib/helpers';
+import { hashGuidId, stringGuidsEqual } from '@homebase-id/js-lib/helpers';
 import { JOURNAL_APP_ID, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from './config';
 
 /** The circle Journal owns for the people its notes are shared with: Read, Write, React, Comment. */
@@ -59,6 +59,7 @@ export class ShareCircleProvider {
     readonly #client: DotYouClient;
     #circle: Promise<ShareCircle> | undefined;
     #viewerCircle: Promise<string> | undefined;
+    readonly #privateCircles = new Map<'editors' | 'viewers', Promise<string>>();
 
     constructor(dotYouClient: DotYouClient) {
         this.#client = dotYouClient;
@@ -80,24 +81,29 @@ export class ShareCircleProvider {
         permission: number,
         description = 'People you share Journal notes with',
         drive: TargetDrive = JOURNAL_DRIVE,
+        designation?: 'individual',
     ): Promise<string> {
         const { data } = await this.#http().post<string>(this.#url('create'), {
             name,
             slug,
             description,
-            driveGrants: [{ permissionedDrive: { drive, permission } }],
+            // An individual circle grants nothing of its own
+            driveGrants: designation ? [] : [{ permissionedDrive: { drive, permission } }],
             permissions: { keys: [] },
+            designation,
         });
         return data;
     }
 
-    /** The private drive's circle for editors or viewers (#1542); found by slug once it exists. */
+    /** The private drive's circle for editors or viewers (#1542); found by slug once it exists. Once per provider. */
     #privateCircle(role: 'editors' | 'viewers'): Promise<string> {
-        return role === 'editors'
+        const circle = this.#privateCircles.get(role) ?? (role === 'editors'
             ? this.#create(PRIVATE_EDITOR_CIRCLE_SLUG, 'Journal private editors', READ_WRITE_PERMISSION,
                 'People who can edit private Journal notes you share with them', JOURNAL_PRIVATE_DRIVE)
             : this.#create(PRIVATE_VIEWER_CIRCLE_SLUG, 'Journal private viewers', READ_PERMISSION,
-                'People who can read private Journal notes you share with them', JOURNAL_PRIVATE_DRIVE);
+                'People who can read private Journal notes you share with them', JOURNAL_PRIVATE_DRIVE));
+        this.#privateCircles.set(role, circle);
+        return circle;
     }
 
     /** Adds editors and viewers of private notes to the private drive's circles, as {@link enroll} does (#1542). */
@@ -118,16 +124,9 @@ export class ShareCircleProvider {
      * circle (one member, no grant of its own), found again by a slug made from their odinId.
      */
     async personalCircle(odinId: string): Promise<string> {
-        const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(odinId.toLowerCase()));
-        const hex = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
-        const { data: circleId } = await this.#http().post<string>(this.#url('create'), {
-            name: odinId,
-            // A slug is at most 14 characters
-            slug: `i${hex.slice(0, 13)}`,
-            designation: 'individual',
-            driveGrants: [],
-            permissions: { keys: [] },
-        });
+        const hex = (await hashGuidId(odinId.toLowerCase())).replace(/-/g, '');
+        // A slug is at most 14 characters
+        const circleId = await this.#create(`i${hex.slice(0, 13)}`, odinId, 0, 'Private Journal notes shared with one person', undefined, 'individual');
         await this.#http().post(this.#url('add'), { circleId, odinId });
         return circleId;
     }

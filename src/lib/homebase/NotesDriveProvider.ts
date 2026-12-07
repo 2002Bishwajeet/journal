@@ -1176,7 +1176,7 @@ export class NotesDriveProvider {
             ...editors.map((odinId) => [odinId, DrivePermissionType.Read | DrivePermissionType.Write] as const),
             ...viewers.map((odinId) => [odinId, DrivePermissionType.Read] as const),
         ];
-        for (const [odinId, permissions] of people) {
+        await Promise.all(people.map(async ([odinId, permissions]) => {
             try {
                 const circleId = await circles.personalCircle(odinId);
                 await shareFiles(this.#dotYouClient, this.#drive, [header], circleId, permissions);
@@ -1187,16 +1187,17 @@ export class NotesDriveProvider {
                 console.error(`[NotesDriveProvider] Could not share ${uniqueId} with ${odinId}:`, err);
                 failed.push(odinId);
             }
-        }
+        }));
         await this.#withdrawShares(header.fileId, kept);
         return { unsealed, failed };
     }
 
     /** Withdraws every share of the file but those with the circles in `keep` (#1542). */
     async #withdrawShares(fileId: string, keep: string[] = []): Promise<void> {
-        for (const { circleId } of await getShares(this.#dotYouClient, this.#drive, fileId)) {
-            if (!keep.some((id) => stringGuidsEqual(id, circleId))) await withdrawShare(this.#dotYouClient, this.#drive, fileId, circleId);
-        }
+        const shares = await getShares(this.#dotYouClient, this.#drive, fileId);
+        await Promise.all(shares
+            .filter(({ circleId }) => !keep.some((id) => stringGuidsEqual(id, circleId)))
+            .map(({ circleId }) => withdrawShare(this.#dotYouClient, this.#drive, fileId, circleId)));
     }
 
     /**
