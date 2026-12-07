@@ -134,7 +134,7 @@ describe('a pull keeps an unpushed note lock (#1427)', () => {
 
 // The echo of this device's own push (a websocket notification) is handled while the owner renames
 // the note: the header predates the rename, so the rename stays and is pushed.
-describe('a pull keeps a title typed while it ran', () => {
+describe('a pull keeps a field edited while it ran', () => {
     it('keeps the new title and leaves the note pending', async () => {
         await seed(undefined, 'synced');
         mockDsr.mockResolvedValue({ title: 'Diary', tags: [], excludeFromAI: false });
@@ -150,5 +150,18 @@ describe('a pull keeps a title typed while it ran', () => {
         expect(entry?.title).toBe('Diary, renamed');
         expect(entry?.metadata.title).toBe('Diary, renamed');
         expect(await getSyncRecord(NOTE_ID)).toMatchObject({ versionTag: 'v2', syncStatus: 'pending' });
+    });
+
+    it("takes the server's title when only the body was edited meanwhile", async () => {
+        await seed(undefined, 'synced');
+        mockDsr.mockResolvedValue({ title: 'Diary, renamed elsewhere', tags: [], excludeFromAI: false });
+        mockGetNotePayload.mockImplementation(async () => {
+            await updateSyncStatus(NOTE_ID, 'pending');
+            return BODY;
+        });
+
+        await new SyncService(fakeClient, fakeOnline).handleRemoteNote(header);
+
+        expect((await getSearchIndexEntry(NOTE_ID))?.title).toBe('Diary, renamed elsewhere');
     });
 });
