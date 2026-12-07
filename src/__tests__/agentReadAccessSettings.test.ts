@@ -27,7 +27,7 @@ vi.mock('@/lib/homebase/ConnectorDriveProvider', () => ({
     },
 }));
 vi.mock('@/lib/db', () => ({ getNotesByIds: mocks.getNotesByIds }));
-vi.mock('@/hooks/securityContext/useHasWriteAccess', () => ({ useHasWriteAccess: () => true }));
+vi.mock('@/hooks/securityContext/useHasConnectorDrive', () => ({ useHasConnectorDrive: () => true }));
 vi.mock('@/hooks/useFolders', () => ({ useFolders: () => ({ get: { data: [] } }) }));
 vi.mock('@/hooks/useNotes', () => ({ useNotesByFolder: () => ({ data: [] }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
