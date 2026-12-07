@@ -123,7 +123,8 @@ test('opting in moves each private note to the private drive, read back before i
   await waitForAppReady(app);
 
   // The move; a sync that worked may have started it already, and this joins it
-  await app.evaluate(() => window.__journalE2E!.moveNotesToZk());
+  const progress = await app.evaluate(() => window.__journalE2E!.moveNotesToZk());
+  expect(progress).toMatchObject({ moved: 2, total: 2, failed: [], notMoved: [{ title: 'Team plan' }] });
   const moved = events.slice(beforeMove);
   for (const title of Object.keys(bodies)) {
     const own = moved.filter((e) => e.endsWith(` ${title}`));

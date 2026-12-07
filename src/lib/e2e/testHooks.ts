@@ -399,10 +399,15 @@ async function pushNote(docId: string): Promise<void> {
     await new SyncService(await appClient(), { isOnline: true }).syncNote(docId);
 }
 
-/** Moves the older notes to the private drive now, as a sync that worked does (#1541). */
-async function moveNotesToZk(): Promise<void> {
-    const { SyncService } = await import('@/lib/homebase/SyncService');
+/** Moves the older notes to the private drive now, as a sync that worked does (#1541); returns the progress Settings shows. */
+async function moveNotesToZk(): ReturnType<JournalE2EHooks['moveNotesToZk']> {
+    const [{ SyncService }, { getAppState }, { ZK_MOVE_KEY }] = await Promise.all([
+        import('@/lib/homebase/SyncService'),
+        import('@/lib/db'),
+        import('@/lib/homebase/sync/zkMove'),
+    ]);
     await new SyncService(await appClient(), { isOnline: true }).moveNotesToZk();
+    return getAppState(ZK_MOVE_KEY);
 }
 
 /** A note's Yjs state on this device, as its synced jrnl_txt payload holds it (#1541). */

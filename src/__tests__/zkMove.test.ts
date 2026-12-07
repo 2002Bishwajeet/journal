@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createTestDatabase, closeTestDatabase, resetTestDatabase } from './testDb';
-import { getAppState, getSearchIndexEntry, getSyncRecord, markPendingDelete, saveDocumentUpdate, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
+import { getAppState, getSearchIndexEntry, getSyncRecord, markPendingDelete, saveDocumentUpdate, updateSyncStatus, upsertSearchIndex, upsertSyncRecord } from '@/lib/db/queries';
 import { fakeDotYouClient, fakeOnlineContext } from './fakes';
 
 vi.mock('@/lib/db/pglite', () => import('./pgliteMock'));
@@ -162,6 +162,15 @@ describe('moving the notes from before the opt-in to the zero-knowledge drive', 
 
         expect(mockGetNote).not.toHaveBeenCalled();
         expect((await getSyncRecord(id(1)))?.zkDrive).toBe(false);
+        expect(await progress()).toEqual({ moved: 0, total: 0, failed: [], notMoved: [{ id: id(1), title: 'Note 1' }] });
+    });
+
+    it('lists a shared note with unpushed edits as not moved yet too', async () => {
+        await seed(1, { isCollaborative: true, odinIds: ['sam.dotyou.cloud'] });
+        await updateSyncStatus(id(1), 'pending');
+
+        await sync().moveNotesToZk();
+
         expect(await progress()).toEqual({ moved: 0, total: 0, failed: [], notMoved: [{ id: id(1), title: 'Note 1' }] });
     });
 
