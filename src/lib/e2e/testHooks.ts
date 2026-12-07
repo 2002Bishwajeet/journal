@@ -399,6 +399,20 @@ async function pushNote(docId: string): Promise<void> {
     await new SyncService(await appClient(), { isOnline: true }).syncNote(docId);
 }
 
+/** Moves the older notes to the private drive now, as a sync that worked does (#1541). */
+async function moveNotesToZk(): Promise<void> {
+    const { SyncService } = await import('@/lib/homebase/SyncService');
+    await new SyncService(await appClient(), { isOnline: true }).moveNotesToZk();
+}
+
+/** A note's Yjs state on this device, as its synced jrnl_txt payload holds it (#1541). */
+async function noteState(docId: string): Promise<number[]> {
+    const [{ loadLocalYDoc }, { encodeStateAsUpdate }] = await Promise.all([import('@/lib/yjs/loadDoc'), import('yjs')]);
+    const doc = await loadLocalYDoc(docId);
+    if (!doc) throw new Error(`No note ${docId} on this device`);
+    return Array.from(encodeStateAsUpdate(doc));
+}
+
 /** The signed-in identity's app client, built from the stored token like the app's own. */
 async function appClient() {
     const { DotYouClient, ApiType } = await import('@homebase-id/js-lib/core');
@@ -537,7 +551,7 @@ if (E2E_ORIGINS.includes(location.origin)) {
     // Set by a spec's init script before the page loads (#905).
     e2eSwitches.sessionRestoreDelayMs = Number(localStorage.getItem('e2e-session-restore-delay-ms')) || 0;
     Object.defineProperty(window, '__journalE2E', {
-        value: Object.freeze({ ready, renderCard, hasUnsavedEdits, showActionSheet, showSheet, syncToDisk, ignoreInvites, seedPendingSync, markSynced, seedImageUploads, seedCollaborativeNote, seedFolders, uploadPendingImages, pushNote, refuseSharePush, deleteFilesNamed, subscribePeerPush, journalNotifications, noteHeader, probePeerNote, startAgentEval, takeAgentEvents, openNoteJSON, markSharedWithMe, seedShareRequest, seedFeedPost, seedSnapshotHistory }),
+        value: Object.freeze({ ready, renderCard, hasUnsavedEdits, showActionSheet, showSheet, syncToDisk, ignoreInvites, seedPendingSync, markSynced, seedImageUploads, seedCollaborativeNote, seedFolders, uploadPendingImages, pushNote, moveNotesToZk, noteState, refuseSharePush, deleteFilesNamed, subscribePeerPush, journalNotifications, noteHeader, probePeerNote, startAgentEval, takeAgentEvents, openNoteJSON, markSharedWithMe, seedShareRequest, seedFeedPost, seedSnapshotHistory }),
         writable: false,
         configurable: false,
         enumerable: false,

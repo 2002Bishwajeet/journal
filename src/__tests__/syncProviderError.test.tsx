@@ -17,6 +17,7 @@ vi.mock('@/lib/homebase/SyncService', () => ({
         sync = serviceSync;
         getStatus = serviceStatus;
         isOnline = serviceOnline;
+        moveNotesToZk = async () => {};
     },
 }));
 vi.mock('@/lib/db', () => ({

@@ -757,6 +757,69 @@ export class NotesDriveProvider {
         );
     }
 
+    /**
+     * Copy one of `source`'s notes here under its uniqueId, with a new key (#1541: a private note of
+     * the journal drive to the zero-knowledge drive): its header content, folder, date, archival
+     * status, images and Yjs content, whose image srcs then name the new file. A file left by an
+     * earlier try or another device is finished rather than duplicated, its images kept. Returns the
+     * new file's id once it has been read back and matches the note; throws when it doesn't.
+     */
+    async copyNoteFrom(source: NotesDriveProvider, from: HomebaseFile<NoteFileContent>): Promise<string> {
+        const { appData } = from.fileMetadata;
+        const uniqueId = appData.uniqueId!;
+        const content = typeof appData.content === 'string' ? appData.content : JSON.stringify(appData.content);
+        const metadata = (versionTag?: string): UploadFileMetadata => ({
+            versionTag,
+            allowDistribution: false,
+            appData: {
+                fileType: JOURNAL_FILE_TYPE,
+                dataType: this.#dataType,
+                uniqueId,
+                groupId: appData.groupId,
+                userDate: appData.userDate,
+                archivalStatus: appData.archivalStatus,
+                content,
+            },
+            isEncrypted: true,
+            accessControlList: { requiredSecurityGroup: SecurityGroupType.Owner },
+        });
+        const images = (from.fileMetadata.payloads ?? []).map((p) => p.key).filter((key) => key !== PAYLOAD_KEY_CONTENT);
+
+        let target = await this.getNote(uniqueId, undefined, { decrypt: true });
+        if (!target) {
+            const created = await uploadFile(this.#dotYouClient, { transferIv: getRandom16ByteArray(), storageOptions: { drive: this.#drive } }, metadata(), [], [], true);
+            if (!created) throw new Error(`Failed to copy note ${uniqueId}`);
+            target = await this.#fetchHeader(uniqueId, created.file.fileId);
+        }
+        const blob = await source.getNotePayload(from.fileId, undefined, from.fileMetadata.updated);
+        const yjsBlob = blob ? retargetAttachments(blob, from.fileId, target.fileId) : undefined;
+        const have = (target.fileMetadata.payloads ?? []).map((p) => p.key);
+        const stale = have.filter((key) => key !== PAYLOAD_KEY_CONTENT && !images.includes(key));
+        const { payloads, thumbnails } = await source.#readAllPayloads(from, images.filter((key) => !have.includes(key)));
+        const result = await patchFile(
+            this.#dotYouClient,
+            target.sharedSecretEncryptedKeyHeader,
+            { locale: 'local', file: { fileId: target.fileId, targetDrive: this.#drive }, versionTag: target.fileMetadata.versionTag },
+            metadata(target.fileMetadata.versionTag),
+            [...buildContentPayloads(yjsBlob, true), ...payloads],
+            thumbnails,
+            stale.length > 0 ? stale.map((key) => ({ key })) : undefined,
+        );
+        if (!result) throw new Error(`Failed to copy note ${uniqueId}`);
+
+        // Read it back: the same content, the same images and the Yjs content just written
+        const copy = await this.#fetchHeader(uniqueId, target.fileId);
+        const copied = copy.fileMetadata.appData.content;
+        const keys = (copy.fileMetadata.payloads ?? []).map((p) => p.key).filter((key) => key !== PAYLOAD_KEY_CONTENT);
+        const copiedBlob = await this.getNotePayload(copy.fileId, undefined, copy.fileMetadata.updated);
+        const matches =
+            (typeof copied === 'string' ? copied : JSON.stringify(copied)) === content &&
+            keys.length === images.length && images.every((key) => keys.includes(key)) &&
+            copiedBlob?.length === yjsBlob?.length && (!yjsBlob || yjsBlob.every((byte, i) => byte === copiedBlob![i]));
+        if (!matches) throw new Error(`The copy of note ${uniqueId} doesn't match it`);
+        return target.fileId;
+    }
+
     async #fetchHeader(uniqueId: string, fileId?: string) {
         const header =
             (fileId ? await getFileHeader<NoteFileContent>(this.#dotYouClient, this.#drive, fileId, { decrypt: true }) : null) ??

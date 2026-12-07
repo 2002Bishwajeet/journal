@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/components/settings/SettingsRow";
-import { useZkOptIn } from "@/hooks/useZkOptIn";
+import { useZkMove, useZkOptIn } from "@/hooks/useZkOptIn";
 import { zkPrivateNotesBuilt } from "@/lib/homebase/zk";
 import { readString, writeString, ZK_BANNER_DISMISSED_KEY } from "@/lib/storage";
 
@@ -62,26 +63,76 @@ function Row() {
   const { status, signIn } = useZkOptIn();
   if (!status) return null;
   return (
-    <SettingsRow
-      id="account-private-notes"
-      label="Private notes"
-      stacked
-      description={
-        status === "ready"
-          ? "On. Your Homebase server can't read your private notes."
-          : status === "locked"
-            ? PRIVATE_NOTES_LOCKED
-            : PRIVATE_NOTES_OFFER
-      }
-      control={
-        status === "ready" ? (
-          <span className="text-sm text-muted-foreground">On</span>
-        ) : (
-          <Button variant="outline" size="sm" className="min-h-11 max-md:w-full md:min-h-0" onClick={() => signIn()}>
-            {status === "locked" ? "Sign in again" : "Turn on"}
-          </Button>
-        )
-      }
-    />
+    <>
+      <SettingsRow
+        id="account-private-notes"
+        label="Private notes"
+        stacked
+        description={
+          status === "ready"
+            ? "On. Your Homebase server can't read your private notes."
+            : status === "locked"
+              ? PRIVATE_NOTES_LOCKED
+              : PRIVATE_NOTES_OFFER
+        }
+        control={
+          status === "ready" ? (
+            <span className="text-sm text-muted-foreground">On</span>
+          ) : (
+            <Button variant="outline" size="sm" className="min-h-11 max-md:w-full md:min-h-0" onClick={() => signIn()}>
+              {status === "locked" ? "Sign in again" : "Turn on"}
+            </Button>
+          )
+        }
+      />
+      {status !== "off" && <MoveRows />}
+    </>
+  );
+}
+
+const notesCount = (n: number) => `${n} ${n === 1 ? "note" : "notes"}`;
+
+/** "Diary, Trip, Recipes and 4 more" */
+function titles(notes: { title: string }[]) {
+  const names = notes.slice(0, 3).map((note) => note.title || "Untitled");
+  return notes.length > 3 ? `${names.join(", ")} and ${notes.length - 3} more` : names.join(", ");
+}
+
+/** The move of the notes from before the opt-in (#1541): how far it got, what failed, what waits. */
+function MoveRows() {
+  const { progress, retry } = useZkMove();
+  if (!progress) return null;
+  const { moved, total, failed, notMoved } = progress;
+  return (
+    <>
+      {moved + failed.length < total && (
+        <SettingsRow
+          id="account-private-notes-moving"
+          label={`Moving notes: ${moved} of ${total}`}
+          description="Your earlier notes are moving to private notes. If Journal closes, the move picks up where it stopped."
+          control={<Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />}
+        />
+      )}
+      {failed.length > 0 && (
+        <SettingsRow
+          id="account-private-notes-failed"
+          label={`${notesCount(failed.length)} couldn't move`}
+          description={`${titles(failed)}. They stay where they were, so nothing is lost.`}
+          control={
+            <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={retry}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {notMoved.length > 0 && (
+        <SettingsRow
+          id="account-private-notes-not-moved"
+          label={`${notesCount(notMoved.length)} not moved yet`}
+          description={`${titles(notMoved)}. Shared notes stay where they are until private notes can be shared.`}
+          control={null}
+        />
+      )}
+    </>
   );
 }

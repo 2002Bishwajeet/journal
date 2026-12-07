@@ -494,11 +494,19 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
 /**
  * Handle a deleted note from remote. `zk`: the file was on the zero-knowledge drive (#1540).
  */
-export async function handleDeletedNote(deleted: DeletedFileRef, zk = false): Promise<void> {
+export async function handleDeletedNote(ctx: SyncContext, deleted: DeletedFileRef, zk = false): Promise<void> {
     const uniqueId = deleted.fileMetadata.appData.uniqueId;
     if (!uniqueId) return;
     // A deleted public copy: the note itself is on the zero-knowledge drive
-    if (!zk && (deleted.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE || (isZkEnabled() && (await getSyncRecord(uniqueId))?.zkDrive))) return;
+    if (!zk && deleted.fileMetadata.appData.dataType === PUBLIC_COPY_DATA_TYPE) return;
+    if (!zk && isZkEnabled()) {
+        const record = await getSyncRecord(uniqueId);
+        // Its public copy's delete
+        if (record?.zkDrive) return;
+        // Moved to the zero-knowledge drive (#1541), maybe by another device: the old file's delete isn't the note's
+        const moved = record && (await ctx.zkNotesProvider.getNote(uniqueId, undefined, { decrypt: false }));
+        if (moved) return handleRemoteNote(ctx, moved, true);
+    }
 
     await deleteSearchIndexEntry(uniqueId);
     await deleteDocumentUpdates(uniqueId);

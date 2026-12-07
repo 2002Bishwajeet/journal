@@ -33,6 +33,10 @@ interface JournalE2EHooks {
   uploadPendingImages(): Promise<void>;
   /** Pushes one note now, as the sync's push does (#1540). */
   pushNote(docId: string): Promise<void>;
+  /** Moves the older notes to the private drive now, as a sync that worked does (#1541). */
+  moveNotesToZk(): Promise<void>;
+  /** A note's Yjs state on this device, as its synced jrnl_txt payload holds it (#1541). */
+  noteState(docId: string): Promise<number[]>;
   /** Marks the identity's share pushes as refused by its server, so Diagnostics shows the drive fixes (#848). */
   refuseSharePush(): Promise<void>;
   /** Deletes the signed-in identity's folders (with their notes), notes and invites whose name matches the regex source; returns the names. */

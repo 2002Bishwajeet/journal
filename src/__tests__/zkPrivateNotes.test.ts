@@ -307,3 +307,101 @@ describe('retargetAttachments', () => {
         expect(getCover(out)?.src).toBe('attachment://c/jrnl_img1');
     });
 });
+
+describe('copying a note of the journal drive to the zero-knowledge drive (#1541)', () => {
+    const OLD_FILE = 'old-file';
+    const CONTENT = JSON.stringify({ title: 'Diary', tags: ['health'], isPinned: true });
+    const KEY_HEADER = zkHeader([]).sharedSecretEncryptedKeyHeader;
+    const IMAGES = ['jrnl_img0', 'jrnl_img1'];
+    const journalNote = () => ({
+        fileId: OLD_FILE,
+        fileMetadata: {
+            versionTag: 'old-v1',
+            isEncrypted: true,
+            created: 1,
+            updated: 5,
+            appData: { uniqueId: NOTE_ID, groupId: 'folder-1', userDate: 123, archivalStatus: 2, tags: ['tag-id'], content: CONTENT },
+            payloads: [
+                { key: 'jrnl_txt', contentType: 'application/octet-stream', lastModified: 5, thumbnails: [] },
+                ...IMAGES.map((key) => ({ key, contentType: 'image/png', lastModified: 3, thumbnails: [{ pixelWidth: 20, pixelHeight: 20, contentType: 'image/webp' }] })),
+            ],
+        },
+    });
+    const copyHeaderWith = (keys: string[]) => ({
+        fileId: ZK_FILE,
+        fileMetadata: { versionTag: 'zk-v1', updated: 9, appData: { uniqueId: NOTE_ID, content: CONTENT }, payloads: keys.map((key) => ({ key })) },
+        sharedSecretEncryptedKeyHeader: KEY_HEADER,
+    });
+    // The Yjs content the patch wrote, which the drive gives back
+    let written: Uint8Array | undefined;
+    const copy = () => zkNotes().copyNoteFrom(new NotesDriveProvider(client), journalNote() as never);
+    const srcsOf = (blob: Uint8Array) => {
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, blob);
+        return [...doc.getXmlFragment('prosemirror').toArray().map((n) => (n as Y.XmlElement).getAttribute('src')), getCover(doc)?.src];
+    };
+
+    beforeEach(() => {
+        written = undefined;
+        mockPatch.mockImplementation(async (_c, _k, _i, _m, payloads: Array<{ key: string; payload: Blob }>) => {
+            const content = payloads.find((p) => p.key === 'jrnl_txt');
+            if (content) written = new Uint8Array(await content.payload.arrayBuffer());
+            return { newVersionTag: 'patched-v' };
+        });
+        mockGetHeader.mockImplementation(async (_c, drive) =>
+            drive.alias === JOURNAL_PRIVATE_DRIVE.alias ? copyHeaderWith(written ? ['jrnl_txt', ...IMAGES] : []) : null,
+        );
+        mockGetPayload.mockImplementation(async (_c, drive, _f, key) => {
+            if (key !== 'jrnl_txt') return { bytes: new Uint8Array([7]) };
+            if (drive.alias === JOURNAL_PRIVATE_DRIVE.alias) return written && { bytes: written };
+            return { bytes: blobWithImage(OLD_FILE) };
+        });
+        mockGetThumb.mockResolvedValue({ bytes: new Uint8Array([8]) });
+    });
+
+    it('writes it encrypted and Owner only under a new key, with its content, folder, date and trash state, and no tag ids', async () => {
+        expect(await copy()).toBe(ZK_FILE);
+
+        expect(uploads()).toHaveLength(1);
+        const [{ drive, metadata }] = uploads();
+        expect(drive).toEqual(JOURNAL_PRIVATE_DRIVE);
+        expect(metadata.isEncrypted).toBe(true);
+        expect(mockUpload.mock.calls[0][5]).toBe(true);
+        expect(metadata.accessControlList).toEqual({ requiredSecurityGroup: SecurityGroupType.Owner });
+        expect(metadata.appData).toMatchObject({ uniqueId: NOTE_ID, groupId: 'folder-1', userDate: 123, archivalStatus: 2, content: CONTENT, dataType: JOURNAL_DATA_TYPE });
+        expect(metadata.appData.tags).toBeUndefined();
+        expect(mockDelete).not.toHaveBeenCalled();
+    });
+
+    it('fills the copy with the images and the Yjs content, whose image srcs name the copy', async () => {
+        await copy();
+
+        const [patch] = patches();
+        expect(patch.drive).toEqual(JOURNAL_PRIVATE_DRIVE);
+        expect(patch.fileId).toBe(ZK_FILE);
+        expect(patch.keyHeader).toBe(KEY_HEADER);
+        expect(patch.keys).toEqual(['jrnl_txt', ...IMAGES]);
+        expect(mockPatch.mock.calls[0][5]).toHaveLength(2);
+        expect(srcsOf(written!)).toEqual([`attachment://${ZK_FILE}/jrnl_img0`, `attachment://${ZK_FILE}/jrnl_img1`]);
+    });
+
+    it('throws when the copy read back does not match the note', async () => {
+        mockGetPayload.mockImplementation(async (_c, drive, _f, key) => ({
+            bytes: key === 'jrnl_txt' && drive.alias === JOURNAL_DRIVE.alias ? blobWithImage(OLD_FILE) : new Uint8Array([7]),
+        }));
+
+        await expect(copy()).rejects.toThrow("doesn't match");
+    });
+
+    it('finishes a copy left by an earlier try or another device, without a second file or the images it already has', async () => {
+        mockGetByUid.mockImplementation(async (_c, drive) => (drive.alias === JOURNAL_PRIVATE_DRIVE.alias ? copyHeaderWith([...IMAGES, 'jrnl_img9']) : null));
+
+        expect(await copy()).toBe(ZK_FILE);
+
+        expect(mockUpload).not.toHaveBeenCalled();
+        const [patch] = patches();
+        expect(patch.keys).toEqual(['jrnl_txt']);
+        expect(patch.toDelete).toEqual(['jrnl_img9']);
+        expect(mockGetPayload.mock.calls.filter(([, drive, , key]) => drive.alias === JOURNAL_DRIVE.alias && key !== 'jrnl_txt')).toEqual([]);
+    });
+});
