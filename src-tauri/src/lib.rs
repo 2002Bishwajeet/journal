@@ -1383,4 +1383,34 @@ mod tests {
         let err = bind_loopback(port).err().expect("held port must not bind");
         assert_eq!(err.addr, SocketAddr::from((Ipv6Addr::LOCALHOST, port)));
     }
+
+    /// #1571: with the app's real capabilities, the main window reads the launch's deep links
+    /// from the app's page. The quick capture window (native/rust/capture.rs) loads the same
+    /// page but is refused, so the web doesn't ask there (`isMainWindow`, src/lib/native.ts).
+    #[test]
+    fn only_the_main_window_reads_deep_links() {
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_deep_link::init())
+            .build(tauri::generate_context!())
+            .unwrap();
+        let get_current = |label: &str| {
+            let window = WebviewWindowBuilder::new(&app, label, Default::default())
+                .build()
+                .unwrap();
+            tauri::test::get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: "plugin:deep-link|get_current".into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: format!("http://localhost:{PORT}/today").parse().unwrap(),
+                    body: tauri::ipc::InvokeBody::default(),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.to_string(),
+                },
+            )
+        };
+        assert!(get_current("main").is_ok());
+        assert!(get_current("capture").is_err());
+    }
 }
