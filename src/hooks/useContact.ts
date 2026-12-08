@@ -20,8 +20,8 @@ import {
 
 import { useDotYouClientContext } from '@/components/auth';
 import { fetchConnectionInfo, fetchDataFromPublic } from '@/lib/providers/ContactSourceProvider';
-import { useHasWriteAccess } from './securityContext/useHasWriteAccess';
-import { useHasReadAccess } from './securityContext/useHasReadAccess';
+import { useSecurityContext } from './securityContext/useSecurityContext';
+import { holdsDriveGrant } from '@/lib/agent/oldGrant';
 import { saveContact } from '@/lib/providers/ContactProvider';
 
 export const useContact = ({
@@ -35,8 +35,10 @@ export const useContact = ({
 }) => {
     const dotYouClient = useDotYouClientContext();
     const queryClient = useQueryClient();
-    const hasContactDriveWriteAccess = useHasWriteAccess(ContactConfig.ContactTargetDrive);
-    const hasContactDriveReadAccess = useHasReadAccess(ContactConfig.ContactTargetDrive);
+    // The contact drive is only granted with collaboration; an app token's caller is 'owner' either way.
+    const { data: securityContext } = useSecurityContext().fetch;
+    const hasContactDrive =
+        !!securityContext && holdsDriveGrant(securityContext, ContactConfig.ContactTargetDrive);
 
     const fetchSingle = async ({
         odinId,
@@ -47,7 +49,7 @@ export const useContact = ({
         id: string;
         canSave?: boolean;
     }): Promise<HomebaseFile<ContactVm> | NewHomebaseFile<ContactVm> | null> => {
-        if (!hasContactDriveReadAccess) return null;
+        if (!hasContactDrive) return null;
 
         if (!odinId) {
             if (!id) return null;
@@ -96,7 +98,7 @@ export const useContact = ({
             sharedSecretEncryptedKeyHeader: contactBookContact?.sharedSecretEncryptedKeyHeader,
         };
 
-        if (canSave && hasContactDriveWriteAccess) {
+        if (canSave && hasContactDrive) {
             const uploadResult = await saveContact(dotYouClient, contactFile);
             const savedContactFile = {
                 ...contactFile,
@@ -158,7 +160,7 @@ export const useContact = ({
                 }),
             staleTime: 1000 * 60 * 60 * 24, // 24 hours
             retry: false,
-            enabled: (!!odinId || !!id) && !!hasContactDriveReadAccess,
+            enabled: (!!odinId || !!id) && hasContactDrive,
         }),
         refresh: useMutation({
             mutationFn: refresh,
