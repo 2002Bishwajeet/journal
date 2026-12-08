@@ -16,13 +16,18 @@ import {
     getSearchIndexEntry,
     getSyncRecord,
     saveDocumentUpdate,
+    updateImageUploadStatus,
     upsertFolder,
     upsertSearchIndex,
     upsertSyncRecord,
 } from '@/lib/db/queries';
 import { appendMarkdown, toMarkdown } from '@/lib/agent/editEngine';
 import { agentFields, EMPTY_INDEX, EMPTY_STATE, MALFORMED_SHARE, type AgentRequest, type ConnectorIndex, type MirrorState } from '@/lib/agent/connector';
-import { coalesced, MAX_ACCESS_REQUESTS, MAX_SHARES_PER_PASS, REQUEST_TTL_MS, MERGE_ERROR, onConnectorPassRequest, requestConnectorPass, runConnectorPass, type ConnectorActions, type ConnectorCopy, type ConnectorStore } from '@/lib/agent/connectorMirror';
+import { coalesced, createConnectorStore, MAX_ACCESS_REQUESTS, MAX_SHARES_PER_PASS, REQUEST_TTL_MS, MERGE_ERROR, onConnectorPassRequest, requestConnectorPass, runConnectorPass, type ConnectorActions, type ConnectorCopy, type ConnectorStore } from '@/lib/agent/connectorMirror';
+import { getCoverFromBlob, setCover } from '@/lib/editor/cover';
+import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
+import { updateImageReference } from '@/lib/homebase/sync/imageUploads';
+import type { DotYouClient } from '@homebase-id/js-lib/core';
 import { READ_TERM_MS, type AgentGrants } from '@/lib/agent/grants';
 import type { StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
 import type { DocumentMetadata } from '@/types';
@@ -88,7 +93,8 @@ function fakeDrive() {
         readImage: async (_copy, key) => images.get(key) ?? null,
         writeCopy: async (id, _record, metadata, yjs) => {
             const versionTag = `c${++tag}`;
-            copies.set(id, { copy: { id, fileId: `copy-${id}`, versionTag, metadata: { ...agentFields(metadata), lastEditedBy: metadata.lastEditedBy } }, blob: yjs });
+            const copy = { id, fileId: `copy-${id}`, versionTag, payloads: { jrnl_txt: tag }, metadata: { ...agentFields(metadata), lastEditedBy: metadata.lastEditedBy } };
+            copies.set(id, { copy, blob: yjs });
             written.push(id);
             return versionTag;
         },
@@ -105,24 +111,26 @@ function fakeDrive() {
         },
     };
 
-    /** What an agent's write over the MCP leaves: a new copy version with `markdown` appended and `fields` set. */
-    function agentWrite(id: string, markdown: string, fields: Partial<ConnectorCopy['metadata']> = {}) {
+    /** What an agent's write over the MCP leaves: a new copy version with `edit` made to its content and `fields` set. */
+    function agentEdit(id: string, edit: (doc: Y.Doc) => void, fields: Partial<ConnectorCopy['metadata']> = {}) {
         const current = copies.get(id);
         const doc = new Y.Doc();
         if (current) Y.applyUpdate(doc, current.blob);
-        appendMarkdown(doc, markdown);
-        const base = current?.copy ?? { id, fileId: `copy-${id}`, versionTag: '', metadata: { title: '', tags: [], folderId: WORK, archivalStatus: 0 } };
+        edit(doc);
+        const base = current?.copy ?? { id, fileId: `copy-${id}`, versionTag: '', payloads: {}, metadata: { title: '', tags: [], folderId: WORK, archivalStatus: 0 } };
         copies.set(id, {
-            copy: { ...base, versionTag: `agent-${++tag}`, metadata: { ...base.metadata, ...fields, lastEditedBy: 'agent:claude-ai' } },
+            copy: { ...base, versionTag: `agent-${++tag}`, payloads: { ...base.payloads, jrnl_txt: tag }, metadata: { ...base.metadata, ...fields, lastEditedBy: 'agent:claude-ai' } },
             blob: Y.encodeStateAsUpdate(doc),
         });
     }
+    const agentWrite = (id: string, markdown: string, fields: Partial<ConnectorCopy['metadata']> = {}) => agentEdit(id, (doc) => appendMarkdown(doc, markdown), fields);
 
     return {
         store,
         copies,
         images,
         written,
+        agentEdit,
         agentWrite,
         index: () => index,
         state: () => state,
@@ -375,6 +383,126 @@ describe("connector pass: agents' writes", () => {
         drive.agentWrite(MADE, 'Again', { folderId: OTHER });
         await runConnectorPass(drive.store, fakeActions(), grants({ folders: { [OTHER]: 'read' } }), HOST);
         expect(await getSearchIndexEntry(MADE)).toBeNull();
+    });
+});
+
+describe("connector pass: an agent's edits after the first take-in (#1580)", () => {
+    /**
+     * The app's own reads of `drive`'s copies, through the browser's cache: Homebase serves payloads
+     * with a year-long max-age, so a URL is answered as it was first fetched (#451).
+     */
+    function browserReads(drive: ReturnType<typeof fakeDrive>): ConnectorStore {
+        const cache = new Map<string, unknown>();
+        const fetched = <T,>(url: string, read: () => T): T => {
+            if (!cache.has(url)) cache.set(url, read());
+            return cache.get(url) as T;
+        };
+        const blobOf = (fileId: string) => [...drive.copies.values()].find((c) => c.copy.fileId === fileId)?.blob ?? null;
+        vi.spyOn(NotesDriveProvider.prototype, 'getNotePayload').mockImplementation(async (fileId, _author, lastModified) =>
+            fetched(`${fileId}/jrnl_txt?${lastModified}`, () => blobOf(fileId))
+        );
+        vi.spyOn(NotesDriveProvider.prototype, 'readPayloadBlob').mockImplementation(async (fileId, key, _header, lastModified) =>
+            fetched(`${fileId}/${key}?${lastModified}`, () => drive.images.get(key) ?? null)
+        );
+        const app = createConnectorStore({} as DotYouClient);
+        return { ...drive.store, readCopy: app.readCopy, readImage: app.readImage };
+    }
+
+    /** An image the agent uploaded to the copy, as `attachment://<copy>/<key>`. */
+    function agentImage(drive: ReturnType<typeof fakeDrive>, key: string, byte: number): string {
+        const { copy } = drive.copies.get(MADE)!;
+        drive.images.set(key, new Blob([new Uint8Array([byte])], { type: 'image/png' }));
+        copy.payloads[key] = byte;
+        return `attachment://${copy.fileId}/${key}`;
+    }
+
+    const imageNode = (src: string) => {
+        const image = new Y.XmlElement('image');
+        image.setAttribute('src', src);
+        return image;
+    };
+
+    const docOf = (blob: Uint8Array) => {
+        const doc = new Y.Doc();
+        Y.applyUpdate(doc, blob);
+        return doc;
+    };
+
+    /** The body images of `blob`: their srcs, and whether each waits to be uploaded. */
+    const images = (blob: Uint8Array) =>
+        docOf(blob)
+            .getXmlFragment('prosemirror')
+            .toArray()
+            .flatMap((node) => (node instanceof Y.XmlElement && node.nodeName === 'image' ? [{ src: node.getAttribute('src'), pending: !!node.getAttribute('data-pending-id') }] : []));
+
+    for (const zkDrive of [false, true]) {
+        it(`takes in the text, image and cover an agent changed on the copy, and keeps them there (${zkDrive ? 'private' : 'journal'} drive)`, async () => {
+            const drive = fakeDrive();
+            const store = browserReads(drive);
+            const pass = () => runConnectorPass(store, fakeActions(), grants(), HOST);
+
+            // create_note with a body image: taken in, pushed by sync, its image uploaded to the note's file
+            drive.agentWrite(MADE, 'First draft', { title: 'Agent note' });
+            const firstImage = agentImage(drive, 'jrnl_img0', 1);
+            drive.agentEdit(MADE, (doc) => doc.getXmlFragment('prosemirror').push([imageNode(firstImage)]));
+            await pass();
+            const [upload] = await getPendingImageUploads(MADE);
+            await upsertSyncRecord({ localId: MADE, entityType: 'note', syncStatus: 'synced', remoteFileId: `file-${MADE}`, versionTag: 'v1', zkDrive });
+            await updateImageReference(MADE, upload.id, `file-${MADE}`, 'jrnl_img3');
+            await updateImageUploadStatus(upload.id, 'synced', 'jrnl_img3');
+            // The copy is written from the note
+            await pass();
+            expect(images(drive.copies.get(MADE)!.blob)).toEqual([{ src: `attachment://file-${MADE}/jrnl_img3`, pending: false }]);
+
+            // The agent edits the copy: adds text, replaces the image, sets a cover
+            drive.agentWrite(MADE, 'Edited after the take-in');
+            const newImage = agentImage(drive, 'jrnl_img7', 7);
+            const cover = agentImage(drive, 'jrnl_img8', 8);
+            drive.agentEdit(MADE, (doc) => {
+                const body = doc.getXmlFragment('prosemirror');
+                const old = body.toArray().findIndex((node) => node instanceof Y.XmlElement && node.nodeName === 'image');
+                body.delete(old, 1);
+                body.insert(old, [imageNode(newImage)]);
+                setCover(doc, { src: cover, positionY: 50 });
+            });
+            const { changed } = await pass();
+
+            expect(changed).toBe(true);
+            const local = Y.mergeUpdates(await getDocumentUpdates(MADE));
+            expect(toMarkdown(docOf(local))).toContain('Edited after the take-in');
+            expect(images(local)).toEqual([{ src: newImage, pending: true }]);
+            expect(getCoverFromBlob(local)).toMatchObject({ src: cover, pendingId: expect.any(String) });
+            // Queued for sync to upload to the note's own file
+            expect((await getPendingImageUploads(MADE)).map((u) => [...u.blobData])).toEqual([[7], [8]]);
+            expect((await getSyncRecord(MADE))?.syncStatus).toBe('pending');
+
+            // Sync pushes the note; the next pass copies it again, the agent's edits with it
+            await upsertSyncRecord({ localId: MADE, entityType: 'note', syncStatus: 'synced', remoteFileId: `file-${MADE}`, versionTag: 'v2', zkDrive });
+            await pass();
+            const copy = drive.copies.get(MADE)!;
+            expect(drive.state().notes[MADE]).toMatchObject({ source: 'v2', copy: copy.copy.versionTag });
+            expect(toMarkdown(docOf(copy.blob))).toContain('Edited after the take-in');
+            expect(images(copy.blob)).toEqual([{ src: newImage, pending: true }]);
+            expect(getCoverFromBlob(copy.blob)?.src).toBe(cover);
+        });
+    }
+
+    it("never takes a copy it couldn't read for one without content: the copy stays for the next pass", async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const store = browserReads(drive);
+        await runConnectorPass(store, fakeActions(), grants(), HOST);
+
+        drive.agentWrite(NOTE, 'Added by the agent');
+        const agentCopy = drive.copies.get(NOTE)!;
+        vi.mocked(NotesDriveProvider.prototype.getNotePayload).mockResolvedValueOnce(null);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await runConnectorPass(store, fakeActions(), grants(), HOST);
+
+        expect(drive.copies.get(NOTE)).toBe(agentCopy);
+        expect(drive.state().notes[NOTE].mergeError).toBe(MERGE_ERROR);
+        await runConnectorPass(store, fakeActions(), grants(), HOST);
+        expect(await localMarkdown(NOTE)).toContain('Added by the agent');
     });
 });
 

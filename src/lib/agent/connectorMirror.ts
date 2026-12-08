@@ -31,7 +31,7 @@ import { getNewId } from '@/lib/utils';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
 import { clearCover, clearDarkCover, getCover, setCover, setDarkCover } from '@/lib/editor/cover';
 import { documentBroadcast } from '@/lib/broadcast';
-import { JOURNAL_CONNECTOR_DRIVE } from '@/lib/homebase/config';
+import { JOURNAL_CONNECTOR_DRIVE, PAYLOAD_KEY_CONTENT } from '@/lib/homebase/config';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
 import { ConnectorDriveProvider, type StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
 import { notesProviderFor } from '@/lib/homebase/noteDrive';
@@ -59,6 +59,8 @@ export interface ConnectorCopy {
     id: string;
     fileId: string;
     versionTag: string;
+    /** Each payload's lastModified, by key: the cache-buster of its read (#451). */
+    payloads: Record<string, number>;
     metadata: AgentFields & Pick<DocumentMetadata, 'lastEditedBy'>;
 }
 
@@ -71,6 +73,7 @@ export interface ConnectorStore {
     loadIndex(): Promise<{ index: ConnectorIndex; fileId?: string; versionTag?: string }>;
     saveIndex(index: ConnectorIndex, fileId?: string, versionTag?: string): Promise<void>;
     listCopies(): Promise<ConnectorCopy[]>;
+    /** The copy's Yjs content; null only when it has none, and throws when it couldn't be read. */
     readCopy(copy: ConnectorCopy): Promise<Uint8Array | null>;
     readImage(copy: ConnectorCopy, key: string): Promise<Blob | null>;
     /** Writes note `id`'s copy from its original file (images by key) over the copy at `expected`; resolves to the copy's new versionTag. */
@@ -110,15 +113,25 @@ export function createConnectorStore(client: DotYouClient): ConnectorStore {
                 for (const file of page.notes) {
                     const { uniqueId, groupId, archivalStatus, content } = file.fileMetadata.appData;
                     if (!uniqueId || !content) continue;
-                    copies.push({ id: uniqueId, fileId: file.fileId, versionTag: file.fileMetadata.versionTag, metadata: copyMetadata(content, groupId, archivalStatus) });
+                    const payloads = Object.fromEntries((file.fileMetadata.payloads ?? []).map((p) => [p.key, p.lastModified]));
+                    copies.push({ id: uniqueId, fileId: file.fileId, versionTag: file.fileMetadata.versionTag, payloads, metadata: copyMetadata(content, groupId, archivalStatus) });
                 }
                 if (!page.cursor || page.cursor === cursor) break;
                 cursor = page.cursor;
             }
             return copies;
         },
-        readCopy: (copy) => notes.getNotePayload(copy.fileId),
-        readImage: (copy, key) => notes.readPayloadBlob(copy.fileId, key, null),
+        // Read at the payload's lastModified: without it the browser hands back the copy as first read,
+        // and the agent's later edits are merged as nothing, then written over (#1580)
+        readCopy: async (copy) => {
+            const lastModified = copy.payloads[PAYLOAD_KEY_CONTENT];
+            if (lastModified === undefined) return null;
+            const blob = await notes.getNotePayload(copy.fileId, undefined, lastModified);
+            // A failed read is never taken for a copy without content
+            if (!blob) throw new Error(`Could not read the copy of ${copy.id}`);
+            return blob;
+        },
+        readImage: (copy, key) => notes.readPayloadBlob(copy.fileId, key, null, copy.payloads[key]),
         writeCopy: async (id, record, metadata, yjsBlob, expected) =>
             (await notesProviderFor(client, record).copyTo(notes, id, record.remoteFileId!, metadata, yjsBlob, false, expected, record.versionTag)).versionTag,
         deleteCopy: (fileId) => notes.deleteNote(fileId),
