@@ -20,7 +20,7 @@ Manual Release puts those files under the new version and stops if there are non
 
 ### New
 
-- You can turn on private notes. Journal then keeps your private notes on a separate drive. Your Homebase server cannot read the text, titles or tags of these notes.
+- You can turn on private notes. Your notes are already encrypted on your Homebase. Private notes add a key that only your devices hold, so your server cannot open their text, titles or tags.
 - To turn on private notes, select the banner at the top of the note list or go to Settings → Account. Each device must sign in again.
 - After you turn on private notes, Journal moves your existing private notes to the private drive. Settings → Account shows the progress. If the move stops, it continues at the next sync.
 - You can share a private note with people. They can read and edit it. They must also turn on private notes.
