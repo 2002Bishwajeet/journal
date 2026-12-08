@@ -98,7 +98,8 @@ async function consent(page: Page, identity: string, passwordFile: string): Prom
 /** Turns on private notes from the note list's banner, and waits until this device holds the drive's key. */
 async function turnOnPrivateNotes(page: Page, identity: string, passwordFile: string): Promise<void> {
     await assertTestOrigin(page);
-    await page.getByRole('status').getByRole('button', { name: 'Turn on' }).click();
+    await page.getByRole('status').getByRole('button', { name: 'Make your notes private' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Turn on' }).click();
     await consent(page, identity, passwordFile);
     expect(await page.evaluate((id) => localStorage.getItem(`journal-zk-opt-in:${id.toLowerCase()}`), identity)).toBe('1');
     // The first calls back on the app ran with the console's cookie: a reload refreshes the drive keys without it
@@ -106,7 +107,7 @@ async function turnOnPrivateNotes(page: Page, identity: string, passwordFile: st
         await page.getByRole('button', { name: 'Settings' }).click();
         const dialog = page.getByRole('dialog');
         await openSettingsSection(dialog, 'Account');
-        await expect(dialog.getByText("On. Your Homebase server can't read your private notes.")).toBeVisible({ timeout: 10_000 });
+        await expect(dialog.getByText("On. Only your devices hold the key to your private notes.")).toBeVisible({ timeout: 10_000 });
     });
     await page.reload();
     await waitForAppReady(page);
