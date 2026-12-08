@@ -35,6 +35,7 @@ import { hasChangesMissingFrom, mergeYjsDocuments, ownersFolderId, resolveNoteFo
 import { isDismissedPeerNote } from './peerNotes';
 import { onZkDrive } from '../noteDrive';
 import { isZkEnabled } from '../zk';
+import { isAgentEditor } from '@/lib/agent/attribution';
 
 /** The part of a deleted file the handleDeleted* methods read; websocket headers satisfy it too. */
 export type DeletedFileRef = { fileMetadata: { appData: { uniqueId?: string; dataType?: number } } };
@@ -263,6 +264,18 @@ function lostNamedViewers(content: NoteFileContent, acl: AccessControlList | und
     return content.odinIds.some((odinId) => !stored.has(odinId));
 }
 
+/** Who a note is shared with. */
+function sharingOf(from: Partial<NoteFileContent> | undefined) {
+    return {
+        isCollaborative: from?.isCollaborative,
+        circleIds: from?.circleIds,
+        odinIds: from?.odinIds,
+        recipients: from?.recipients,
+        viewerCircleIds: from?.viewerCircleIds,
+        viewerRecipients: from?.viewerRecipients,
+    };
+}
+
 /**
  * A note's file on the server, by uniqueId (#1540): on the zero-knowledge drive when it may be
  * there (a note with no record yet may be on either), else on the journal drive.
@@ -436,6 +449,14 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         // Always use remote updated time for the modified timestamp to ensure proper date grouping
         const updatedAt = new Date(remoteFile.fileMetadata.updated).toISOString();
 
+        // Who the owner's note is shared with is the owner's to say: a collaborator's save carries
+        // what it read when the note was shared with them, which may be stale or missing (#1554)
+        const by = content.lastEditedBy;
+        const remoteSharing = sharingOf(content);
+        const sharing = isOwnNote && existingDoc && by && by !== ctx.hostIdentity && !isAgentEditor(by)
+            ? sharingOf(existingDoc.metadata)
+            : remoteSharing;
+
         const updatedMetadata = {
             title: noteTitle,
             folderId,
@@ -452,12 +473,7 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
             feedSummary: content?.feedSummary,
             isPublic: content?.isPublic,
             archivalStatus: remoteFile.fileMetadata.appData.archivalStatus ?? 0,
-            isCollaborative: content?.isCollaborative,
-            circleIds: content?.circleIds,
-            odinIds: content?.odinIds,
-            recipients: content?.recipients,
-            viewerCircleIds: content?.viewerCircleIds,
-            viewerRecipients: content?.viewerRecipients,
+            ...sharing,
             lastEditedBy: content?.lastEditedBy,
             shareRequest: content?.shareRequest,
             // A lock or Remove lock made here and not pushed yet stays, whatever the server says (#1427).
@@ -470,12 +486,13 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         // local edits must not match the push's hash early-exit (#442).
         // A kept folder, feed post id or lock differs from the server's, so the next push puts it back there.
         const contentHash = remoteBlob
-            ? await computeContentHash({ ...updatedMetadata, folderId: remoteFolderId, feedPostId: content?.feedPostId, locked: content?.locked }, remoteBlob)
+            ? await computeContentHash({ ...updatedMetadata, ...remoteSharing, folderId: remoteFolderId, feedPostId: content?.feedPostId, locked: content?.locked }, remoteBlob)
             : undefined;
         // Local edits the server lacks keep the note pending so the next push uploads them.
         const localAhead = existingRecord.syncStatus !== 'synced'
             || folderId !== remoteFolderId
             || updatedMetadata.feedPostId !== content?.feedPostId
+            || JSON.stringify(sharing) !== JSON.stringify(remoteSharing)
             || (!!mergedBlob && !!remoteBlob && hasChangesMissingFrom(mergedBlob, remoteBlob));
         // A field edited here while this pull ran is newer than this header: keep it. The echo of this
         // device's own push used to undo a rename made right after; the next push sends what is kept.

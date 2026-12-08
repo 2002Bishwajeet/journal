@@ -33,6 +33,7 @@ import {
 import * as Y from 'yjs';
 import {
     getContentFromHeaderOrPayloadOverPeer,
+    getFileHeaderBytesOverPeerByUniqueId,
     getFileHeaderOverPeerByUniqueId,
     getPayloadBytesOverPeer,
 } from '@homebase-id/js-lib/peer';
@@ -234,12 +235,18 @@ export class NotesDriveProvider {
 
         if (isPeer) {
             try {
+                // Undecrypted, the content stays the ciphertext dsrToContent opens: js-lib's
+                // getFileHeaderOverPeerByUniqueId parses it anyway, which turns it into {} (#1554)
+                if (options?.decrypt === false) {
+                    return await getFileHeaderBytesOverPeerByUniqueId(
+                        this.#dotYouClient, authorOdinId, this.#drive, uniqueId, { decrypt: false },
+                    ) as unknown as HomebaseFile<NoteFileContent> | null;
+                }
                 return await getFileHeaderOverPeerByUniqueId<NoteFileContent>(
                     this.#dotYouClient,
                     authorOdinId,
                     this.#drive,
                     uniqueId,
-                    { decrypt: options?.decrypt }
                 );
             } catch (err) {
                 console.error('[NotesDriveProvider.getNote] peer fetch failed:', err);

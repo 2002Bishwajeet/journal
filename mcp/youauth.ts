@@ -1,6 +1,6 @@
-import { finalizeAuthentication, getRegistrationParams } from '@homebase-id/js-lib/auth';
+import { finalizeAuthentication } from '@homebase-id/js-lib/auth';
 import { getDomainFromUrl } from '@homebase-id/js-lib/helpers';
-import { JOURNAL_MCP_APP_ID, JOURNAL_MCP_APP_NAME, JOURNAL_MCP_APP_SLUG, mcpDriveRequests } from './config';
+export { buildAuthUrl } from '@/lib/agent/mcpApp';
 
 // The YouAuth steps the CLI login (mcp/login.ts) and the hosted server (mcp/hosted/app.ts) share.
 // Kept apart from login.ts, which pulls in the OS keychain the hosted server has no use for.
@@ -43,31 +43,6 @@ export async function checkIdentity(odinId: string): Promise<boolean> {
     } catch {
         return false;
     }
-}
-
-/** The owner's approval page for the Journal MCP app; Homebase sends the browser on to `finalizeUrl`, with `state` if given. */
-export async function buildAuthUrl(identity: string, finalizeUrl: string, publicKey: CryptoKey, friendlyName: string, state?: string): Promise<string> {
-    const params = await getRegistrationParams(
-        finalizeUrl,
-        JOURNAL_MCP_APP_NAME,
-        JOURNAL_MCP_APP_ID,
-        JOURNAL_MCP_APP_SLUG,
-        undefined,
-        undefined,
-        mcpDriveRequests,
-        undefined,
-        undefined,
-        publicKey,
-        undefined,
-        friendlyName,
-        state
-    );
-
-    const searchParams = new URLSearchParams();
-    for (const [key, value] of Object.entries(params)) {
-        if (value) searchParams.set(key, String(value));
-    }
-    return `https://${identity}/api/owner/v1/youauth/authorize?${searchParams.toString()}`;
 }
 
 /** The key exchange at the end of YouAuth: the app token and shared secret, from the finalize redirect's `public_key` and `salt`. */

@@ -1,7 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { getSecurityContext, type DotYouClient } from '@homebase-id/js-lib/core';
 import { useDotYouClientContext } from '@/components/auth';
-import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
+import { getExtendAppRegistrationUrl } from '@/hooks/auth/useMissingPermissions';
+import { holdsDriveGrant } from '@/lib/agent/oldGrant';
+import { journalPrivateDriveRequest, useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
+import { JOURNAL_APP_ID, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useSyncService } from '@/hooks/useSyncService';
 import { ZK_MOVE_KEY, type ZkMoveProgress } from '@/lib/homebase/sync/zkMove';
@@ -29,7 +33,7 @@ export function useZkOptIn() {
     const signIn = async () => {
         try {
             const params = await getAuthorizationParameters(window.location.href, true);
-            await startSignIn(getAuthUrl(identity, params));
+            await startSignIn(await zkSignInUrl(client, getAuthUrl(identity, params)));
         } catch (err) {
             console.error('[zk] Could not start the sign-in:', err);
             toast.error("Couldn't start signing in. Try again.");
@@ -37,6 +41,17 @@ export function useZkOptIn() {
     };
 
     return { status, signIn };
+}
+
+/**
+ * Homebase creates and grants an app's drives only when it registers the app: the sign-in of a registered app grants
+ * no new drive. So while the token has no grant on the private drive, the extend-permissions page asks for it first,
+ * then goes on to the sign-in.
+ */
+export async function zkSignInUrl(client: DotYouClient, authUrl: string): Promise<string> {
+    return holdsDriveGrant(await getSecurityContext(client), JOURNAL_PRIVATE_DRIVE)
+        ? authUrl
+        : getExtendAppRegistrationUrl(client.getRoot(), JOURNAL_APP_ID, [journalPrivateDriveRequest], undefined, undefined, authUrl);
 }
 
 const ZK_MOVE_SQL = 'SELECT value FROM app_state WHERE key = $1';

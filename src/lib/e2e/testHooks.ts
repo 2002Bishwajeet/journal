@@ -12,7 +12,8 @@
  * probePeerNote, which sends the requests of the sharing security check (#897) that
  * the other identity's server must refuse, and startAgentEval, which makes every
  * assistant proposal accept itself for the AI eval (#706), and markSharedWithMe,
- * which makes a local note read as shared with the identity (#947).
+ * which makes a local note read as shared with the identity (#947), and driveFiles and the MCP and
+ * anonymous header reads, which show what the server holds and refuses for private notes (#1554).
  */
 import { getBootError, getBootProgress, PHASE_PROGRESS, subscribeBootProgress } from '@/lib/bootProgress';
 import { e2eSwitches } from './switches';
@@ -432,6 +433,87 @@ async function appClient() {
     });
 }
 
+type E2EDrive = 'journal' | 'private' | 'connector';
+
+async function targetDrive(drive: E2EDrive) {
+    const { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, JOURNAL_CONNECTOR_DRIVE } = await import('@/lib/homebase/config');
+    return { journal: JOURNAL_DRIVE, private: JOURNAL_PRIVATE_DRIVE, connector: JOURNAL_CONNECTOR_DRIVE }[drive];
+}
+
+/** The files on `drive` with these unique ids, as the app's token finds them, a note's title read with its key (#1554). */
+async function driveFiles(drive: E2EDrive, uniqueIds: string[]): ReturnType<JournalE2EHooks['driveFiles']> {
+    const { queryBatch, getContentFromHeaderOrPayload } = await import('@homebase-id/js-lib/core');
+    const [client, target] = await Promise.all([appClient(), targetDrive(drive)]);
+    const { searchResults } = await queryBatch(
+        client,
+        { targetDrive: target, clientUniqueIdAtLeastOne: uniqueIds },
+        { maxRecords: 100, includeMetadataHeader: true },
+    );
+    return Promise.all(searchResults.map(async (file) => ({
+        uniqueId: file.fileMetadata.appData.uniqueId!,
+        fileId: file.fileId,
+        dataType: file.fileMetadata.appData.dataType,
+        title: await getContentFromHeaderOrPayload<{ title?: string }>(client, target, file, true).then((content) => content?.title, () => undefined),
+    })));
+}
+
+/** The HTTP status of a read of a file's header: 200, or what the server refused it with. */
+async function headerStatus(client: Awaited<ReturnType<typeof appClient>>, drive: E2EDrive, fileId: string): Promise<number> {
+    const { httpStatus } = await import('@/lib/homebase/httpStatus');
+    const { alias } = await targetDrive(drive);
+    return client.createAxiosClient().get(`/drives/${alias}/files/${fileId}/header`).then(
+        (response) => response.status,
+        (err: unknown) => {
+            const status = httpStatus(err);
+            if (status === undefined) throw err;
+            return status;
+        },
+    );
+}
+
+let mcpKey: CryptoKey | undefined;
+let mcpClient: Awaited<ReturnType<typeof appClient>> | undefined;
+
+/** Starts a sign-in as the Journal MCP app, with its own grant (src/lib/agent/mcpApp.ts); returns the consent URL, which ends at /mcp/code. */
+async function startMcpLogin(): Promise<string> {
+    const [{ createEccPair, retrieveIdentity }, { buildAuthUrl }] = await Promise.all([
+        import('@homebase-id/js-lib/auth'),
+        import('@/lib/agent/mcpApp'),
+    ]);
+    const { publicKey, privateKey } = await createEccPair();
+    mcpKey = privateKey;
+    return buildAuthUrl(retrieveIdentity()!, `${location.origin}/mcp/code`, publicKey, 'Journal MCP (e2e)');
+}
+
+/** Finishes it with the `public_key` and `salt` /mcp/code was sent; the MCP's token stays in this page. */
+async function finishMcpLogin(publicKey: string, salt: string): Promise<void> {
+    const [{ finalizeAuthentication, retrieveIdentity }, { DotYouClient, ApiType }, { base64ToUint8Array }] = await Promise.all([
+        import('@homebase-id/js-lib/auth'),
+        import('@homebase-id/js-lib/core'),
+        import('@homebase-id/js-lib/helpers'),
+    ]);
+    const identity = retrieveIdentity()!;
+    const { clientAuthToken, sharedSecret } = await finalizeAuthentication(identity, mcpKey!, publicKey, salt);
+    mcpClient = new DotYouClient({
+        api: ApiType.App,
+        hostIdentity: identity,
+        sharedSecret: base64ToUint8Array(sharedSecret),
+        headers: { bx0900: clientAuthToken },
+    });
+}
+
+/** The status of the MCP token's read of a file's header (#1543): the server, not Journal, decides it. */
+async function mcpReadHeader(drive: E2EDrive, fileId: string): Promise<number> {
+    if (!mcpClient) throw new Error('finishMcpLogin first');
+    return headerStatus(mcpClient, drive, fileId);
+}
+
+/** The status of an anonymous read of a file's header on `identity`. */
+async function anonymousReadHeader(identity: string, drive: E2EDrive, fileId: string): Promise<number> {
+    const { DotYouClient, ApiType } = await import('@homebase-id/js-lib/core');
+    return headerStatus(new DotYouClient({ api: ApiType.Guest, hostIdentity: identity }), drive, fileId);
+}
+
 /** Records that the identity's server refused a share push, as a 400 on a drive without subscriptions does (#848). */
 async function refuseSharePush(): Promise<void> {
     const { markShareNotificationsOff } = await import('@/lib/homebase/shareNotifications');
@@ -556,7 +638,7 @@ if (E2E_ORIGINS.includes(location.origin)) {
     // Set by a spec's init script before the page loads (#905).
     e2eSwitches.sessionRestoreDelayMs = Number(localStorage.getItem('e2e-session-restore-delay-ms')) || 0;
     Object.defineProperty(window, '__journalE2E', {
-        value: Object.freeze({ ready, renderCard, hasUnsavedEdits, showActionSheet, showSheet, syncToDisk, ignoreInvites, seedPendingSync, markSynced, seedImageUploads, seedCollaborativeNote, seedFolders, uploadPendingImages, pushNote, moveNotesToZk, noteState, refuseSharePush, deleteFilesNamed, subscribePeerPush, journalNotifications, noteHeader, probePeerNote, startAgentEval, takeAgentEvents, openNoteJSON, markSharedWithMe, seedShareRequest, seedFeedPost, seedSnapshotHistory }),
+        value: Object.freeze({ ready, renderCard, hasUnsavedEdits, showActionSheet, showSheet, syncToDisk, ignoreInvites, seedPendingSync, markSynced, seedImageUploads, seedCollaborativeNote, seedFolders, uploadPendingImages, pushNote, moveNotesToZk, noteState, refuseSharePush, deleteFilesNamed, subscribePeerPush, journalNotifications, noteHeader, probePeerNote, driveFiles, startMcpLogin, finishMcpLogin, mcpReadHeader, anonymousReadHeader, startAgentEval, takeAgentEvents, openNoteJSON, markSharedWithMe, seedShareRequest, seedFeedPost, seedSnapshotHistory }),
         writable: false,
         configurable: false,
         enumerable: false,

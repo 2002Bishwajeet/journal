@@ -54,6 +54,19 @@ interface JournalE2EHooks {
     globalTransitId: string,
     versionTag: string,
   ): Promise<{ read: string; patch: string }>;
+  /** The files on a drive with these unique ids, as the app's token finds them; a note's title read with its key (#1554). */
+  driveFiles(
+    drive: 'journal' | 'private' | 'connector',
+    uniqueIds: string[],
+  ): Promise<{ uniqueId: string; fileId: string; dataType: number; title?: string }[]>;
+  /** Starts a sign-in as the Journal MCP app; returns the owner's consent URL, which ends at /mcp/code (#1554). */
+  startMcpLogin(): Promise<string>;
+  /** Finishes that sign-in with the `public_key` and `salt` /mcp/code got; the token stays in this page. */
+  finishMcpLogin(publicKey: string, salt: string): Promise<void>;
+  /** The HTTP status of the MCP token's read of a file's header: 200, or the server's refusal. */
+  mcpReadHeader(drive: 'journal' | 'private' | 'connector', fileId: string): Promise<number>;
+  /** The HTTP status of an anonymous read of a file's header on `identity`. */
+  anonymousReadHeader(identity: string, drive: 'journal' | 'private' | 'connector', fileId: string): Promise<number>;
   /** For the AI eval (#706): loads the agent model, then accepts every assistant proposal and records the loop's events. */
   startAgentEval(modelId: string): Promise<{ loaded: boolean; loadMs: number; loadedModelId: string; cached: boolean }>;
   /** The agent loop's events since the last call; a proposal keeps only its tool and args, and a `usage` event follows each model turn. */

@@ -7,7 +7,8 @@ import { permissionReturnUrl } from "@/lib/native";
 import { useSecurityContext } from "../securityContext/useSecurityContext";
 import { journalDriveRequest } from "./useYouAuthAuthorization";
 
-const getExtendAppRegistrationUrl = (
+/** The owner console's extend-permissions page; `returnUrl` is where it goes after, as given. */
+export const getExtendAppRegistrationUrl = (
     host: string,
     appId: string,
     drives: TargetDriveAccessRequest[],
@@ -22,7 +23,7 @@ const getExtendAppRegistrationUrl = (
         circleDrives,
         permissionKeys,
         circleOdinIds,
-        permissionReturnUrl(returnUrl)
+        returnUrl
     );
 
     return `${host}/owner/appupdate?${stringifyToQueryParams(params)}`;
@@ -34,7 +35,7 @@ const getExtendAppRegistrationUrl = (
  * is built when the grant exists, and it asks for no other drive or permission.
  */
 export const getJournalDriveFixUrl = (host: string, returnUrl: string) =>
-    getExtendAppRegistrationUrl(host, JOURNAL_APP_ID, [journalDriveRequest], undefined, undefined, returnUrl);
+    getExtendAppRegistrationUrl(host, JOURNAL_APP_ID, [journalDriveRequest], undefined, undefined, permissionReturnUrl(returnUrl));
 
 export const useMissingPermissions = ({
     appId,
@@ -91,7 +92,7 @@ export const useMissingPermissions = ({
         missingDrives,
         circleDrives,
         missingPermissions,
-        returnUrl || window.location.href,
+        permissionReturnUrl(returnUrl || window.location.href),
         circleOdinIds,
     );
 
