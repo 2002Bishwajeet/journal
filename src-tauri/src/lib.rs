@@ -850,17 +850,26 @@ fn update_status(until: Option<time::OffsetDateTime>, now: time::OffsetDateTime)
     Some(if until < now { format!("Updates ended on {day}") } else { format!("Updates until {day}") })
 }
 
-/// The About panel's text. macOS shows it as the credits, below the name and version.
+/// The About panel's small grey text, one item per line. The update line only with a key.
 #[cfg(any(target_os = "macos", test))]
-fn about_credits(version: &str, status: Option<&str>) -> String {
-    let status = status.map(|line| format!("{line}\n")).unwrap_or_default();
-    format!(
-        "Private notes on your own Homebase.\n{status}\n\
-         Website: https://journal.cloudx.run\n\
-         What's new: https://github.com/2002Bishwajeet/journal/releases/tag/v{version}\n\
-         Source code: https://github.com/2002Bishwajeet/journal\n\
-         Privacy: https://journal.cloudx.run/landing/privacy"
-    )
+fn about_copyright(status: Option<&str>) -> String {
+    let status = status.map(|line| format!("\n{line}")).unwrap_or_default();
+    format!("Private notes on your own Homebase.\n© 2024–2026 Journal contributors · AGPL-3.0{status}")
+}
+
+/// Help menu links: (menu id, label, URL). The release link names this version.
+#[cfg(any(target_os = "macos", test))]
+fn help_links(version: &str) -> [(&'static str, &'static str, String); 4] {
+    [
+        ("help-website", "Journal Website", "https://journal.cloudx.run".into()),
+        (
+            "help-whats-new",
+            "What's New in Journal",
+            format!("https://github.com/2002Bishwajeet/journal/releases/tag/v{version}"),
+        ),
+        ("help-privacy", "Privacy Policy", "https://journal.cloudx.run/landing/privacy".into()),
+        ("help-source", "Source Code", "https://github.com/2002Bishwajeet/journal".into()),
+    ]
 }
 
 /// Tauri's default macOS menu with our About panel and "Check for Updates…" after it (#1353,
@@ -879,8 +888,7 @@ fn app_menu(app: &tauri::AppHandle, status: Option<&str>) -> tauri::Result<tauri
                 name: Some(app.package_info().name.clone()),
                 // macOS prints "Version X (Y)"; an empty Y leaves the version once.
                 short_version: Some(String::new()),
-                copyright: Some("© 2024–2026 Journal contributors. Licensed under AGPL-3.0.".into()),
-                credits: Some(about_credits(&version, status)),
+                copyright: Some(about_copyright(status)),
                 version: Some(version),
                 ..Default::default()
             }),
@@ -895,6 +903,11 @@ fn app_menu(app: &tauri::AppHandle, status: Option<&str>) -> tauri::Result<tauri
             None::<&str>,
         )?;
         app_menu.insert(&item, 1)?;
+    }
+    if let Some(MenuItemKind::Submenu(help)) = menu.get(tauri::menu::HELP_SUBMENU_ID) {
+        for (id, label, _) in help_links(&app.package_info().version.to_string()) {
+            help.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
+        }
     }
     Ok(menu)
 }
@@ -944,6 +957,12 @@ pub fn run() {
     let builder = builder.menu(|app| app_menu(app, None)).on_menu_event(|app, event| {
         if event.id() == CHECK_FOR_UPDATES_MENU_ID {
             check_for_updates(app);
+        }
+        let version = app.package_info().version.to_string();
+        if let Some((_, _, url)) = help_links(&version).into_iter().find(|(id, ..)| event.id() == *id) {
+            if let Err(e) = tauri_plugin_opener::open_url(url, None::<&str>) {
+                eprintln!("help link failed to open: {e}");
+            }
         }
     });
     #[cfg(any(target_os = "ios", target_os = "macos", target_os = "linux"))]
@@ -1157,10 +1176,15 @@ mod tests {
         assert_eq!(update_status(Some(at("2026-11-16T00:00:00Z")), now).as_deref(), Some("Updates ended on 2026-11-16"));
         assert_eq!(update_status(None, now), None);
 
-        let with = about_credits("2.74.0", Some("Updates until 2027-11-16"));
-        assert!(with.starts_with("Private notes on your own Homebase.\nUpdates until 2027-11-16\n"));
-        assert!(with.contains("releases/tag/v2.74.0"));
-        assert!(!about_credits("2.74.0", None).contains("Updates"));
+        assert_eq!(
+            about_copyright(Some("Updates until 2027-11-16")),
+            "Private notes on your own Homebase.\n© 2024–2026 Journal contributors · AGPL-3.0\nUpdates until 2027-11-16"
+        );
+        assert_eq!(
+            about_copyright(None),
+            "Private notes on your own Homebase.\n© 2024–2026 Journal contributors · AGPL-3.0"
+        );
+        assert!(help_links("2.74.0")[1].2.ends_with("releases/tag/v2.74.0"));
     }
 
     #[cfg(desktop)]
