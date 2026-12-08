@@ -1,53 +1,72 @@
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronRight, Loader2, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ResponsiveSheet } from "@/components/ui/responsive-sheet";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { useZkMove, useZkOptIn } from "@/hooks/useZkOptIn";
 import { readString, writeString, ZK_BANNER_DISMISSED_KEY } from "@/lib/storage";
 
 export const PRIVATE_NOTES_OFFER =
-  "Private notes are locked with a key only your devices hold, so your Homebase server can't read them. Each device signs in once more, and the hosted MCP server can't read them unless you give it access.";
+  "Your notes are already encrypted on your Homebase. Private notes add a second key that only your devices hold, so not even your server can open them. Each device signs in once more. The hosted MCP server reads only the notes you give it.";
 const PRIVATE_NOTES_LOCKED =
   "Private notes are on, and this device needs one more sign-in to get their key. Nothing on this device is deleted.";
 
 /**
- * Top of the note list (#1539): the one-time offer of private notes, and, while this device has no
- * key for them, the sign-in that gets it. Settings -> Account offers both too (PrivateNotesRow).
+ * Top of the note list (#1539): a one-line strip offering private notes, and, while this device has
+ * no key for them, the sign-in that gets it. The details are in a dialog. Settings -> Account offers
+ * both too (PrivateNotesRow).
  */
 export function PrivateNotesBanner() {
   const { status, signIn } = useZkOptIn();
   const [dismissed, setDismissed] = useState(() => readString(ZK_BANNER_DISMISSED_KEY) === "1");
+  const [open, setOpen] = useState(false);
   const locked = status === "locked";
   if (!locked && (status !== "off" || dismissed)) return null;
 
+  const dismiss = () => {
+    writeString(ZK_BANNER_DISMISSED_KEY, "1");
+    setDismissed(true);
+    setOpen(false);
+  };
+  const title = locked ? "Sign in again to use private notes" : "Make your notes private";
+
   return (
-    <div role="status" className="flex flex-col gap-2 border-b bg-card px-4 py-3">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-pretty">
-          {locked ? "Sign in again to use private notes" : "Make your notes private"}
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground text-pretty">
-          {locked ? PRIVATE_NOTES_LOCKED : PRIVATE_NOTES_OFFER}
-        </p>
-      </div>
-      <div className="flex justify-end gap-2">
-        {!locked && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-h-11 md:min-h-8"
-            onClick={() => {
-              writeString(ZK_BANNER_DISMISSED_KEY, "1");
-              setDismissed(true);
-            }}
-          >
-            Not now
-          </Button>
-        )}
-        <Button size="sm" className="min-h-11 md:min-h-8" onClick={() => signIn()}>
-          {locked ? "Sign in again" : "Turn on"}
-        </Button>
-      </div>
+    <div role="status" className="flex items-center border-b bg-card text-sm">
+      <button
+        type="button"
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-4 text-left font-medium md:min-h-8"
+        onClick={() => setOpen(true)}
+      >
+        <Lock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+      {!locked && (
+        <button
+          type="button"
+          aria-label="Not now"
+          className="flex min-h-11 min-w-11 items-center justify-center text-muted-foreground md:min-h-8 md:min-w-8"
+          onClick={dismiss}
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
+      <ResponsiveSheet
+        open={open}
+        onOpenChange={setOpen}
+        title="Make your notes private"
+        description={locked ? PRIVATE_NOTES_LOCKED : PRIVATE_NOTES_OFFER}
+        footer={
+          <>
+            <Button variant="ghost" onClick={locked ? () => setOpen(false) : dismiss}>
+              {locked ? "Cancel" : "Not now"}
+            </Button>
+            <Button onClick={() => signIn()}>{locked ? "Sign in again" : "Turn on"}</Button>
+          </>
+        }
+      >
+        {null}
+      </ResponsiveSheet>
     </div>
   );
 }
@@ -64,7 +83,7 @@ export function PrivateNotesRow() {
         stacked
         description={
           status === "ready"
-            ? "On. Your Homebase server can't read your private notes."
+            ? "On. Only your devices hold the key to your private notes."
             : status === "locked"
               ? PRIVATE_NOTES_LOCKED
               : PRIVATE_NOTES_OFFER

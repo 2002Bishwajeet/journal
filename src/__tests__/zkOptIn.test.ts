@@ -52,6 +52,7 @@ import { DotYouClient, ApiType, getSecurityContext, refreshZkDriveKeys } from '@
 import { useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
 import { zkSignInUrl } from '@/hooks/useZkOptIn';
 import { JOURNAL_APP_ID, JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
+import { ZK_BANNER_DISMISSED_KEY } from '@/lib/storage';
 import { forgetZkKeys, isZkEnabled, isZkOptedIn, loadZkStatus, optInToZk, zkAppKeySaver } from '@/lib/homebase/zk';
 import { PRIVATE_NOTES_OFFER, PrivateNotesBanner, PrivateNotesRow } from '@/components/auth/PrivateNotesBanner';
 
@@ -243,10 +244,56 @@ describe('the offer of private notes', () => {
 
     beforeEach(() => localStorage.setItem('identity', 'frodo.example.com'));
 
-    it('shows the offer and the Account row in every build', async () => {
+    it('shows the strip and the Account row in every build, with the details in the dialog', async () => {
         const text = await renderOffer();
-        expect(text).toContain(`Make your notes private${PRIVATE_NOTES_OFFER}Not nowTurn on`);
-        // The banner, then the Account row
-        expect(text.split(PRIVATE_NOTES_OFFER)).toHaveLength(3);
+        expect(text).toContain('Make your notes private');
+        // Only the Account row shows the offer text until the strip's dialog opens
+        expect(text.split(PRIVATE_NOTES_OFFER)).toHaveLength(2);
+    });
+
+    async function renderBanner() {
+        const host = document.body.appendChild(document.createElement('div'));
+        const root = createRoot(host);
+        await act(async () => {
+            root.render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(PrivateNotesBanner)));
+        });
+        await act(() => new Promise((resolve) => setTimeout(resolve)));
+        return { host, unmount: () => act(() => root.unmount()) };
+    }
+    const click = (el: Element | null) => act(() => void (el as HTMLElement).click());
+    const button = (root: ParentNode, name: string) =>
+        root.querySelector(`button[aria-label="${name}"]`) ?? [...root.querySelectorAll('button')].find((b) => b.textContent === name) ?? null;
+
+    it('opens the dialog from the strip, and Not now hides the strip on this device', async () => {
+        localStorage.removeItem(ZK_BANNER_DISMISSED_KEY);
+        const { host, unmount } = await renderBanner();
+        await click(button(host, 'Make your notes private'));
+        expect(document.body.textContent).toContain(PRIVATE_NOTES_OFFER);
+        expect(button(document.body, 'Turn on')).not.toBeNull();
+        await click(button(document.body, 'Not now'));
+        expect(localStorage.getItem(ZK_BANNER_DISMISSED_KEY)).toBe('1');
+        expect(host.textContent).toBe('');
+        unmount();
+    });
+
+    it('hides the strip with the x', async () => {
+        localStorage.removeItem(ZK_BANNER_DISMISSED_KEY);
+        const { host, unmount } = await renderBanner();
+        await click(host.querySelector('button[aria-label="Not now"]'));
+        expect(localStorage.getItem(ZK_BANNER_DISMISSED_KEY)).toBe('1');
+        expect(host.textContent).toBe('');
+        unmount();
+    });
+
+    it('asks to sign in again when locked, and cannot be dismissed', async () => {
+        optInToZk('frodo.example.com');
+        const { host, unmount } = await renderBanner();
+        expect(host.textContent).toContain('Sign in again to use private notes');
+        expect(host.querySelector('button[aria-label="Not now"]')).toBeNull();
+        await click(host.querySelector('button'));
+        expect(button(document.body, 'Sign in again')).not.toBeNull();
+        expect(button(document.body, 'Cancel')).not.toBeNull();
+        expect(button(document.body, 'Not now')).toBeNull();
+        unmount();
     });
 });
