@@ -842,13 +842,51 @@ fn should_install(
 #[cfg(target_os = "macos")]
 const CHECK_FOR_UPDATES_MENU_ID: &str = "app-menu-check-for-updates";
 
-/// Tauri's default macOS menu with "Check for Updates…" after About (#1353).
+/// The About panel's update line from the license key's limit: none for no key or no limit.
+#[cfg(any(target_os = "macos", test))]
+fn update_status(until: Option<time::OffsetDateTime>, now: time::OffsetDateTime) -> Option<String> {
+    let until = until?;
+    let day = format!("{:04}-{:02}-{:02}", until.year(), until.month() as u8, until.day());
+    Some(if until < now { format!("Updates ended on {day}") } else { format!("Updates until {day}") })
+}
+
+/// The About panel's text. macOS shows it as the credits, below the name and version.
+#[cfg(any(target_os = "macos", test))]
+fn about_credits(version: &str, status: Option<&str>) -> String {
+    let status = status.map(|line| format!("{line}\n")).unwrap_or_default();
+    format!(
+        "Private notes on your own Homebase.\n{status}\n\
+         Website: https://journal.cloudx.run\n\
+         What's new: https://github.com/2002Bishwajeet/journal/releases/tag/v{version}\n\
+         Source code: https://github.com/2002Bishwajeet/journal\n\
+         Privacy: https://journal.cloudx.run/landing/privacy"
+    )
+}
+
+/// Tauri's default macOS menu with our About panel and "Check for Updates…" after it (#1353,
+/// #1569). `status` is the update line from the license key.
 #[cfg(target_os = "macos")]
-fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+fn app_menu(app: &tauri::AppHandle, status: Option<&str>) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 
     let menu = Menu::default(app)?;
     if let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.first() {
+        let version = app.package_info().version.to_string();
+        let about = PredefinedMenuItem::about(
+            app,
+            None,
+            Some(AboutMetadata {
+                name: Some(app.package_info().name.clone()),
+                // macOS prints "Version X (Y)"; an empty Y leaves the version once.
+                short_version: Some(String::new()),
+                copyright: Some("© 2024–2026 Journal contributors. Licensed under AGPL-3.0.".into()),
+                credits: Some(about_credits(&version, status)),
+                version: Some(version),
+                ..Default::default()
+            }),
+        )?;
+        app_menu.remove_at(0)?;
+        app_menu.insert(&about, 0)?;
         let item = MenuItem::with_id(
             app,
             CHECK_FOR_UPDATES_MENU_ID,
@@ -903,7 +941,7 @@ pub fn run() {
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_biometric::init());
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(app_menu).on_menu_event(|app, event| {
+    let builder = builder.menu(|app| app_menu(app, None)).on_menu_event(|app, event| {
         if event.id() == CHECK_FOR_UPDATES_MENU_ID {
             check_for_updates(app);
         }
@@ -914,6 +952,16 @@ pub fn run() {
 
     premium::register(builder)
         .setup(|app| {
+            // The About panel's update line needs the license plugin's state, which exists only
+            // after its setup, so a key with a limit swaps the menu in here (#1569).
+            #[cfg(target_os = "macos")]
+            {
+                let until = tauri::async_runtime::block_on(premium::updates_until(app.handle(), None));
+                if let Some(status) = update_status(until, time::OffsetDateTime::now_utc()) {
+                    app.set_menu(app_menu(app.handle(), Some(&status))?)?;
+                }
+            }
+
             // Bound here, not before Tauri starts, so a second launch of this
             // build reaches the single-instance plugin (registered first, and
             // it focuses the running window and exits) instead of failing on
@@ -1099,6 +1147,20 @@ mod tests {
     fn no_native_plugins_without_premium() {
         assert!(native_plugins().is_empty());
         assert!(native_flag_script().ends_with("plugins: [] };"));
+    }
+
+    #[test]
+    fn the_about_panel_names_the_update_limit_of_a_key() {
+        let at = |text| time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap();
+        let now = at("2027-01-01T00:00:00Z");
+        assert_eq!(update_status(Some(at("2027-11-16T00:00:00Z")), now).as_deref(), Some("Updates until 2027-11-16"));
+        assert_eq!(update_status(Some(at("2026-11-16T00:00:00Z")), now).as_deref(), Some("Updates ended on 2026-11-16"));
+        assert_eq!(update_status(None, now), None);
+
+        let with = about_credits("2.74.0", Some("Updates until 2027-11-16"));
+        assert!(with.starts_with("Private notes on your own Homebase.\nUpdates until 2027-11-16\n"));
+        assert!(with.contains("releases/tag/v2.74.0"));
+        assert!(!about_credits("2.74.0", None).contains("Updates"));
     }
 
     #[cfg(desktop)]
