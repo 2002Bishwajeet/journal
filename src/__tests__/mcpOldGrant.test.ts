@@ -6,7 +6,7 @@ import { holdsJournalDriveGrant, ownerConsoleAppUrl, showOldGrantNotice } from '
 
 const grantedDrives = vi.hoisted(() => [] as unknown[]);
 const contextOf = (drives: unknown[]) =>
-    ({ permissionContext: { permissionGroups: [{ driveGrants: drives.map((drive) => ({ permissionedDrive: { drive, permission: [1, 2] } })) }] } }) as never;
+    ({ permissionContext: { permissionGroups: [{ driveGrants: drives.map((drive) => ({ hasStorageKey: true, permissionedDrive: { drive, permission: [1, 2] } })) }] } }) as never;
 
 vi.mock('../../mcp/client', () => ({ createClient: () => ({ getRoot: () => 'https://alice.example' }) }));
 vi.mock('@/lib/homebase/ConnectorDriveProvider', () => ({
@@ -27,6 +27,11 @@ describe('old whole-drive grant (#1558)', () => {
         expect(holdsJournalDriveGrant(contextOf([JOURNAL_DRIVE]))).toBe(true);
         expect(holdsJournalDriveGrant(contextOf([CONNECTOR_DRIVE_REQUEST]))).toBe(false);
         expect(holdsJournalDriveGrant(contextOf([]))).toBe(false);
+    });
+
+    it('ignores the keyless read grant every token gets for anonymous share links', () => {
+        const anonymous = { permissionContext: { permissionGroups: [{ driveGrants: [{ hasStorageKey: false, permissionedDrive: { drive: JOURNAL_DRIVE, permission: [1] } }] }] } } as never;
+        expect(holdsJournalDriveGrant(anonymous)).toBe(false);
     });
 
     it('links to the app page on the owner console', () => {

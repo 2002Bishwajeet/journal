@@ -9,9 +9,13 @@ export const holdsDriveGrant = (context: SecurityContex, drive: TargetDrive): bo
 /**
  * Whether a token still holds an explicit grant on the journal drive: every `journal-mcp` login
  * from before #1543 does (Read+Write). odin-core lets only the owner change an app's permissions,
- * so a new login with fewer drives can't drop it (#1558).
+ * so a new login with fewer drives can't drop it (#1558). Only a grant with the storage key counts:
+ * the journal drive allows anonymous reads for share links, so Homebase gives every token a keyless read grant (#1578).
  */
-export const holdsJournalDriveGrant = (context: SecurityContex) => holdsDriveGrant(context, JOURNAL_DRIVE);
+export const holdsJournalDriveGrant = (context: SecurityContex) =>
+    context.permissionContext.permissionGroups.some((g) =>
+        g.driveGrants.some((grant) => grant.hasStorageKey && drivesEqual(grant.permissionedDrive.drive, JOURNAL_DRIVE)),
+    );
 
 /** The app's page on the owner console, where its permissions are changed or the app removed. `root` from `client.getRoot()`. */
 export const ownerConsoleAppUrl = (root: string, appId: string) => `${root}/owner/apps/${encodeURIComponent(appId)}`;
