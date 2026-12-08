@@ -16,6 +16,31 @@ Manual Release puts those files under the new version and stops if there are non
 
 ## Unreleased
 
+## 2.74.0 (2026-12-08)
+
+### New
+
+- You can turn on private notes. Journal then keeps your private notes on a separate drive. Your Homebase server cannot read the text, titles or tags of these notes.
+- To turn on private notes, select the banner at the top of the note list or go to Settings → Account. Each device must sign in again.
+- After you turn on private notes, Journal moves your existing private notes to the private drive. Settings → Account shows the progress. If the move stops, it continues at the next sync.
+- You can share a private note with people. They can read and edit it. They must also turn on private notes.
+- Agent read access stops 30 days after you give it. To continue for 30 more days, select Renew in Settings → Agent access. When read access stops, or when you select Turn off, Journal deletes all copies of your notes from the agent notes drive.
+- Select Revoke in Settings → Agent access to remove all agent grants and delete all copies. A link opens the Journal MCP app in the owner console, where you can remove it.
+- Settings → Agent access shows the notes that agents read and when. The list has no note content.
+
+### Changed
+
+- If an agent login still has access to all your notes, the Journal MCP refuses it. Settings → Agent access shows a link to remove that access in the owner console. Then log in again.
+- Homebase now keeps agents to the notes you grant. Journal copies those notes to a separate agent notes drive, and the Journal MCP can only use that drive and write to your feed. To continue to share notes with agents, open Settings → Agent access and select Allow.
+- Agents can no longer make folders. An agent asks for access to a folder, and you approve or decline the request in Settings → Agent access.
+- Journal makes an agent's share request when it is open, without a click. Journal refuses a request for a note that agents cannot edit.
+- Agents cannot see or change a locked note or a note in a locked folder.
+- The Journal MCP's feed permission covers your whole public channel: an agent can also change or delete the posts there. Settings → Agent access says so.
+
+### Fixed
+
+- A title or tag that you change just after you publish or share a note stays changed.
+
 ## 2.73.32 (2026-11-26)
 
 ### Changed
