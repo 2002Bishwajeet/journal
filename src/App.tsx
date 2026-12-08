@@ -37,6 +37,7 @@ import { useCloseOtherAppNotifications } from "@/hooks/useCloseOtherAppNotificat
 import { useDeepLinks } from "@/hooks/useDeepLinks";
 import { useOpenedNotifications } from "@/hooks/useOpenedNotifications";
 import { useNativeDeepLink } from "@/hooks/useNativeDeepLink";
+import { isMainWindow } from "@/lib/native";
 
 // Computed once at boot, not per route: UpdatePrompt sits outside BrowserRouter.
 // A visitor who clicks from a share page into the app gets the SW registered
@@ -59,7 +60,8 @@ const persister = createAsyncStoragePersister({
   key: QUERY_CACHE_KEY,
 });
 
-// Inside the router: a deep link navigates.
+// Inside the router: a deep link navigates. Main window only: the quick capture
+// window isn't granted these commands (#1571).
 function DeepLinks() {
   useDeepLinks();
   useOpenedNotifications();
@@ -84,7 +86,7 @@ function App() {
       >
         <ErrorBoundary>
           <BrowserRouter>
-            <DeepLinks />
+            {isMainWindow() && <DeepLinks />}
             <OnlineProvider>
               <DotYouClientProvider>
                 <Suspense

@@ -25,6 +25,15 @@ export function isNativeApp(): boolean {
   return nativePlatform() !== null;
 }
 
+/**
+ * False in the desktop app's quick capture window (#1014), which loads the app too. Only the
+ * main window is granted the deep-link and notification commands, so only it follows them (#1571).
+ */
+export function isMainWindow(): boolean {
+  const internals = (window as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label: string } } } }).__TAURI_INTERNALS__;
+  return (internals?.metadata?.currentWindow?.label ?? 'main') === 'main';
+}
+
 /** True when the native app has the premium plugin `name`; always false on the web. */
 export function hasNativePlugin(name: string): boolean {
   return window.__JOURNAL_NATIVE__?.plugins?.includes(name) ?? false;
