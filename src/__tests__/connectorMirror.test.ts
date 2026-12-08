@@ -409,8 +409,8 @@ describe("connector pass: an agent's edits after the first take-in (#1580)", () 
     }
 
     /** An image the agent uploaded to the copy, as `attachment://<copy>/<key>`. */
-    function agentImage(drive: ReturnType<typeof fakeDrive>, key: string, byte: number): string {
-        const { copy } = drive.copies.get(MADE)!;
+    function agentImage(drive: ReturnType<typeof fakeDrive>, key: string, byte: number, id = MADE): string {
+        const { copy } = drive.copies.get(id)!;
         drive.images.set(key, new Blob([new Uint8Array([byte])], { type: 'image/png' }));
         copy.payloads[key] = byte;
         return `attachment://${copy.fileId}/${key}`;
@@ -503,6 +503,45 @@ describe("connector pass: an agent's edits after the first take-in (#1580)", () 
         expect(drive.state().notes[NOTE].mergeError).toBe(MERGE_ERROR);
         await runConnectorPass(store, fakeActions(), grants(), HOST);
         expect(await localMarkdown(NOTE)).toContain('Added by the agent');
+    });
+
+    for (const where of ['image', 'cover'] as const) {
+        it(`never takes an agent's ${where} it couldn't read for none: the copy stays for the next pass`, async () => {
+            await addNote(NOTE, 'Plans', WORK);
+            const drive = fakeDrive();
+            const store = browserReads(drive);
+            await runConnectorPass(store, fakeActions(), grants(), HOST);
+
+            const src = agentImage(drive, 'jrnl_img7', 7, NOTE);
+            drive.agentEdit(NOTE, (doc) => (where === 'image' ? doc.getXmlFragment('prosemirror').push([imageNode(src)]) : setCover(doc, { src, positionY: 50 })));
+            const agentCopy = drive.copies.get(NOTE)!;
+            vi.mocked(NotesDriveProvider.prototype.readPayloadBlob).mockResolvedValueOnce(null);
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            await runConnectorPass(store, fakeActions(), grants(), HOST);
+
+            expect(drive.copies.get(NOTE)).toBe(agentCopy);
+            expect(drive.state().notes[NOTE].mergeError).toBe(MERGE_ERROR);
+            expect(await getPendingImageUploads(NOTE)).toEqual([]);
+            await runConnectorPass(store, fakeActions(), grants(), HOST);
+            expect((await getPendingImageUploads(NOTE)).map((u) => [...u.blobData])).toEqual([[7]]);
+        });
+    }
+
+    it('takes a copy whose header lists no content for one without content, and merges its fields', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const store = browserReads(drive);
+        await runConnectorPass(store, fakeActions(), grants(), HOST);
+        drive.agentWrite(NOTE, 'Unread', { title: 'Renamed' });
+        drive.copies.get(NOTE)!.copy.payloads = {};
+        vi.mocked(NotesDriveProvider.prototype.getNotePayload).mockClear();
+
+        await runConnectorPass(store, fakeActions(), grants(), HOST);
+
+        expect(NotesDriveProvider.prototype.getNotePayload).not.toHaveBeenCalled();
+        expect(drive.state().notes[NOTE].mergeError).toBeUndefined();
+        expect((await getSearchIndexEntry(NOTE))?.title).toBe('Renamed');
+        expect(await localMarkdown(NOTE)).not.toContain('Unread');
     });
 });
 
