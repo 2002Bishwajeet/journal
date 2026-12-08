@@ -16,6 +16,17 @@ Manual Release puts those files under the new version and stops if there are non
 
 ## Unreleased
 
+## 2.74.1 (2026-12-08)
+
+### Changed
+
+- On the desktop app, the About window shows what Journal is, the copyright and links to the website, the release notes and the source code. If your license key has an end date for updates, the window shows it.
+- The private notes offer at the top of the note list is now one line. Select it to read more and to turn on private notes.
+
+### Fixed
+
+- On the desktop app, a `journal://` link opens only in the main window, not also in the quick capture window. The diagnostics log no longer shows "not allowed by ACL" errors for links and notifications.
+
 ## 2.74.0 (2026-12-08)
 
 ### New
