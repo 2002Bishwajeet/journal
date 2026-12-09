@@ -48,6 +48,21 @@ describe('the home page', () => {
     });
 });
 
+// #1597: private notes (the zero-knowledge drive) explained wherever the site talks about privacy.
+describe('the private notes copy', () => {
+    it('is on the home page, the FAQ, privacy, agents and llms.txt', () => {
+        const home = built('index.html');
+        expect(home).toContain('<strong>Private notes.</strong> Turn them on and your notes get a second key that only your devices hold.');
+        expect(home).toContain('Can my Homebase server read my notes?');
+        expect(home.indexOf('Are my notes encrypted?')).toBeLessThan(home.indexOf('Can my Homebase server read my notes?'));
+        const privacy = built('privacy.html');
+        expect(privacy).toContain('roughly how large it is and when it changed');
+        expect(privacy).toContain('Effective 9 December 2026.');
+        expect(built('agents.html')).toContain('Agents never get the key to your notes.');
+        expect(read('site/llms.txt')).toContain('a second key that only the user\'s devices hold');
+    });
+});
+
 describe('the owner copy rules', () => {
     // Owner, 2026-11-16: never name the payment provider, and no coupon codes (#1302 cleans the buy page).
     it.each(['index.html', 'download.html', 'pricing.html'])('%s names no provider and no coupon', (file) => {
