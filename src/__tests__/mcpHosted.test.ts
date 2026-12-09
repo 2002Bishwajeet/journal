@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
+import { describe, it, expect, vi, afterEach, afterAll, beforeAll } from 'vitest';
 import dns from 'node:dns';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -108,14 +108,24 @@ const homebase: HomebaseDeps = {
 
 // run_script's worker is the hosted bundle itself, as deployed: built once for this file.
 let bundle: URL;
+const tempDirs: string[] = [];
+function makeTempDir(prefix: string) {
+    const dir = mkdtempSync(path.join(tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+}
+afterAll(() => {
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+    expect(readdirSync(tmpdir()).filter((name) => tempDirs.some((dir) => path.basename(dir) === name))).toEqual([]);
+});
 beforeAll(async () => {
-    const outDir = mkdtempSync(path.join(tmpdir(), 'journal-hosted-bundle-'));
+    const outDir = makeTempDir('journal-hosted-bundle-');
     await build({ configFile: path.resolve(import.meta.dirname, '../../mcp/vite.hosted.config.ts'), logLevel: 'silent', build: { outDir } });
     bundle = pathToFileURL(path.join(outDir, 'http.mjs'));
 }, 60_000);
 
 function setup(rateLimit?: number, fetchLimit?: number) {
-    const dir = mkdtempSync(path.join(tmpdir(), 'journal-hosted-'));
+    const dir = makeTempDir('journal-hosted-');
     const kv = sqliteKv(path.join(dir, 'grants.sqlite'));
     const uploads = uploadsDb(path.join(dir, 'uploads.sqlite'));
     const app = createHostedApp({ origin: ORIGIN, kv, uploads, homebase, rateLimit, fetchLimit, scriptWorker: bundle });
