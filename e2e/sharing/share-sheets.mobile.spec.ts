@@ -37,12 +37,19 @@ async function openRowMenuItem(page: Page, name: string) {
   await menu.getByRole('menuitem', { name, exact: true }).click();
 }
 
+// The sheet slides in over 300 ms. A full sheet: wait until its top edge reaches 0 (its
+// animations can be cancelled when the dialog turns back into a sheet, so their
+// `finished` promises reject). A bottom sheet: wait for its animations to finish.
+async function settle(page: Page, name: string, full: boolean) {
+  const sheet = page.getByRole('dialog', { name });
+  if (full) await expect.poll(async () => (await sheet.boundingBox())?.y).toBe(0);
+  else await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+}
+
 async function expectSheet(page: Page, name: string, primary?: string, full = true) {
   const sheet = page.getByRole('dialog', { name });
   await expect(sheet).toBeVisible();
-  // The sheet slides in over 300 ms; wait until its top edge stops moving.
-  if (full) await expect.poll(async () => (await sheet.boundingBox())?.y).toBe(0);
-  else await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await settle(page, name, full);
   const title = (await sheet.getByRole('heading', { name }).boundingBox())!;
   expect(title.y).toBeGreaterThanOrEqual(TOP_INSET);
   const close = (await sheet.getByRole('button', { name: 'Close', exact: true }).boundingBox())!;
@@ -56,7 +63,7 @@ async function expectSheet(page: Page, name: string, primary?: string, full = tr
 
 // The sheet at 390 px, then the same state as a dialog at 1280 px, each in both themes.
 // Before shots: run this on main without the sheet assertions; Share Folder is a dialog there.
-async function shoot(page: Page, name: string, state: string, reopenAtDesktop?: () => Promise<void>) {
+async function shoot(page: Page, name: string, state: string, reopenAtDesktop?: () => Promise<void>, full = true) {
   const slug = `${name.toLowerCase().replace(/\s+/g, '-')}-${state}`;
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(size);
@@ -67,7 +74,7 @@ async function shoot(page: Page, name: string, state: string, reopenAtDesktop?: 
   }
   await page.setViewportSize(VIEWPORT);
   if (reopenAtDesktop) return;
-  await page.getByRole('dialog', { name }).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await settle(page, name, full);
 }
 
 async function expectBackCloses(page: Page, name: string) {
@@ -89,7 +96,7 @@ test('Share Note is a bottom sheet with Done and Publish to feed in thumb reach'
     await openRowMenuItem(page, 'Share…');
     await expectSheet(page, 'Share Note', 'Done', false);
     await expectSheet(page, 'Share Note', 'Publish to feed', false);
-    await shoot(page, 'Share Note', 'private');
+    await shoot(page, 'Share Note', 'private', undefined, false);
     // The footer sits below the scrolling body, so nothing stays hidden behind it.
     const sheet = page.getByRole('dialog', { name: 'Share Note' });
     await sheet.getByRole('radio', { name: 'Anyone with the link', exact: true }).check();
