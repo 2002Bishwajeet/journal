@@ -29,8 +29,7 @@ function feed(overrides: Record<string, unknown> = {}) {
     return {
         publish: vi.fn(async () => {}),
         summary: '',
-        draftSummary: undefined as string | undefined,
-        setDraftSummary: vi.fn(),
+        onSummaryInput: vi.fn(),
         saveSummary: vi.fn(async () => {}),
         isPublishing: false,
         isPublished: false,

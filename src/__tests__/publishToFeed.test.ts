@@ -288,7 +288,7 @@ describe('usePublishToFeed', () => {
 
         it('reads when the post went up, and links to it', async () => {
             state.feedPostId = 'post-1';
-            mocks.findNotesFeedPost.mockResolvedValueOnce({ fileMetadata: { created: 1, appData: { userDate: 1764806400000 } } });
+            mocks.findNotesFeedPost.mockResolvedValueOnce({ fileMetadata: { created: 1, appData: { userDate: 1764806400000, content: {} } } });
             const api = await mount();
 
             await vi.waitFor(() => expect(api().postedAt).toBe(1764806400000));
@@ -304,9 +304,9 @@ describe('usePublishToFeed', () => {
             await vi.waitFor(() => expect(api().disabledReason).toBe('Up to date'));
 
             // A summary typed but not yet saved
-            await act(async () => api().setDraftSummary('Rooftops and ferries.'));
+            await act(async () => api().onSummaryInput('Rooftops and ferries.'));
             expect(api().disabledReason).toBeUndefined();
-            await act(async () => api().setDraftSummary('Rooftops.'));
+            await act(async () => api().onSummaryInput('Rooftops.'));
             expect(api().disabledReason).toBe('Up to date');
 
             // An edit after the post's last update

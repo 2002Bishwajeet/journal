@@ -1,5 +1,6 @@
 import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { assertTestOrigin } from './origin-guard';
+import { accessOption } from './shareDialog';
 import { waitForAppReady } from '../fixtures';
 
 // Previously open notes stay mounted as background tabs (so switching tabs is
@@ -142,7 +143,7 @@ export async function shareNotePublicly(page: Page, title: string): Promise<stri
     await page.getByRole('button').filter({ hasText: title }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share' }).click();
 
-    await page.getByRole('dialog').getByRole('radio', { name: 'Anyone with the link', exact: true }).check();
+    await accessOption(page, 'Anyone with the link').check();
     await page.getByRole('button', { name: 'Make Note Public' }).click();
     // The real makeNotePublic() drive call happens here — give it real network time.
     // The read-only URL row; the public branch also has the link-card Description textarea (#222).
@@ -194,7 +195,7 @@ export async function unshareNotePublicly(page: Page, title: string): Promise<vo
     await assertTestOrigin(page);
     await page.getByRole('button').filter({ hasText: title }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share' }).click();
-    await page.getByRole('dialog').getByRole('radio', { name: 'Only you', exact: true }).check();
+    await accessOption(page, 'Only you').check();
     await page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
     // The real makeNotePrivate() drive call happens here — give it real network time.
     await expect(page.getByRole('dialog').getByText('Only you can open')).toBeVisible({ timeout: 15_000 });

@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
-import { ContactConfig } from '@homebase-id/js-lib/network';
 import { BlogConfig } from '@homebase-id/js-lib/public';
 import { test, expect, waitForAppReady } from '../fixtures';
 import { createFolder, createNote, foldersNav, screenshotInBothThemes, selectFolder } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { accessOption, shareDialog } from '../support/shareDialog';
+import { PEOPLE_KEYS, serveSecurityContext } from '../support/securityContext';
+import { accessOption, openShareDialog, shareDialog } from '../support/shareDialog';
 
 // #1593: the Share Note dialog in two lanes, who can open the note and your feed, in each state
 // the issue lists: private, shared with people, public and on the feed, and the limits (a private
@@ -12,7 +12,6 @@ import { accessOption, shareDialog } from '../support/shareDialog';
 // shared state is seeded, and the limits come from a security context served here.
 
 const IDENTITY = 'e2e-owner.homebase.test';
-const JOURNAL_DRIVE = { alias: 'd5f411fa83fd4854a3bd7e974cc9bca9', type: '30743710039d4b97bbd352f343d1c9df' };
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
@@ -30,42 +29,13 @@ async function shoot(page: Page, state: string) {
   await page.setViewportSize(DESKTOP);
 }
 
-/** Serves the app's security context: the journal and contacts drives plus `drives`, and permission `keys`. */
-async function serveSecurityContext(page: Page, keys: number[], drives: { alias: string; type: string }[] = []) {
-  await page.route(`https://${IDENTITY}/api/v2/auth/context**`, (route) =>
-    route.fulfill({
-      json: {
-        caller: { odinId: IDENTITY, securityLevel: 'owner' },
-        permissionContext: {
-          permissionGroups: [{
-            driveGrants: [
-              { permissionedDrive: { drive: JOURNAL_DRIVE, permission: 'readwrite' } },
-              { permissionedDrive: { drive: ContactConfig.ContactTargetDrive, permission: 'read' } },
-              ...drives.map((drive) => ({ permissionedDrive: { drive, permission: 'readwrite' } })),
-            ],
-            permissionSet: { keys },
-          }],
-        },
-      },
-    }),
-  );
-}
-// With the collaboration keys for sharing with people
-const PEOPLE_KEYS = [10, 50, 210, 305, 405];
-
-async function openShare(page: Page, title: string) {
-  await page.getByTestId('note-row').filter({ hasText: title }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Share…' }).click();
-  await expect(shareDialog(page)).toBeVisible();
-}
-
 test('private: only you can open it, and it is not on the feed', async ({ app }) => {
   await assertTestOrigin(app);
   await serveSecurityContext(app, PEOPLE_KEYS, [BlogConfig.PublicChannelDrive]);
   await app.setViewportSize(DESKTOP);
   const title = `Lanes private ${Date.now()}`;
   await createNote(app, { title, body: 'Only for me.' });
-  await openShare(app, title);
+  await openShareDialog(app, title);
   const dialog = shareDialog(app);
   await expect(accessOption(app, 'Only you')).toBeChecked();
   await expect(dialog.getByText(`Only you can open “${title}”.`)).toBeVisible();
@@ -80,7 +50,7 @@ test('people: the People row is open with who has access, and other rows say wha
   await app.setViewportSize(DESKTOP);
   await app.evaluate(() => window.__journalE2E!.seedCollaborativeNote('Team plan'));
   await foldersNav(app).getByRole('button', { name: 'Main', exact: true }).click();
-  await openShare(app, 'Team plan');
+  await openShareDialog(app, 'Team plan');
   const dialog = shareDialog(app);
   await expect(accessOption(app, 'People you choose')).toBeChecked();
   await expect(dialog.getByRole('list', { name: 'People with access' })).toContainText('sam.homebase.test');
@@ -114,7 +84,7 @@ test('public and posted: the link, its preview, and the post on the feed', async
 
   const { docId } = (await app.evaluate(() => window.__journalE2E!.openNoteJSON()))!;
   await app.evaluate((id) => window.__journalE2E!.seedFeedPost(id, 'lanes-post-id', 'A summary for my followers.'), docId);
-  await openShare(app, title);
+  await openShareDialog(app, title);
   const dialog = shareDialog(app);
   await expect(accessOption(app, 'Anyone with the link')).toBeChecked();
   await expect(dialog.getByRole('textbox', { name: 'Public link' })).toBeVisible();
@@ -144,7 +114,7 @@ test('limits: a private note\'s readable copy, the grant for people and the feed
 
   const title = `Lanes limits ${Date.now()}`;
   await createNote(app, { title, body: 'Encrypted on my Homebase.' });
-  await openShare(app, title);
+  await openShareDialog(app, title);
   const dialog = shareDialog(app);
   await expect(accessOption(app, 'People you choose')).toBeDisabled();
   await expect(dialog.getByRole('link', { name: /Grant Permissions/ })).toBeVisible();

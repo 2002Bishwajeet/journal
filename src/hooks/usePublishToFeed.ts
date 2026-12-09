@@ -73,8 +73,9 @@ export function usePublishToFeed(noteId: string) {
     const metadata = notes?.find((n) => n.docId === noteId)?.metadata;
     const feedPostId = metadata?.feedPostId;
     const summary = metadata?.feedSummary ?? '';
-    // The Summary field as typed, before it is saved on blur
-    const [draftSummary, setDraftSummary] = useState<string>();
+    // Whether the Summary field as typed, before it is saved, matches the post's. A boolean, so
+    // typing re-renders the dialog only when it flips.
+    const [typedMatches, setTypedMatches] = useState<boolean>();
     // The context persisted before the consent page predates the grant: wait for this mount's fetch
     const permissionKnown = security.isFetchedAfterMount && !security.isFetching && !!security.data;
     // Back from the consent page without the grant: nothing was published. A press asks again.
@@ -86,11 +87,12 @@ export function usePublishToFeed(noteId: string) {
         enabled: !!feedPostId,
         retry: false,
     });
-    const postedAt = feedPostId ? post.data?.fileMetadata.appData.userDate ?? post.data?.fileMetadata.created : undefined;
+    const postedAt = post.data?.fileMetadata.appData.userDate ?? post.data?.fileMetadata.created;
+    const abstract = post.data?.fileMetadata.appData.content.abstract ?? '';
     // Posted, and nothing changed since: no edit after the post's last update, and the same summary
     const upToDate = !!post.data
         && Date.parse(metadata?.timestamps.modified ?? '') <= post.data.fileMetadata.updated
-        && (draftSummary ?? summary).trim() === (post.data.fileMetadata.appData.content.abstract ?? '');
+        && (typedMatches ?? summary.trim() === abstract);
 
     const saveToNote = async (patch: Pick<DocumentMetadata, 'feedPostId' | 'feedSummary'>) => {
         const current = await getSearchIndexEntry(noteId);
@@ -104,6 +106,8 @@ export function usePublishToFeed(noteId: string) {
     const saveSummary = async (text: string) => {
         const feedSummary = text.trim() || undefined;
         if (feedSummary !== metadata?.feedSummary) await saveToNote({ feedSummary });
+        // Saved: the note's summary is the typed one now
+        setTypedMatches(undefined);
     };
 
     // Keyed by note, so a Share dialog reopened mid-publish can't start a second post
@@ -195,8 +199,7 @@ export function usePublishToFeed(noteId: string) {
     return {
         publish,
         summary,
-        draftSummary,
-        setDraftSummary,
+        onSummaryInput: (text: string) => setTypedMatches(text.trim() === abstract),
         saveSummary,
         isPublishing,
         isPublished: !!feedPostId,

@@ -51,9 +51,11 @@ interface ShareToFeedProps {
  */
 export function ShareToFeed({ feed, summaryRef, noteTitle, image, inSheet }: ShareToFeedProps) {
     const identity = useDotYouClientContext().getHostIdentity();
+    // The Summary is uncontrolled: only its length is followed, for the counter
+    const [length, setLength] = useState<number>();
     const [menuOpen, setMenuOpen] = useState(false);
     const [confirmRemove, setConfirmRemove] = useState(false);
-    const count = (feed.draftSummary ?? feed.summary).length;
+    const count = length ?? feed.summary.length;
     const posted = feed.isPublished;
     const busy = feed.isPublishing || feed.isRemoving;
 
@@ -101,7 +103,10 @@ export function ShareToFeed({ feed, summaryRef, noteTitle, image, inSheet }: Sha
                         maxLength={SUMMARY_MAX}
                         disabled={busy}
                         className="min-h-13 text-sm leading-relaxed"
-                        onInput={(e) => feed.setDraftSummary(e.currentTarget.value)}
+                        onInput={(e) => {
+                            setLength(e.currentTarget.value.length);
+                            feed.onSummaryInput(e.currentTarget.value);
+                        }}
                         onBlur={(e) => void feed.saveSummary(e.target.value)}
                     />
                     <p id="share-feed-summary-help" className="sr-only">
@@ -120,22 +125,21 @@ export function ShareToFeed({ feed, summaryRef, noteTitle, image, inSheet }: Sha
                 </p>
             )}
 
-            {!posted ? (
-                !inSheet && <FeedPublishButton feed={feed} summaryRef={summaryRef} className="w-full" />
-            ) : (
+            {(posted || !inSheet) && (
                 <div className="flex gap-2">
                     {!inSheet && <FeedPublishButton feed={feed} summaryRef={summaryRef} className="flex-1" />}
-                    {feed.postUrl && (
+                    {posted && feed.postUrl && (
                         <CopyButton text={feed.postUrl} label="Copy post link" iconOnly variant="outline" size="icon" className="max-sm:size-11 max-md:ml-auto" />
                     )}
-                    {inSheet ? (
+                    {posted && inSheet && (
                         <>
                             <Button variant="outline" size="icon" className="size-11" aria-label="More feed actions" disabled={busy} onClick={() => setMenuOpen(true)}>
                                 <MoreHorizontal />
                             </Button>
                             <ActionSheet open={menuOpen} onOpenChange={setMenuOpen} title="Feed post" items={menuItems} />
                         </>
-                    ) : (
+                    )}
+                    {posted && !inSheet && (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button variant="outline" size="icon" aria-label="More feed actions" disabled={busy}>

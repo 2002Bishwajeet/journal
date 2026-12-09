@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react';
-import { ExternalLink, Globe, Info, Loader2, Lock, Newspaper, Share2, Users, X } from 'lucide-react';
+import { ExternalLink, Globe, Info, Loader2, Lock, Newspaper, Share2, Users } from 'lucide-react';
 import {
     Dialog,
-    DialogClose,
     DialogContent,
     DialogDescription,
     DialogHeader,
@@ -416,7 +415,7 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
     if (asSheet) {
         return (
             <Sheet open={isOpen} onOpenChange={handleOpenChange}>
-                <SheetContent className="share-ui" onEscapeKeyDown={onEscapeKeyDown} onCloseAutoFocus={onCloseAutoFocus}>
+                <SheetContent className="share-ui" showCloseButton onEscapeKeyDown={onEscapeKeyDown} onCloseAutoFocus={onCloseAutoFocus}>
                     <SheetHeader className="border-b pr-14 pb-3.5">
                         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                             <SheetTitle className="font-serif text-xl leading-7 font-normal tracking-tight">{title}</SheetTitle>
@@ -424,11 +423,6 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
                         </div>
                         <SheetDescription className="text-base leading-snug">{description}</SheetDescription>
                     </SheetHeader>
-                    {/* A bottom sheet has no close button of its own */}
-                    <DialogClose className="absolute top-5 right-2 flex size-11 items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-5">
-                        <X aria-hidden />
-                        <span className="sr-only">Close</span>
-                    </DialogClose>
                     <SheetBody className="px-0">
                         {readOnlyDriveUrl ? <div className="p-5">{readOnlyNotice}</div> : lanes}
                     </SheetBody>
