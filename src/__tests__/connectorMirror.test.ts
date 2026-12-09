@@ -93,7 +93,7 @@ function fakeDrive() {
         readImage: async (_copy, key) => images.get(key) ?? null,
         writeCopy: async (id, _record, metadata, yjs) => {
             const versionTag = `c${++tag}`;
-            const copy = { id, fileId: `copy-${id}`, versionTag, payloads: { jrnl_txt: tag }, metadata: { ...agentFields(metadata), lastEditedBy: metadata.lastEditedBy } };
+            const copy = { id, fileId: `copy-${id}`, versionTag, payloads: { jrnl_txt: tag }, updated: Date.now(), metadata: { ...agentFields(metadata), lastEditedBy: metadata.lastEditedBy } };
             copies.set(id, { copy, blob: yjs });
             written.push(id);
             return versionTag;
@@ -117,9 +117,9 @@ function fakeDrive() {
         const doc = new Y.Doc();
         if (current) Y.applyUpdate(doc, current.blob);
         edit(doc);
-        const base = current?.copy ?? { id, fileId: `copy-${id}`, versionTag: '', payloads: {}, metadata: { title: '', tags: [], folderId: WORK, archivalStatus: 0 } };
+        const base = current?.copy ?? { id, fileId: `copy-${id}`, versionTag: '', payloads: {}, updated: 0, metadata: { title: '', tags: [], folderId: WORK, archivalStatus: 0 } };
         copies.set(id, {
-            copy: { ...base, versionTag: `agent-${++tag}`, payloads: { ...base.payloads, jrnl_txt: tag }, metadata: { ...base.metadata, ...fields, lastEditedBy: 'agent:claude-ai' } },
+            copy: { ...base, versionTag: `agent-${++tag}`, payloads: { ...base.payloads, jrnl_txt: tag }, updated: Date.now(), metadata: { ...base.metadata, ...fields, lastEditedBy: 'agent:claude-ai' } },
             blob: Y.encodeStateAsUpdate(doc),
         });
     }
@@ -260,6 +260,19 @@ describe("connector pass: agents' writes", () => {
         expect(entry?.metadata).toMatchObject({ title: 'Better plans', lastEditedBy: 'agent:claude-ai' });
         expect((await getSyncRecord(NOTE))?.syncStatus).toBe('pending');
         expect(actions.moveNote).not.toHaveBeenCalled();
+    });
+
+    it("dates the merged note at the agent's edit, so the note list shows it as the latest (#1599)", async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        const actions = fakeActions();
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+
+        drive.agentWrite(NOTE, 'Added by the agent');
+        const edited = new Date(drive.copies.get(NOTE)!.copy.updated).toISOString();
+        await runConnectorPass(drive.store, actions, grants(), HOST);
+
+        expect((await getSearchIndexEntry(NOTE))?.metadata.timestamps).toEqual({ created: '2026-12-01T00:00:00.000Z', modified: edited });
     });
 
     it("moves and trashes as the agent asked, but only into a folder it can see", async () => {

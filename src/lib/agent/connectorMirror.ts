@@ -61,6 +61,8 @@ export interface ConnectorCopy {
     versionTag: string;
     /** Each payload's lastModified, by key: the cache-buster of its read (#451). */
     payloads: Record<string, number>;
+    /** When the copy's file was last written (ms). */
+    updated: number;
     metadata: AgentFields & Pick<DocumentMetadata, 'lastEditedBy'>;
 }
 
@@ -115,7 +117,7 @@ export function createConnectorStore(client: DotYouClient): ConnectorStore {
                     const { uniqueId, groupId, archivalStatus, content } = file.fileMetadata.appData;
                     if (!uniqueId || !content) continue;
                     const payloads = Object.fromEntries((file.fileMetadata.payloads ?? []).map((p) => [p.key, p.lastModified]));
-                    copies.push({ id: uniqueId, fileId: file.fileId, versionTag: file.fileMetadata.versionTag, payloads, metadata: copyMetadata(content, groupId, archivalStatus) });
+                    copies.push({ id: uniqueId, fileId: file.fileId, versionTag: file.fileMetadata.versionTag, payloads, updated: file.fileMetadata.updated, metadata: copyMetadata(content, groupId, archivalStatus) });
                 }
                 if (!page.cursor || page.cursor === cursor) break;
                 cursor = page.cursor;
@@ -291,7 +293,11 @@ async function mergeAgentEdit(
     if (fields.feedPostId && !(await actions.isNotesFeedPost(id, fields.feedPostId))) delete fields.feedPostId;
     const lastEditedBy = isAgentEditor(copy.metadata.lastEditedBy) ? copy.metadata.lastEditedBy : entry.metadata.lastEditedBy;
     if (changed || Object.keys(fields).length > 0) {
-        const metadata = { ...entry.metadata, ...fields, lastEditedBy };
+        // The note list shows the agent's edit at its time (#1599), unless the note changed here since
+        const { timestamps } = entry.metadata;
+        const edited = new Date(copy.updated).toISOString();
+        const modified = edited > timestamps.modified ? edited : timestamps.modified;
+        const metadata = { ...entry.metadata, ...fields, lastEditedBy, timestamps: { ...timestamps, modified } };
         const plainTextContent = changed ? await extractPreviewTextFromYjs(id, Y.mergeUpdates(await getDocumentUpdates(id))) : entry.plainTextContent;
         await upsertSearchIndex({ docId: id, title: metadata.title, plainTextContent, metadata });
         await updateSyncStatus(id, 'pending');
