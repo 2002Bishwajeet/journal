@@ -15,7 +15,10 @@ import { cn, formatDate } from '@/lib/utils';
 type Feed = ReturnType<typeof usePublishToFeed>;
 const SUMMARY_MAX = 300;
 
-/** Publish to feed, or Update on feed once posted: in the feed area, or the footer of the phone sheet. */
+/**
+ * Publish to feed, or Update on feed once posted: in the feed area, or the footer of the phone
+ * sheet. Why it is off shows under it, or beside it with a `flex-row` className (#1603).
+ */
 export function FeedPublishButton({ feed, summaryRef, className }: { feed: Feed; summaryRef: RefObject<HTMLTextAreaElement | null>; className?: string }) {
     return (
         <div className={cn('flex flex-col items-center gap-1', className)}>
@@ -29,7 +32,7 @@ export function FeedPublishButton({ feed, summaryRef, className }: { feed: Feed;
                 {feed.isPublishing ? <Loader2 className="animate-spin" /> : <Newspaper />}
                 {feed.isPublishing ? 'Publishing…' : feed.isPublished ? 'Update on feed' : 'Publish to feed'}
             </Button>
-            {feed.disabledReason && <span className="text-xs text-muted-foreground">{feed.disabledReason}</span>}
+            {feed.disabledReason && <span className="min-w-0 text-xs text-muted-foreground">{feed.disabledReason}</span>}
         </div>
     );
 }
@@ -88,7 +91,7 @@ export function ShareToFeed({ feed, summaryRef, noteTitle, image, inSheet }: Sha
                         {posted ? (feed.postedAt ? formatDate(new Date(feed.postedAt)) : '') : 'Preview'}
                     </span>
                 </div>
-                {image && <img src={image} alt="" className="aspect-[16/7] w-full object-cover max-md:hidden" />}
+                {image && <img src={image} alt="" className="aspect-[16/7] max-h-35 w-full object-cover max-md:hidden" />}
                 <div className="flex flex-col gap-1.5 px-3 pt-2.5 pb-3">
                     <p className="font-serif text-[17px] leading-snug font-medium wrap-anywhere">{noteTitle || 'Untitled'}</p>
                     <Label htmlFor="share-feed-summary" className="sr-only">Summary</Label>
@@ -127,7 +130,7 @@ export function ShareToFeed({ feed, summaryRef, noteTitle, image, inSheet }: Sha
 
             {(posted || !inSheet) && (
                 <div className="flex gap-2">
-                    {!inSheet && <FeedPublishButton feed={feed} summaryRef={summaryRef} className="flex-1" />}
+                    {!inSheet && <FeedPublishButton feed={feed} summaryRef={summaryRef} className="flex-1 flex-row gap-2" />}
                     {posted && feed.postUrl && (
                         <CopyButton text={feed.postUrl} label="Copy post link" iconOnly variant="outline" size="icon" className="max-sm:size-11 max-md:ml-auto" />
                     )}

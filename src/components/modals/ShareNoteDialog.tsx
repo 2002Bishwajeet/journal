@@ -454,7 +454,7 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
                     {readOnlyDriveUrl ? (
                         <div className="p-6">{readOnlyNotice}</div>
                     ) : (
-                        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] overflow-x-hidden overflow-y-auto overscroll-contain">
+                        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,11fr)_minmax(0,9fr)] overflow-x-hidden overflow-y-auto overscroll-contain">
                             {lanes}
                         </div>
                     )}
