@@ -36,7 +36,7 @@ function feed(overrides: Record<string, unknown> = {}) {
         isPublished: false,
         postUrl: undefined as string | undefined,
         postedAt: undefined as number | undefined,
-        upToDate: false,
+        disabledReason: undefined as string | undefined,
         canPublish: true,
         needsPermission: false,
         permissionDeclined: false,
@@ -91,7 +91,7 @@ describe('the Share dialog feed area', () => {
     });
 
     it('posted and unchanged since, says Up to date and Update on feed is disabled', () => {
-        render(feed({ isPublished: true, postUrl: POST_URL, upToDate: true }));
+        render(feed({ isPublished: true, postUrl: POST_URL, canPublish: false, disabledReason: 'Up to date' }));
         expect(text()).toContain('Up to date');
         expect((button('Update on feed') as HTMLButtonElement).disabled).toBe(true);
         render(feed({ isPublished: true, postUrl: POST_URL }));

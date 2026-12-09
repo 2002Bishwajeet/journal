@@ -23,13 +23,13 @@ export function FeedPublishButton({ feed, summaryRef, className }: { feed: Feed;
                 variant={feed.isPublished ? 'outline' : 'default'}
                 className="w-full max-md:h-11"
                 aria-describedby="share-feed-help"
-                disabled={!feed.canPublish || feed.upToDate}
+                disabled={!feed.canPublish}
                 onClick={() => void feed.publish(summaryRef.current?.value ?? '')}
             >
                 {feed.isPublishing ? <Loader2 className="animate-spin" /> : <Newspaper />}
                 {feed.isPublishing ? 'Publishing…' : feed.isPublished ? 'Update on feed' : 'Publish to feed'}
             </Button>
-            {feed.upToDate && <span className="text-xs text-muted-foreground">Up to date</span>}
+            {feed.disabledReason && <span className="text-xs text-muted-foreground">{feed.disabledReason}</span>}
         </div>
     );
 }

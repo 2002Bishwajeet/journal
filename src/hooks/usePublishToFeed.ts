@@ -157,6 +157,12 @@ export function usePublishToFeed(noteId: string) {
         },
     });
 
+    // Why the button is off, shown under it: never a bare faded button
+    const disabledReason = removing.isPending ? 'Removing from your feed…'
+        : !permissionKnown ? (security.isError ? "Can't reach your Homebase" : 'Checking feed access…')
+        : upToDate ? 'Up to date'
+        : undefined;
+
     /** Publishes with `summaryText`, the Summary field as it is now, saving it on the note first. */
     const publish = async (summaryText: string) => {
         if (!permissionKnown || isPublishing) return;
@@ -196,8 +202,8 @@ export function usePublishToFeed(noteId: string) {
         isPublished: !!feedPostId,
         postUrl: feedPostId ? feedPostUrl(dotYouClient.getHostIdentity(), feedPostId) : undefined,
         postedAt,
-        upToDate,
-        canPublish: permissionKnown && !isPublishing && !removing.isPending,
+        disabledReason,
+        canPublish: !isPublishing && !disabledReason,
         // The first press goes to the consent page
         needsPermission: permissionKnown && !!missing,
         permissionDeclined,

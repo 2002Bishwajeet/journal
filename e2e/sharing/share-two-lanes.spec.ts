@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { ContactConfig } from '@homebase-id/js-lib/network';
+import { BlogConfig } from '@homebase-id/js-lib/public';
 import { test, expect, waitForAppReady } from '../fixtures';
 import { createFolder, createNote, foldersNav, screenshotInBothThemes, selectFolder } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
@@ -29,6 +30,29 @@ async function shoot(page: Page, state: string) {
   await page.setViewportSize(DESKTOP);
 }
 
+/** Serves the app's security context: the journal and contacts drives plus `drives`, and permission `keys`. */
+async function serveSecurityContext(page: Page, keys: number[], drives: { alias: string; type: string }[] = []) {
+  await page.route(`https://${IDENTITY}/api/v2/auth/context**`, (route) =>
+    route.fulfill({
+      json: {
+        caller: { odinId: IDENTITY, securityLevel: 'owner' },
+        permissionContext: {
+          permissionGroups: [{
+            driveGrants: [
+              { permissionedDrive: { drive: JOURNAL_DRIVE, permission: 'readwrite' } },
+              { permissionedDrive: { drive: ContactConfig.ContactTargetDrive, permission: 'read' } },
+              ...drives.map((drive) => ({ permissionedDrive: { drive, permission: 'readwrite' } })),
+            ],
+            permissionSet: { keys },
+          }],
+        },
+      },
+    }),
+  );
+}
+// With the collaboration keys for sharing with people
+const PEOPLE_KEYS = [10, 50, 210, 305, 405];
+
 async function openShare(page: Page, title: string) {
   await page.getByTestId('note-row').filter({ hasText: title }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Share…' }).click();
@@ -37,6 +61,7 @@ async function openShare(page: Page, title: string) {
 
 test('private: only you can open it, and it is not on the feed', async ({ app }) => {
   await assertTestOrigin(app);
+  await serveSecurityContext(app, PEOPLE_KEYS, [BlogConfig.PublicChannelDrive]);
   await app.setViewportSize(DESKTOP);
   const title = `Lanes private ${Date.now()}`;
   await createNote(app, { title, body: 'Only for me.' });
@@ -45,12 +70,13 @@ test('private: only you can open it, and it is not on the feed', async ({ app })
   await expect(accessOption(app, 'Only you')).toBeChecked();
   await expect(dialog.getByText(`Only you can open “${title}”.`)).toBeVisible();
   await expect(dialog.getByRole('region', { name: 'Your feed' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Publish to feed' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Publish to feed' })).toBeEnabled();
   await shoot(app, 'private');
 });
 
 test('people: the People row is open with who has access, and other rows say what switching costs', async ({ app }) => {
   await assertTestOrigin(app);
+  await serveSecurityContext(app, PEOPLE_KEYS, [BlogConfig.PublicChannelDrive]);
   await app.setViewportSize(DESKTOP);
   await app.evaluate(() => window.__journalE2E!.seedCollaborativeNote('Team plan'));
   await foldersNav(app).getByRole('button', { name: 'Main', exact: true }).click();
@@ -59,6 +85,7 @@ test('people: the People row is open with who has access, and other rows say wha
   await expect(accessOption(app, 'People you choose')).toBeChecked();
   await expect(dialog.getByRole('list', { name: 'People with access' })).toContainText('sam.homebase.test');
   await expect(dialog.getByRole('button', { name: 'Copy link for them' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Publish to feed' })).toBeEnabled();
   await shoot(app, 'people');
 
   // Picking another row says what it removes before anything changes
@@ -70,6 +97,7 @@ test('people: the People row is open with who has access, and other rows say wha
 test('public and posted: the link, its preview, and the post on the feed', async ({ app }) => {
   test.setTimeout(90_000);
   await assertTestOrigin(app);
+  await serveSecurityContext(app, PEOPLE_KEYS, [BlogConfig.PublicChannelDrive]);
   await app.setViewportSize(DESKTOP);
   // A shared folder makes its notes public without a backend
   const stamp = Date.now();
@@ -94,7 +122,9 @@ test('public and posted: the link, its preview, and the post on the feed', async
   const feed = dialog.getByRole('region', { name: 'On your feed' });
   await expect(feed).toBeVisible();
   await expect(feed.getByLabel('Summary', { exact: true })).toHaveValue('A summary for my followers.');
-  await expect(dialog.getByRole('button', { name: 'Update on feed' })).toBeVisible();
+  // Settled: feed access is known, so Update on feed is on. The post itself can't load without a
+  // backend, so it can't say Up to date here (unit-tested in publishToFeed.test.ts).
+  await expect(dialog.getByRole('button', { name: 'Update on feed' })).toBeEnabled();
   await shoot(app, 'public-posted');
 });
 
@@ -102,22 +132,7 @@ test('limits: a private note\'s readable copy, the grant for people and the feed
   await assertTestOrigin(app);
   await app.setViewportSize(DESKTOP);
   // Journal's base grants, but not the ones for sharing with people (ReadCircleMembers, transit write) or the feed
-  await app.route(`https://${IDENTITY}/api/v2/auth/context**`, (route) =>
-    route.fulfill({
-      json: {
-        caller: { odinId: IDENTITY, securityLevel: 'owner' },
-        permissionContext: {
-          permissionGroups: [{
-            driveGrants: [
-              { permissionedDrive: { drive: JOURNAL_DRIVE, permission: 'readwrite' } },
-              { permissionedDrive: { drive: ContactConfig.ContactTargetDrive, permission: 'read' } },
-            ],
-            permissionSet: { keys: [10, 305, 405] },
-          }],
-        },
-      },
-    }),
-  );
+  await serveSecurityContext(app, [10, 305, 405]);
   // Private notes on: a new note is created on the encrypted drive
   await app.evaluate((identity) => {
     localStorage.setItem('e2e-zk-private-notes', '1');

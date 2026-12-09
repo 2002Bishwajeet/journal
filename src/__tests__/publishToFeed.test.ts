@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
     feedPostId: undefined as string | undefined,
     feedSummary: undefined as string | undefined,
     modified: '2026-12-04T12:00:00.000Z',
+    security: { isFetchedAfterMount: true, isFetching: false, isError: false, data: {} as object | undefined },
 }));
 const mocks = vi.hoisted(() => ({
     saveFeedPost: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock('@/components/auth', () => ({
 }));
 vi.mock('@/hooks/auth/useMissingPermissions', () => ({ useMissingPermissions: () => state.missing }));
 vi.mock('@/hooks/securityContext/useSecurityContext', () => ({
-    useSecurityContext: () => ({ fetch: { isFetchedAfterMount: true, isFetching: false, data: {} } }),
+    useSecurityContext: () => ({ fetch: state.security }),
 }));
 vi.mock('@/hooks/useNotes', () => ({
     useNotes: () => ({ get: { data: [{ docId: 'note-1', metadata: { title: 'Note', feedPostId: state.feedPostId, feedSummary: state.feedSummary, timestamps: { modified: state.modified } } }] } }),
@@ -96,6 +97,7 @@ beforeEach(() => {
     state.feedPostId = undefined;
     state.feedSummary = undefined;
     state.modified = '2026-12-04T12:00:00.000Z';
+    state.security = { isFetchedAfterMount: true, isFetching: false, isError: false, data: {} };
     mocks.buildFeedArticle.mockResolvedValue({ content: {}, files: [] });
     mocks.saveFeedPost.mockResolvedValue('post-1');
     vi.spyOn(window.location, 'assign').mockImplementation(assign);
@@ -299,21 +301,33 @@ describe('usePublishToFeed', () => {
             const updated = Date.parse('2026-12-04T13:00:00.000Z');
             mocks.findNotesFeedPost.mockResolvedValue({ fileMetadata: { created: 1, updated, appData: { userDate: 1, content: { abstract: 'Rooftops.' } } } });
             const api = await mount();
-            await vi.waitFor(() => expect(api().upToDate).toBe(true));
+            await vi.waitFor(() => expect(api().disabledReason).toBe('Up to date'));
 
             // A summary typed but not yet saved
             await act(async () => api().setDraftSummary('Rooftops and ferries.'));
-            expect(api().upToDate).toBe(false);
+            expect(api().disabledReason).toBeUndefined();
             await act(async () => api().setDraftSummary('Rooftops.'));
-            expect(api().upToDate).toBe(true);
+            expect(api().disabledReason).toBe('Up to date');
 
             // An edit after the post's last update
             await unmount();
             state.modified = '2026-12-04T14:00:00.000Z';
             const edited = await mount();
             await vi.waitFor(() => expect(edited().postedAt).toBe(1));
-            expect(edited().upToDate).toBe(false);
+            expect(edited().disabledReason).toBeUndefined();
             mocks.findNotesFeedPost.mockReset();
+        });
+
+        it('says why the button is off while the feed access is unknown', async () => {
+            state.security = { isFetchedAfterMount: false, isFetching: true, isError: false, data: undefined };
+            const api = await mount();
+            expect(api().canPublish).toBe(false);
+            expect(api().disabledReason).toBe('Checking feed access…');
+
+            await unmount();
+            state.security = { isFetchedAfterMount: true, isFetching: false, isError: true, data: undefined };
+            const offline = await mount();
+            expect(offline().disabledReason).toBe("Can't reach your Homebase");
         });
 
         it('treats an emptied feedPostId as not on the feed', async () => {
