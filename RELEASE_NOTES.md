@@ -16,6 +16,12 @@ Manual Release puts those files under the new version and stops if there are non
 
 ## Unreleased
 
+## 2.74.2 (2026-12-09)
+
+### Changed
+
+- The About window on macOS is compact again: icon, name and version, with a few small grey lines below. The website, what's new, privacy policy and source code links moved to the Help menu.
+
 ## 2.74.1 (2026-12-08)
 
 ### Changed
