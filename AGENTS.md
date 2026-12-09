@@ -86,7 +86,7 @@ src/
 │   │   ├── KeyboardShortcutsModal.tsx
 │   │   ├── SearchModal.tsx     # Cmd+K full-text + fuzzy search
 │   │   ├── SettingsModal.tsx   # Re-exports components/settings/SettingsDialog
-│   │   ├── ShareNoteDialog.tsx # One Share dialog (#682): people/circles with roles (share/SharePeopleSection, useShareAccess) + General access (share/ShareGeneralAccess: public link, card, indexing)
+│   │   ├── ShareNoteDialog.tsx # One Share dialog (#682, #1593), two lanes: "Who can open the note" picks one of Only you / People (share/SharePeopleSection, useShareAccess) / Anyone with the link (share/SharePublicLink: public link, card, indexing), each a share/ShareAccessOption row; "Your feed" posts a copy to the owner's feed (share/ShareToFeed)
 │   │   ├── SignOutConfirmDialog.tsx
 │   │   └── WhatsNewDialog.tsx  # RELEASE_NOTES.md entries
 │   ├── OdinImage/              # Homebase payload/thumbnail/preview image rendering, pickLoadSize
