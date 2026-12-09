@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -52,7 +52,8 @@ async function shots(page: Page, what: string) {
 }
 
 test('the hosted MCP pages: consent, consent with a problem, upload idle, error, uploading and done, messages', async ({ browser }) => {
-  const uploads = uploadsDb(path.join(mkdtempSync(path.join(tmpdir(), 'journal-hosted-pages-')), 'uploads.sqlite'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'journal-hosted-pages-'));
+  const uploads = uploadsDb(path.join(dir, 'uploads.sqlite'));
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -136,5 +137,6 @@ test('the hosted MCP pages: consent, consent with a problem, upload idle, error,
     );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
   }
 });
