@@ -75,9 +75,11 @@ async function mount(client = new QueryClient({ defaultOptions: { mutations: { r
         result.current = usePublishToFeed('note-1');
         return null;
     }
+    const render = () => act(async () => root!.render(h(QueryClientProvider, { client }, h(Probe))));
     root = createRoot(document.createElement('div'));
-    await act(async () => root!.render(h(QueryClientProvider, { client }, h(Probe))));
-    return () => result.current!;
+    await render();
+    // rerender: the note list's live query emitting new metadata
+    return Object.assign(() => result.current!, { rerender: render });
 }
 const unmount = async () => {
     await act(async () => root?.unmount());
@@ -315,6 +317,22 @@ describe('usePublishToFeed', () => {
             const edited = await mount();
             await vi.waitFor(() => expect(edited().postedAt).toBe(1));
             expect(edited().disabledReason).toBeUndefined();
+            mocks.findNotesFeedPost.mockReset();
+        });
+
+        it('is not up to date once an agent edit merged after the post shows in the open dialog (#1603)', async () => {
+            state.feedPostId = 'post-1';
+            const updated = Date.parse('2026-12-04T13:00:00.000Z');
+            mocks.findNotesFeedPost.mockResolvedValue({ fileMetadata: { created: 1, updated, appData: { userDate: 1, content: { abstract: '' } } } });
+            const api = await mount();
+            await vi.waitFor(() => expect(api().disabledReason).toBe('Up to date'));
+
+            // The connector pass sets the note's modified to the agent's edit time (#1600), and the
+            // note list's live query re-renders the dialog with it
+            state.modified = new Date(updated + 60_000).toISOString();
+            await api.rerender();
+            expect(api().disabledReason).toBeUndefined();
+            expect(api().canPublish).toBe(true);
             mocks.findNotesFeedPost.mockReset();
         });
 

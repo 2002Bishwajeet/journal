@@ -98,6 +98,33 @@ test('public and posted: the link, its preview, and the post on the feed', async
   await shoot(app, 'public-posted');
 });
 
+test('private and posted: the feed lane stays in proportion with who can open the note (#1603)', async ({ app }) => {
+  await assertTestOrigin(app);
+  await serveSecurityContext(app, PEOPLE_KEYS, [BlogConfig.PublicChannelDrive]);
+  await app.setViewportSize(DESKTOP);
+  const title = `Lanes private posted ${Date.now()}`;
+  await createNote(app, { title, body: 'Only for me, and a copy for my followers.' });
+  const { docId } = (await app.evaluate(() => window.__journalE2E!.openNoteJSON()))!;
+  await app.evaluate((id) => window.__journalE2E!.seedFeedPost(id, 'lanes-private-post-id', 'A summary for my followers.'), docId);
+  await openShareDialog(app, title);
+  const dialog = shareDialog(app);
+  await expect(accessOption(app, 'Only you')).toBeChecked();
+  const feed = dialog.getByRole('region', { name: 'On your feed' });
+  await expect(feed).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Update on feed' })).toBeEnabled();
+  // The title shows once in the post card
+  await expect(feed.getByText(title, { exact: true })).toHaveCount(1);
+  const cover = feed.locator('img.object-cover');
+  if (await cover.count()) expect((await cover.boundingBox())!.height).toBeLessThanOrEqual(141);
+
+  // The feed lane is no taller than who can open the note plus the button row
+  const who = (await dialog.getByRole('region', { name: 'Who can open the note' }).boundingBox())!;
+  const right = (await feed.boundingBox())!;
+  const buttonRow = (await dialog.getByRole('button', { name: 'Update on feed' }).boundingBox())!;
+  expect(right.height).toBeLessThanOrEqual(who.height + buttonRow.height + 14);
+  await shoot(app, 'private-posted');
+});
+
 test('limits: a private note\'s readable copy, the grant for people and the feed\'s first-post permission', async ({ app }) => {
   await assertTestOrigin(app);
   await app.setViewportSize(DESKTOP);
