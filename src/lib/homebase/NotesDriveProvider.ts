@@ -619,8 +619,12 @@ export class NotesDriveProvider {
     }
 
     /** A payload as a Blob, read with its lastModified so the browser can't hand back a stale copy (#451). */
-    async readPayloadBlob(fileId: string, key: string, header: HomebaseFile<NoteFileContent> | null): Promise<Blob | null> {
-        const lastModified = header?.fileMetadata.payloads?.find((p) => p.key === key)?.lastModified;
+    async readPayloadBlob(
+        fileId: string,
+        key: string,
+        header: HomebaseFile<NoteFileContent> | null,
+        lastModified = header?.fileMetadata.payloads?.find((p) => p.key === key)?.lastModified
+    ): Promise<Blob | null> {
         const data = await getPayloadBytes(this.#dotYouClient, this.#drive, fileId, key, { decrypt: true, lastModified });
         return data ? new Blob([new Uint8Array(data.bytes)], { type: data.contentType }) : null;
     }
