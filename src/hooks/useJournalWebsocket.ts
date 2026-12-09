@@ -16,25 +16,11 @@ import {
 import type { SyncService } from '@/lib/homebase/SyncService';
 import type { NotificationType } from '@homebase-id/js-lib/core';
 import { WebSocketProcessQueue } from '@/lib/sync';
-import { isZkEnabled } from '@/lib/homebase/zk';
-import { useHasConnectorDrive } from '@/hooks/securityContext/useHasConnectorDrive';
+import { useJournalSocketDrives } from './useJournalSocketDrives';
 import { requestConnectorPass } from '@/lib/agent/connectorMirror';
 
 // Stable references to prevent useWebsocketSubscriber from re-subscribing
 const WS_NOTIFICATION_TYPES: NotificationType[] = ['fileAdded', 'fileModified', 'fileDeleted'];
-// Private notes (#1540): the zero-knowledge drive's events reach a device holding the app key.
-// The "no subscriptions" of a ZK drive is the drive's allowSubscriptions (followers' data
-// subscriptions); the app socket only needs Read on each drive it names (odin-core
-// EstablishConnectionOptions.ApplyTo), which the ZK sign-in that opts the identity in grants.
-// The connector drive (#1543), once the app may use it: an agent's write there starts a connector
-// pass, which takes the write in.
-// Indexed by zk + 2 * connector
-const WS_DRIVES = [
-    [JOURNAL_DRIVE],
-    [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE],
-    [JOURNAL_DRIVE, JOURNAL_CONNECTOR_DRIVE],
-    [JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, JOURNAL_CONNECTOR_DRIVE],
-];
 
 interface UseJournalWebsocketOptions {
     isEnabled: boolean;
@@ -162,13 +148,11 @@ export const useJournalWebsocket = ({ isEnabled, syncService, onReconnect }: Use
         }
     }, [onReconnect]);
 
-    const connector = useHasConnectorDrive();
-
     return useWebsocketSubscriber(
         isEnabled ? handleNotification : undefined,
         undefined,
         WS_NOTIFICATION_TYPES,
-        WS_DRIVES[Number(isZkEnabled()) + 2 * Number(connector)],
+        useJournalSocketDrives(),
         handleDisconnect,
         handleReconnect,
         'useJournalWebsocket'

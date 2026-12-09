@@ -3,11 +3,12 @@ import type { DotYouClient, NotificationType } from '@homebase-id/js-lib/core';
 import { AppPermissionType, getConnections } from '@homebase-id/js-lib/network';
 import { useDotYouClientContext } from '@/components/auth';
 import { PeerPushSubscriptionProvider } from '@/lib/homebase/PeerPushSubscriptionProvider';
-import { JOURNAL_DRIVE, JOURNAL_PEER_SUBSCRIPTION_ID } from '@/lib/homebase/config';
+import { JOURNAL_PEER_SUBSCRIPTION_ID } from '@/lib/homebase/config';
 import { httpStatus } from '@/lib/homebase/httpStatus';
 import { getAppState, saveAppState } from '@/lib/db/queries/appState';
 import { useSecurityContext } from './securityContext/useSecurityContext';
 import { useWebsocketSubscriber } from './useWebsocketSubscriber';
+import { useJournalSocketDrives } from './useJournalSocketDrives';
 
 export const PEER_PUSH_LAST_RUN_KEY = 'peer_push_last_run';
 export const PEER_PUSH_SUBSCRIBED_KEY = 'peer_push_subscribed';
@@ -17,8 +18,6 @@ const MAX_PARALLEL = 4;
 
 // Stable references so the websocket subscriber does not re-subscribe
 const CONNECTION_CHANGE_TYPES: NotificationType[] = ['connectionRequestAccepted', 'connectionFinalized'];
-// The app shares one socket, and js-lib refuses a second subscriber with other drives: use useJournalWebsocket's
-const CONNECTION_DRIVES = [JOURNAL_DRIVE];
 
 export async function getAllConnectionIds(client: DotYouClient): Promise<Set<string>> {
     const ids = new Set<string>();
@@ -128,12 +127,12 @@ export const usePeerPushSubscriptions = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [hasPushPermission, client]);
 
-    // A connection was added: run again now
+    // A connection was added: run again now. On the app's one socket, so with its drives (#1599)
     useWebsocketSubscriber(
         hasPushPermission ? onConnectionChange : undefined,
         undefined,
         CONNECTION_CHANGE_TYPES,
-        CONNECTION_DRIVES,
+        useJournalSocketDrives(),
         undefined,
         undefined,
         'usePeerPushSubscriptions'

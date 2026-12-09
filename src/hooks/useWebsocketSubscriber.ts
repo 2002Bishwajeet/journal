@@ -24,7 +24,8 @@ export const useWebsocketSubscriber = (
         | undefined,
     odinId: string | undefined,
     types: NotificationType[],
-    drives: TargetDrive[],
+    /** Undefined while not known yet: nothing is subscribed until then */
+    drives: TargetDrive[] | undefined,
     onDisconnect?: () => void,
     onReconnect?: () => void,
     refId?: string
@@ -81,6 +82,7 @@ export const useWebsocketSubscriber = (
             (dotYouClient.getType() !== ApiType.Owner && dotYouClient.getType() !== ApiType.App) ||
             !dotYouClient.getSharedSecret() ||
             !localHandler ||
+            !drives ||
             peerBlocked
         )
             return;
