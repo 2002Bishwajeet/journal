@@ -10,8 +10,10 @@ const VIEWPORTS = [
 ];
 
 async function shoot(part: Locator, name: string) {
-  await part.scrollIntoViewIfNeeded();
+  // On a phone the part is taller than the screen: scroll past each reveal in it once, so every one has run.
+  for (const reveal of await part.locator('[data-reveal]').all()) await reveal.scrollIntoViewIfNeeded();
   await expect(part.locator('[data-reveal]:not(.in)')).toHaveCount(0);
+  await part.scrollIntoViewIfNeeded();
   await part.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' });
 }
 
