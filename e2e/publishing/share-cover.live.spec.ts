@@ -154,8 +154,9 @@ test('a wide banner cover gets a whole-width 1200×630 card image, and the dialo
     await page.getByRole('button').filter({ hasText: title }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share' }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Link preview', { exact: true })).toBeVisible({ timeout: 15_000 });
-    const preview = dialog.locator('img[src^="blob:"]');
+    const card = dialog.getByRole('region', { name: 'Link preview' });
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    const preview = card.locator('img[src^="blob:"]');
     await expect.poll(() => preview.evaluate((img: HTMLImageElement) => (img.complete ? [img.naturalWidth, img.naturalHeight] : [0, 0])),
         { timeout: 60_000, message: 'the preview is the 1200×630 card image' }).toEqual([1200, 630]);
 

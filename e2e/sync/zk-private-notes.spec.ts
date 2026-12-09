@@ -96,8 +96,11 @@ test('a private note lives on the private drive, and only its public copy on the
   await app.getByTestId('note-row').filter({ hasText: title }).click({ button: 'right' });
   await app.getByRole('menuitem', { name: 'Share' }).click();
   const dialog = shareDialog(app);
+  await dialog.getByRole('radio', { name: 'Anyone with the link', exact: true }).check();
+  // #1593: the row says public means a readable copy of a private note
+  await expect(dialog.getByText('This is a private note, encrypted on your Homebase.', { exact: false })).toBeVisible();
   await dialog.getByRole('button', { name: 'Make Note Public' }).click();
-  await expect(dialog.getByRole('button', { name: 'Stop sharing (make private)' })).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByRole('textbox', { name: 'Public link' })).toBeVisible({ timeout: 30_000 });
   const published = drivesWritten(1);
   expect(published[0]).toBe('PATCH private/zk-note');
   expect(published).toContain('POST journal');
@@ -117,8 +120,9 @@ test('a private note lives on the private drive, and only its public copy on the
   const beforePrivate = writes.length;
   await app.getByTestId('note-row').filter({ hasText: title }).click({ button: 'right' });
   await app.getByRole('menuitem', { name: 'Share' }).click();
-  await dialog.getByRole('button', { name: 'Stop sharing (make private)' }).click();
-  await expect(dialog.getByRole('button', { name: 'Make Note Public' })).toBeVisible({ timeout: 30_000 });
+  await dialog.getByRole('radio', { name: 'Only you', exact: true }).check();
+  await dialog.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+  await expect(dialog.getByText('Only you can open')).toBeVisible({ timeout: 30_000 });
   expect(drivesWritten(beforePrivate)).toEqual(['PATCH private/zk-note', 'POST journal/public-copy/delete']);
   expect(writes.filter((w) => w.alias === JOURNAL && w.method === 'POST' && w.path === '')).toHaveLength(1);
 });

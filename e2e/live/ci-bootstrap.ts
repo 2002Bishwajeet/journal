@@ -260,6 +260,9 @@ async function grantCollaborationPermissions(page: Page, identity: string, find:
     const dialog = page.getByRole('dialog', { name: 'Share Note' });
     const option = dialog.getByRole('option').filter({ hasText: find });
     await consentUntil(page, identity, appOrigin, async () => {
+        // The search shows once the People lane is picked (#1593)
+        const people = dialog.getByRole('radio', { name: 'People you choose', exact: true });
+        if ((await people.isVisible()) && (await people.isEnabled())) await people.check();
         const search = dialog.getByLabel('Add people or circles');
         if (!(await search.isVisible())) return false;
         await search.fill(find);

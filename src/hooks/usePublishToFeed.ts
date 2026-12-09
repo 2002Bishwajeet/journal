@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { useIsMutating, useMutation } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
 import { useMissingPermissions } from '@/hooks/auth/useMissingPermissions';
@@ -10,6 +10,7 @@ import { flushToIndexedDb, getSearchIndexEntry, getSyncRecord, updateSearchIndex
 import { JOURNAL_APP_ID } from '@/lib/homebase/config';
 import { bakeImageEdits } from '@/lib/share/bakeImageEdits';
 import { FEED_DRIVE_REQUEST, publishNoteToFeed } from '@/lib/share/publishNoteToFeed';
+import { feedPostUrl, findNotesFeedPost, removeFeedPost } from '@/lib/share/feedArticle';
 import { noteDrive } from '@/lib/homebase/noteDrive';
 import { collaborateReturnUrl } from '@/lib/share/shareAccess';
 import { noteShareUrl } from '@/lib/share/sharedFolder';
@@ -51,6 +52,9 @@ const writePending = (noteId: string | null) => {
  * goes to the Homebase consent page, which returns to this dialog, and the publish goes on once
  * the grant shows in the security context. Declined, nothing is published and the dialog says so;
  * the next press asks again.
+ *
+ * Remove from feed (#1593) deletes the post and leaves `feedPostId` empty: an empty id, unlike a
+ * missing one, reaches the other devices (a missing one is kept there, #1414).
  */
 export function usePublishToFeed(noteId: string) {
     const dotYouClient = useDotYouClientContext();
@@ -72,6 +76,14 @@ export function usePublishToFeed(noteId: string) {
     const permissionKnown = security.isFetchedAfterMount && !security.isFetching && !!security.data;
     // Back from the consent page without the grant: nothing was published. A press asks again.
     const permissionDeclined = fromConsent && permissionKnown && !!missing;
+    // When the post went up, for "Posted 4 Dec."; unknown offline or while it loads
+    const post = useQuery({
+        queryKey: ['feedPost', noteId, feedPostId],
+        queryFn: () => findNotesFeedPost(dotYouClient, noteId, feedPostId),
+        enabled: !!feedPostId,
+        retry: false,
+    });
+    const postedAt = feedPostId ? post.data?.fileMetadata.appData.userDate ?? post.data?.fileMetadata.created : undefined;
 
     const saveToNote = async (patch: Pick<DocumentMetadata, 'feedPostId' | 'feedSummary'>) => {
         const current = await getSearchIndexEntry(noteId);
@@ -123,6 +135,18 @@ export function usePublishToFeed(noteId: string) {
     });
     const isPublishing = useIsMutating({ mutationKey }) > 0;
 
+    const removing = useMutation({
+        mutationFn: async () => {
+            if (feedPostId) await removeFeedPost(dotYouClient, noteId, feedPostId);
+            await saveToNote({ feedPostId: '', feedSummary: undefined });
+        },
+        onSuccess: () => toast.success('Removed from your feed'),
+        onError: (err) => {
+            console.error('Failed to remove the post from the feed:', err);
+            toast.error('Failed to remove from your feed');
+        },
+    });
+
     /** Publishes with `summaryText`, the Summary field as it is now, saving it on the note first. */
     const publish = async (summaryText: string) => {
         if (!permissionKnown || isPublishing) return;
@@ -152,5 +176,19 @@ export function usePublishToFeed(noteId: string) {
     });
     useEffect(() => resume(), [permissionKnown, noteId]);
 
-    return { publish, summary, saveSummary, isPublishing, isPublished: !!feedPostId, canPublish: permissionKnown && !isPublishing, permissionDeclined };
+    return {
+        publish,
+        summary,
+        saveSummary,
+        isPublishing,
+        isPublished: !!feedPostId,
+        postUrl: feedPostId ? feedPostUrl(dotYouClient.getHostIdentity(), feedPostId) : undefined,
+        postedAt,
+        canPublish: permissionKnown && !isPublishing && !removing.isPending,
+        // The first press goes to the consent page
+        needsPermission: permissionKnown && !!missing,
+        permissionDeclined,
+        remove: () => removing.mutateAsync().catch(() => undefined),
+        isRemoving: removing.isPending,
+    };
 }

@@ -5,8 +5,8 @@ import { foldersNav, inBothThemes, openSettingsSection } from '../support/action
 
 // #1289: iPhone Duo. The outer display (466x678) is a phone; the inner one (669x951) is a small
 // tablet with the list and the note side by side. On both, search is the full-screen sheet with
-// no keyboard hints and no block source in its snippets, the share sheet's link card spans the
-// sheet with its picture filled, and the tags are not cut off. Touch, @3x, light and dark.
+// no keyboard hints and no block source in its snippets, the share sheet's feed spans the
+// sheet, and the tags are not cut off. Touch, @3x, light and dark.
 
 const OUTER = { width: 466, height: 678 };
 const INNER = { width: 669, height: 951 };
@@ -129,16 +129,14 @@ async function checkShare(page: Page) {
   await menu.getByRole('menuitem', { name: 'Share…', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Share Note' });
   await expect(sheet).toBeVisible();
-  await expect.poll(async () => (await sheet.boundingBox())?.y).toBe(0);
+  await settle(page);
 
-  // The card spans the sheet's body, and its picture area shows a loaded image.
-  const preview = sheet.getByRole('region', { name: 'Link preview' });
-  const card = (await preview.boundingBox())!;
+  // A bottom sheet the width of the screen (#1593): the feed spans its body, and nothing is wider.
   const body = (await sheet.boundingBox())!;
-  expect(card.width).toBeGreaterThanOrEqual(body.width - 2 * 24 - 1);
-  const picture = preview.locator('img').first();
-  await expect(picture).toBeVisible();
-  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  expect(body.width).toBeCloseTo(page.viewportSize()!.width, 0);
+  expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const feed = (await sheet.getByRole('region', { name: 'Your feed' }).boundingBox())!;
+  expect(feed.width).toBeGreaterThanOrEqual(body.width - 2 * 24 - 1);
   await shots(page, 'share');
   await page.goBack();
   await expect(sheet).toBeHidden();

@@ -13,6 +13,7 @@ import {
     BlogConfig,
     getPostByGlobalTransitId,
     readingTimeOf,
+    removePost,
     savePost,
     toStoredArticleBody,
     type Article,
@@ -162,6 +163,23 @@ export type SourcedArticle = Article & { sourceNote?: string };
 export const sourceNoteMarker = (noteId: string) => hashGuidId(noteId, 'journal-feed-post');
 
 /**
+ * Note `noteId`'s post `feedPostId` on the public channel: null when it was deleted on the feed,
+ * or when another note published it (a `feedPostId` an agent set).
+ */
+export async function findNotesFeedPost(client: DotYouClient, noteId: string, feedPostId: string | undefined): Promise<HomebaseFile<SourcedArticle> | null> {
+    const found = feedPostId ? await getPostByGlobalTransitId<SourcedArticle>(client, BlogConfig.PublicChannelId, feedPostId) : null;
+    const sourceNote = await sourceNoteMarker(noteId);
+    // Only a post this note published, or one from before posts named their note
+    return found && (found.fileMetadata.appData.content.sourceNote ?? sourceNote) === sourceNote ? found : null;
+}
+
+/** Deletes note `noteId`'s post from the public channel (#1593); a post already gone, or another note's, is left alone. */
+export async function removeFeedPost(client: DotYouClient, noteId: string, feedPostId: string): Promise<void> {
+    const post = await findNotesFeedPost(client, noteId, feedPostId);
+    if (post) await removePost(client, post, BlogConfig.PublicChannelId);
+}
+
+/**
  * Publishes note `noteId`'s article on the public channel and returns the post's global transit
  * id. With `feedPostId` (the post published before) it updates that post, replacing its payloads;
  * a post deleted on the feed meanwhile, or one another note published (a `feedPostId` an agent
@@ -169,10 +187,8 @@ export const sourceNoteMarker = (noteId: string) => hashGuidId(noteId, 'journal-
  */
 export async function saveFeedPost(client: DotYouClient, article: BuiltFeedArticle, noteId: string, feedPostId?: string): Promise<string> {
     const channelId = BlogConfig.PublicChannelId;
-    const found = feedPostId ? await getPostByGlobalTransitId<SourcedArticle>(client, channelId, feedPostId) : null;
+    const existing = await findNotesFeedPost(client, noteId, feedPostId);
     const sourceNote = await sourceNoteMarker(noteId);
-    // Only a post this note published, or one from before posts named their note
-    const existing = found && (found.fileMetadata.appData.content.sourceNote ?? sourceNote) === sourceNote ? found : null;
 
     let file: HomebaseFile<Article> | NewHomebaseFile<Article>;
     if (existing) {

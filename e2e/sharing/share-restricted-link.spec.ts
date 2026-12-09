@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { activeTitleInput, createNote, screenshotInBothThemes } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { addToShare, openShareDialog, shareDialog } from '../support/shareDialog';
+import { accessOption, addToShare, openShareDialog, shareDialog } from '../support/shareDialog';
 
 // #1002: one link for a note, whatever its general access. The share route picks its page
 // from the guest read's status: a 403 (the note exists, this viewer can't read it) is
@@ -142,8 +142,7 @@ test('the Share dialog copies a restricted note\'s link, and a viewer who has th
 
   await openShareDialog(app, title);
   const dialog = shareDialog(app);
-  const copyLink = dialog.getByRole('button', { name: 'Copy link' });
-  const help = dialog.getByText('Only people with access can open this link.');
+  const copyLink = dialog.getByRole('button', { name: 'Copy link for them' });
   const shots = async (state: string) => {
     for (const [viewport, size] of [['1280', { width: 1280, height: 800 }], ['393', { width: 393, height: 852 }]] as const) {
       await app.setViewportSize(size);
@@ -154,14 +153,14 @@ test('the Share dialog copies a restricted note\'s link, and a viewer who has th
   };
 
   // Only the owner has access: a link no one else can open is no use, so there is none to copy.
-  await expect(dialog.getByText('Restricted (only people with access)')).toBeVisible();
+  await accessOption(app, 'People you choose').check();
+  await expect(dialog.getByRole('list', { name: 'People with access' })).toContainText('Owner');
   await expect(copyLink).toHaveCount(0);
-  await expect(help).toHaveCount(0);
   await shots('restricted-owner-only');
 
-  // Shared with one person (a stubbed connection): the link and its help appear.
+  // Shared with one person (a stubbed connection): the link appears.
   await addToShare(app, CONNECTION);
-  await expect(help).toBeVisible();
+  await expect(copyLink).toBeVisible();
   await shots('restricted-shared-with-one-person');
   await copyLink.click();
   await expect(dialog.getByRole('button', { name: 'Copied' })).toBeVisible();

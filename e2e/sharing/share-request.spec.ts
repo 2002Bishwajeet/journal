@@ -71,7 +71,7 @@ test('a share request shows on the note, loads into the Share dialog, and Declin
   const publicNotice = app.getByRole('status').filter({ hasText: 'Claude Code asks to make this note public.' });
   await expect(publicNotice).toBeVisible();
   await publicNotice.getByRole('button', { name: 'Review' }).click();
-  await expect(dialog.getByText('To agree, use Make public under General access.')).toBeVisible();
+  await expect(dialog.getByText('To agree, press Make Note Public.')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Make Note Public' })).toBeVisible();
   await app.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

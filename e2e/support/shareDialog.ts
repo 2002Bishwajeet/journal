@@ -2,9 +2,14 @@ import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { assertTestOrigin } from './origin-guard';
 
-// The note's Share dialog (#682): people and circles with a role, and the public link.
+// The note's Share dialog (#682, #1593): who can open the note (only you, people and circles
+// with a role, or anyone with the link), and the note's post on your feed.
 
 export const shareDialog = (page: Page) => page.getByRole('dialog', { name: 'Share Note' });
+
+/** A row of "Who can open the note". Checking another row than the current one only opens it: its button switches. */
+export const accessOption = (page: Page, name: 'Only you' | 'People you choose' | 'Anyone with the link') =>
+    shareDialog(page).getByRole('radio', { name, exact: true });
 
 /** The role menu of a row in "People with access": a circle's name or a person's identity. */
 export const shareRole = (page: Page, name: string) => shareDialog(page).getByLabel(`Role for ${name}`, { exact: true });
@@ -24,6 +29,7 @@ export async function openShareDialog(page: Page, title: string): Promise<void> 
  */
 export async function addToShare(page: Page, query: string, role?: 'Viewer' | 'Editor'): Promise<void> {
     const dialog = shareDialog(page);
+    await accessOption(page, 'People you choose').check();
     const field = dialog.getByLabel('Add people or circles');
     await field.fill(query);
     // The circles and connections load from the owner's server
@@ -41,14 +47,15 @@ export async function saveShare(page: Page): Promise<void> {
     if (await readOnly.isVisible()) await readOnly.getByRole('button', { name: 'Done' }).click();
 }
 
-/** Stops sharing the note with everyone, from its Share dialog (one confirm). */
+/** Stops sharing the note with everyone, from Only you in its Share dialog (one confirm). */
 export async function stopSharing(page: Page, title: string): Promise<void> {
     await openShareDialog(page, title);
+    await accessOption(page, 'Only you').check();
     await shareDialog(page).getByRole('button', { name: 'Stop sharing', exact: true }).click();
     const confirm = page.getByRole('dialog', { name: 'Stop sharing?' });
     await confirm.getByRole('button', { name: 'Stop sharing', exact: true }).click();
     await expect(confirm).toBeHidden();
-    // The footer's Stop sharing goes once the note is no longer shared
+    // The row's Stop sharing goes once the note is no longer shared
     await expect(shareDialog(page).getByRole('button', { name: 'Stop sharing', exact: true })).toHaveCount(0, { timeout: 30_000 });
     // The dialog ignores Escape until the save that stopped sharing has finished
     await expect(async () => {

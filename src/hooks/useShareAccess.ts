@@ -158,6 +158,8 @@ export function useShareAccess(noteId: string, enabled: boolean) {
         add,
         setRole,
         remove,
+        /** Drops the changes not saved. */
+        discard: () => setDraft(null),
         save,
         stopSharing,
     };

@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
 const mocks = vi.hoisted(() => ({
     saveFeedPost: vi.fn(),
     buildFeedArticle: vi.fn(),
+    removeFeedPost: vi.fn(async () => {}),
+    findNotesFeedPost: vi.fn(async (): Promise<unknown> => null),
     updateSearchIndexMetadata: vi.fn(async (_id: string, _title: string, metadata: { feedSummary?: string }) => {
         state.feedSummary = metadata.feedSummary;
     }),
@@ -50,7 +52,13 @@ vi.mock('@homebase-id/js-lib/core', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@homebase-id/js-lib/core')>()),
     getFileHeader: vi.fn(async () => null),
 }));
-vi.mock('@/lib/share/feedArticle', () => ({ buildFeedArticle: mocks.buildFeedArticle, saveFeedPost: mocks.saveFeedPost }));
+vi.mock('@/lib/share/feedArticle', () => ({
+    buildFeedArticle: mocks.buildFeedArticle,
+    saveFeedPost: mocks.saveFeedPost,
+    removeFeedPost: mocks.removeFeedPost,
+    findNotesFeedPost: mocks.findNotesFeedPost,
+    feedPostUrl: (identity: string, id: string) => `https://${identity}/posts/public-posts/${id}`,
+}));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
 
 import { FEED_CONSENT_PENDING_KEY, FEED_PERMISSION_MESSAGE, usePublishToFeed } from '@/hooks/usePublishToFeed';
@@ -247,5 +255,49 @@ describe('usePublishToFeed', () => {
         await act(async () => {});
 
         expect(mocks.buildFeedArticle).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Written before asking.' }));
+    });
+
+    describe('Remove from feed (#1593)', () => {
+        it('deletes the post and leaves the note with an empty feedPostId and no summary', async () => {
+            state.feedPostId = 'post-1';
+            state.feedSummary = 'Saved before.';
+            const api = await mount();
+            await act(() => api().remove());
+
+            expect(mocks.removeFeedPost).toHaveBeenCalledWith(expect.anything(), 'note-1', 'post-1');
+            const metadata = mocks.updateSearchIndexMetadata.mock.calls[0][2] as Record<string, unknown>;
+            expect(metadata.feedPostId).toBe('');
+            expect(metadata.feedSummary).toBeUndefined();
+            expect(mocks.toastSuccess).toHaveBeenCalledWith('Removed from your feed');
+        });
+
+        it('keeps the note on the feed when the post could not be deleted', async () => {
+            state.feedPostId = 'post-1';
+            mocks.removeFeedPost.mockRejectedValueOnce(new Error('403'));
+            const api = await mount();
+            await act(() => api().remove());
+
+            expect(mocks.updateSearchIndexMetadata).not.toHaveBeenCalled();
+            expect(mocks.toastError).toHaveBeenCalledWith('Failed to remove from your feed');
+            expect(api().isRemoving).toBe(false);
+        });
+
+        it('reads when the post went up, and links to it', async () => {
+            state.feedPostId = 'post-1';
+            mocks.findNotesFeedPost.mockResolvedValueOnce({ fileMetadata: { created: 1, appData: { userDate: 1764806400000 } } });
+            const api = await mount();
+
+            await vi.waitFor(() => expect(api().postedAt).toBe(1764806400000));
+            expect(api().postUrl).toBe('https://me.dotyou.cloud/posts/public-posts/post-1');
+        });
+
+        it('treats an emptied feedPostId as not on the feed', async () => {
+            state.feedPostId = '';
+            const api = await mount();
+
+            expect(api().isPublished).toBe(false);
+            expect(api().postUrl).toBeUndefined();
+            expect(mocks.findNotesFeedPost).not.toHaveBeenCalled();
+        });
     });
 });

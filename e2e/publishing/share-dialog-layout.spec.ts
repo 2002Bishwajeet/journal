@@ -3,10 +3,9 @@ import { test, expect } from '../fixtures';
 import { createNote, inBothThemes, selectFolder } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
 
-// #443: Share is a roomy surface. A wide two-column dialog on desktop, a
-// full-screen sheet on phones, and Export lives in the note menu instead.
-// Hermetic, so this is the private state (the notice and Make Note Public);
-// the public state is covered by the live tier.
+// #443, #1593: Share is a roomy surface. A wide dialog on desktop with who can open the note
+// beside your feed, a bottom sheet on phones with the two one under the other, and Export
+// lives in the note menu instead. Hermetic, so this is the private state.
 
 const DESKTOP = { width: 1280, height: 720 } as const;
 const MOBILE = { width: 390, height: 844 } as const;
@@ -22,7 +21,7 @@ async function shoot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 }
 
-test('desktop: a wide dialog with the link preview beside the controls', async ({ app }) => {
+test('desktop: a wide dialog with your feed beside who can open the note', async ({ app }) => {
   await assertTestOrigin(app);
   await app.setViewportSize(DESKTOP);
   const title = `Share layout ${Date.now()}`;
@@ -34,26 +33,27 @@ test('desktop: a wide dialog with the link preview beside the controls', async (
 
   const dialog = app.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('Link preview', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('region', { name: 'Link preview' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Make Note Public' })).toBeVisible();
+  const who = dialog.getByRole('heading', { name: 'Who can open the note' });
+  const feed = dialog.getByRole('heading', { name: 'Your feed' });
+  await expect(who).toBeVisible();
+  await expect(feed).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Publish to feed' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Export to Markdown' })).toHaveCount(0);
 
   const box = (await dialog.boundingBox())!;
-  expect(box.width).toBeGreaterThanOrEqual(880);
+  expect(box.width).toBeGreaterThanOrEqual(860);
   expect(box.height).toBeLessThanOrEqual(DESKTOP.height);
 
-  // The preview sits to the right of the controls, at about the size chat apps render it.
-  const makePublic = (await dialog.getByRole('button', { name: 'Make Note Public' }).boundingBox())!;
-  const preview = (await dialog.locator('img[src="/logo.webp"]').boundingBox())!;
-  expect(preview.x).toBeGreaterThan(makePublic.x + makePublic.width);
-  const card = (await dialog.locator('div.rounded-lg.border').filter({ has: app.locator('img[src="/logo.webp"]') }).boundingBox())!;
-  expect(card.width).toBeGreaterThanOrEqual(480);
+  // The feed sits to the right of who can open the note, both on the first screen
+  const whoBox = (await who.boundingBox())!;
+  const feedBox = (await feed.boundingBox())!;
+  expect(feedBox.x).toBeGreaterThan(whoBox.x + whoBox.width);
+  expect(Math.abs(feedBox.y - whoBox.y)).toBeLessThan(4);
 
   await inBothThemes(app, (theme) => shoot(app, `private-${theme}-1280`));
 });
 
-test('mobile: a full-screen sheet in one column', async ({ app }) => {
+test('mobile: a bottom sheet in one column, with Publish next to Done', async ({ app }) => {
   await assertTestOrigin(app);
   await app.setViewportSize(DESKTOP);
   const title = `Share sheet ${Date.now()}`;
@@ -69,24 +69,25 @@ test('mobile: a full-screen sheet in one column', async ({ app }) => {
 
   const dialog = app.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('Link preview', { exact: true })).toBeVisible();
-  // The sheet keeps the preview's region (#979)
-  await expect(dialog.getByRole('region', { name: 'Link preview' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Export to Markdown' })).toHaveCount(0);
 
-  // The dialog zooms in from 95%; measure only once the open animation has finished.
+  // The sheet slides up; measure only once the open animation has finished.
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 
   const box = (await dialog.boundingBox())!;
   expect(box.width).toBeCloseTo(MOBILE.width, 0);
-  expect(box.height).toBeCloseTo(MOBILE.height, 0);
+  expect(box.y + box.height).toBeCloseTo(MOBILE.height, 0);
   const overflow = await dialog.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
   expect(overflow.scroll).toBeLessThanOrEqual(overflow.client);
 
-  // One column: the preview is stacked above the controls, and the close button is reachable.
-  const heading = (await dialog.getByText('Link preview', { exact: true }).boundingBox())!;
-  const makePublic = (await dialog.getByRole('button', { name: 'Make Note Public' }).boundingBox())!;
-  expect(makePublic.y).toBeGreaterThan(heading.y);
+  // One column: your feed under who can open the note, Publish in the footer beside Done, 44px tall.
+  const who = (await dialog.getByRole('heading', { name: 'Who can open the note' }).boundingBox())!;
+  const feed = (await dialog.getByRole('heading', { name: 'Your feed' }).boundingBox())!;
+  expect(feed.y).toBeGreaterThan(who.y);
+  const done = (await dialog.getByRole('button', { name: 'Done' }).boundingBox())!;
+  const publish = (await dialog.getByRole('button', { name: 'Publish to feed' }).boundingBox())!;
+  expect(Math.abs(publish.y - done.y)).toBeLessThan(2);
+  expect(publish.height).toBeGreaterThanOrEqual(44);
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
 
   await inBothThemes(app, (theme) => shoot(app, `private-${theme}-390`));
