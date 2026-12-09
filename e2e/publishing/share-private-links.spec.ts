@@ -20,6 +20,7 @@ test('making a note public that links to a private note lists it first', async (
   await app.getByRole('button').filter({ hasText: source }).first().click({ button: 'right' });
   await app.getByRole('menuitem', { name: 'Share' }).click();
   const dialog = app.getByRole('dialog');
+  await dialog.getByRole('radio', { name: 'Anyone with the link', exact: true }).check();
   await dialog.getByRole('button', { name: 'Make Note Public' }).click();
 
   await expect(dialog.getByText('This note links to 1 private note.')).toBeVisible();

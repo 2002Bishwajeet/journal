@@ -20,7 +20,7 @@ async function openShareDialog(page: Page, title: string) {
     await page.getByRole('button').filter({ hasText: title }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share' }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText('Link preview', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole('region', { name: 'Link preview' })).toBeVisible({ timeout: 15_000 });
     return dialog;
 }
 
@@ -65,7 +65,8 @@ test('share dialog link card: preview, custom description, indexing (#222)', asy
         await expect(preview).toContainText(title);
         await expect(preview).toContainText(firstParagraph);
 
-        // Custom description, saved on blur.
+        // Custom description (under Edit link preview, #1593), saved on blur.
+        await dialog.getByRole('button', { name: 'Edit link preview' }).click();
         const description = dialog.getByLabel('Description', { exact: true });
         await expect(description).toHaveAttribute('placeholder', firstParagraph);
         await description.fill(custom);
@@ -93,7 +94,8 @@ test('share dialog link card: preview, custom description, indexing (#222)', asy
         expect.soft(widths.scroll, 'no horizontal scroll in the dialog at 375px').toBeLessThanOrEqual(widths.client);
         await screenshot(page, testInfo, 'share-card-375-custom');
 
-        // "Use first paragraph" clears the custom text.
+        // "Use first paragraph" clears the custom text. The phone sheet opens closed: Edit link preview again.
+        await dialog.getByRole('button', { name: 'Edit link preview' }).click();
         await dialog.getByRole('button', { name: 'Use first paragraph' }).click();
         await expect(description).toHaveValue('');
         await expect(preview).toContainText(firstParagraph);

@@ -212,3 +212,24 @@ describe('a push version conflict keeps the server feedPostId (#1414)', () => {
         expect(uploaded(1).feedPostId).toBe('feed-post-2');
     });
 });
+
+// #1593: Remove from feed leaves the id empty rather than missing, so it is not kept as a lost one
+describe('an emptied feedPostId (Remove from feed) wins', () => {
+    it('is written over the id here', async () => {
+        await upsertSearchIndex({ docId: NOTE_ID, title: 'Trip report', plainTextContent: '', metadata: PUBLISHED });
+
+        await updateSearchIndexMetadata(NOTE_ID, 'Trip report', { ...PUBLISHED, feedPostId: '' });
+
+        expect((await getSearchIndexEntry(NOTE_ID))?.metadata.feedPostId).toBe('');
+    });
+
+    it('reaches another device: a pull of the emptied id clears the one there and pushes nothing back', async () => {
+        await seed(PUBLISHED, 'synced');
+        mockDsr.mockResolvedValue({ title: 'Trip report', tags: [], excludeFromAI: false, feedPostId: '' });
+
+        await new SyncService(fakeClient, fakeOnline).handleRemoteNote(header('v2'));
+
+        expect((await getSearchIndexEntry(NOTE_ID))?.metadata.feedPostId).toBe('');
+        expect((await getSyncRecord(NOTE_ID))?.syncStatus).toBe('synced');
+    });
+});

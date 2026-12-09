@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { useIsMutating, useMutation } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
 import { useMissingPermissions } from '@/hooks/auth/useMissingPermissions';
@@ -10,6 +10,7 @@ import { flushToIndexedDb, getSearchIndexEntry, getSyncRecord, updateSearchIndex
 import { JOURNAL_APP_ID } from '@/lib/homebase/config';
 import { bakeImageEdits } from '@/lib/share/bakeImageEdits';
 import { FEED_DRIVE_REQUEST, publishNoteToFeed } from '@/lib/share/publishNoteToFeed';
+import { feedPostUrl, findNotesFeedPost, removeFeedPost } from '@/lib/share/feedArticle';
 import { noteDrive } from '@/lib/homebase/noteDrive';
 import { collaborateReturnUrl } from '@/lib/share/shareAccess';
 import { noteShareUrl } from '@/lib/share/sharedFolder';
@@ -51,12 +52,16 @@ const writePending = (noteId: string | null) => {
  * goes to the Homebase consent page, which returns to this dialog, and the publish goes on once
  * the grant shows in the security context. Declined, nothing is published and the dialog says so;
  * the next press asks again.
+ *
+ * Remove from feed (#1593) deletes the post and leaves `feedPostId` empty: an empty id, unlike a
+ * missing one, reaches the other devices (a missing one is kept there, #1414).
  */
 export function usePublishToFeed(noteId: string) {
     const dotYouClient = useDotYouClientContext();
     const { get } = useNotes();
     const { syncNote } = useSyncService();
     const security = useSecurityContext().fetch;
+    const queryClient = useQueryClient();
     // After a permission grant the app reopens the share dialog from this URL
     const missing = useMissingPermissions({
         appId: JOURNAL_APP_ID, drives: [FEED_DRIVE_REQUEST], permissions: [], returnUrl: collaborateReturnUrl(noteId),
@@ -68,10 +73,26 @@ export function usePublishToFeed(noteId: string) {
     const metadata = notes?.find((n) => n.docId === noteId)?.metadata;
     const feedPostId = metadata?.feedPostId;
     const summary = metadata?.feedSummary ?? '';
+    // Whether the Summary field as typed, before it is saved, matches the post's. A boolean, so
+    // typing re-renders the dialog only when it flips.
+    const [typedMatches, setTypedMatches] = useState<boolean>();
     // The context persisted before the consent page predates the grant: wait for this mount's fetch
     const permissionKnown = security.isFetchedAfterMount && !security.isFetching && !!security.data;
     // Back from the consent page without the grant: nothing was published. A press asks again.
     const permissionDeclined = fromConsent && permissionKnown && !!missing;
+    // When the post went up, for "Posted 4 Dec."; unknown offline or while it loads
+    const post = useQuery({
+        queryKey: ['feedPost', noteId, feedPostId],
+        queryFn: () => findNotesFeedPost(dotYouClient, noteId, feedPostId),
+        enabled: !!feedPostId,
+        retry: false,
+    });
+    const postedAt = post.data?.fileMetadata.appData.userDate ?? post.data?.fileMetadata.created;
+    const abstract = post.data?.fileMetadata.appData.content.abstract ?? '';
+    // Posted, and nothing changed since: no edit after the post's last update, and the same summary
+    const upToDate = !!post.data
+        && Date.parse(metadata?.timestamps.modified ?? '') <= post.data.fileMetadata.updated
+        && (typedMatches ?? summary.trim() === abstract);
 
     const saveToNote = async (patch: Pick<DocumentMetadata, 'feedPostId' | 'feedSummary'>) => {
         const current = await getSearchIndexEntry(noteId);
@@ -85,6 +106,8 @@ export function usePublishToFeed(noteId: string) {
     const saveSummary = async (text: string) => {
         const feedSummary = text.trim() || undefined;
         if (feedSummary !== metadata?.feedSummary) await saveToNote({ feedSummary });
+        // Saved: the note's summary is the typed one now
+        setTypedMatches(undefined);
     };
 
     // Keyed by note, so a Share dialog reopened mid-publish can't start a second post
@@ -115,13 +138,34 @@ export function usePublishToFeed(noteId: string) {
             return postId === feedPostId;
         },
         // From the result, not the render: the post id is saved before this runs
-        onSuccess: (updated) => toast.success(updated ? 'Updated on your feed' : 'Published to your feed'),
+        onSuccess: (updated) => {
+            toast.success(updated ? 'Updated on your feed' : 'Published to your feed');
+            void queryClient.invalidateQueries({ queryKey: ['feedPost', noteId] });
+        },
         onError: (err) => {
             console.error('Failed to publish to the feed:', err);
             toast.error('Failed to publish to your feed');
         },
     });
     const isPublishing = useIsMutating({ mutationKey }) > 0;
+
+    const removing = useMutation({
+        mutationFn: async () => {
+            if (feedPostId) await removeFeedPost(dotYouClient, noteId, feedPostId);
+            await saveToNote({ feedPostId: '', feedSummary: undefined });
+        },
+        onSuccess: () => toast.success('Removed from your feed'),
+        onError: (err) => {
+            console.error('Failed to remove the post from the feed:', err);
+            toast.error('Failed to remove from your feed');
+        },
+    });
+
+    // Why the button is off, shown under it: never a bare faded button
+    const disabledReason = removing.isPending ? 'Removing from your feed…'
+        : !permissionKnown ? (security.isError ? "Can't reach your Homebase" : 'Checking feed access…')
+        : upToDate ? 'Up to date'
+        : undefined;
 
     /** Publishes with `summaryText`, the Summary field as it is now, saving it on the note first. */
     const publish = async (summaryText: string) => {
@@ -152,5 +196,21 @@ export function usePublishToFeed(noteId: string) {
     });
     useEffect(() => resume(), [permissionKnown, noteId]);
 
-    return { publish, summary, saveSummary, isPublishing, isPublished: !!feedPostId, canPublish: permissionKnown && !isPublishing, permissionDeclined };
+    return {
+        publish,
+        summary,
+        onSummaryInput: (text: string) => setTypedMatches(text.trim() === abstract),
+        saveSummary,
+        isPublishing,
+        isPublished: !!feedPostId,
+        postUrl: feedPostId ? feedPostUrl(dotYouClient.getHostIdentity(), feedPostId) : undefined,
+        postedAt,
+        disabledReason,
+        canPublish: !isPublishing && !disabledReason,
+        // The first press goes to the consent page
+        needsPermission: permissionKnown && !!missing,
+        permissionDeclined,
+        remove: () => removing.mutateAsync().catch(() => undefined),
+        isRemoving: removing.isPending,
+    };
 }

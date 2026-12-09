@@ -3,7 +3,7 @@ import { test, expect } from '../fixtures';
 import { createFolder, foldersNav, screenshotInBothThemes, typeInEditor, activeEditor, activeTitleInput, openNote } from '../support/actions';
 import { withMobilePage } from '../support/mobile';
 
-// #824: Share Note, Share Folder and Version history are full sheets on a phone. Their
+// #824: Share Folder and Version history are full sheets on a phone, Share Note a bottom sheet (#1593). Their
 // header clears the status bar, the close button is 44 px, and the primary button sits
 // above the home indicator. Back closes them. (Mark as Collaborative is part of Share Note
 // since #682.) The notch is a CDP safe-area override, so these run in Chromium only.
@@ -37,11 +37,19 @@ async function openRowMenuItem(page: Page, name: string) {
   await menu.getByRole('menuitem', { name, exact: true }).click();
 }
 
-async function expectSheet(page: Page, name: string, primary?: string) {
+// The sheet slides in over 300 ms. A full sheet: wait until its top edge reaches 0 (its
+// animations can be cancelled when the dialog turns back into a sheet, so their
+// `finished` promises reject). A bottom sheet: wait for its animations to finish.
+async function settle(page: Page, name: string, full: boolean) {
+  const sheet = page.getByRole('dialog', { name });
+  if (full) await expect.poll(async () => (await sheet.boundingBox())?.y).toBe(0);
+  else await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+}
+
+async function expectSheet(page: Page, name: string, primary?: string, full = true) {
   const sheet = page.getByRole('dialog', { name });
   await expect(sheet).toBeVisible();
-  // The sheet slides in over 300 ms; wait until its top edge stops moving.
-  await expect.poll(async () => (await sheet.boundingBox())?.y).toBe(0);
+  await settle(page, name, full);
   const title = (await sheet.getByRole('heading', { name }).boundingBox())!;
   expect(title.y).toBeGreaterThanOrEqual(TOP_INSET);
   const close = (await sheet.getByRole('button', { name: 'Close', exact: true }).boundingBox())!;
@@ -55,7 +63,7 @@ async function expectSheet(page: Page, name: string, primary?: string) {
 
 // The sheet at 390 px, then the same state as a dialog at 1280 px, each in both themes.
 // Before shots: run this on main without the sheet assertions; Share Folder is a dialog there.
-async function shoot(page: Page, name: string, state: string, reopenAtDesktop?: () => Promise<void>) {
+async function shoot(page: Page, name: string, state: string, reopenAtDesktop?: () => Promise<void>, full = true) {
   const slug = `${name.toLowerCase().replace(/\s+/g, '-')}-${state}`;
   for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(size);
@@ -66,7 +74,7 @@ async function shoot(page: Page, name: string, state: string, reopenAtDesktop?: 
   }
   await page.setViewportSize(VIEWPORT);
   if (reopenAtDesktop) return;
-  await expect.poll(async () => (await page.getByRole('dialog', { name }).boundingBox())?.y).toBe(0);
+  await settle(page, name, full);
 }
 
 async function expectBackCloses(page: Page, name: string) {
@@ -80,15 +88,18 @@ test.beforeEach(({ browserName }) => {
   test.skip(browserName !== 'chromium', 'CDP safe-area emulation is Chromium only');
 });
 
-test('Share Note is a full sheet with Done in thumb reach', async ({ browser }) => {
+// #1593: Share Note is a bottom sheet, with Publish to feed beside Done in the footer
+test('Share Note is a bottom sheet with Done and Publish to feed in thumb reach', async ({ browser }) => {
   await withMobilePage(browser, async (page) => {
     await notch(page);
     await makeNote(page);
     await openRowMenuItem(page, 'Share…');
-    await expectSheet(page, 'Share Note', 'Done');
-    await shoot(page, 'Share Note', 'private');
+    await expectSheet(page, 'Share Note', 'Done', false);
+    await expectSheet(page, 'Share Note', 'Publish to feed', false);
+    await shoot(page, 'Share Note', 'private', undefined, false);
     // The footer sits below the scrolling body, so nothing stays hidden behind it.
     const sheet = page.getByRole('dialog', { name: 'Share Note' });
+    await sheet.getByRole('radio', { name: 'Anyone with the link', exact: true }).check();
     const makePublic = sheet.getByRole('button', { name: 'Make Note Public', exact: true });
     await makePublic.scrollIntoViewIfNeeded();
     const button = (await makePublic.boundingBox())!;

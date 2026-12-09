@@ -1,12 +1,10 @@
 import { useState, type ComponentProps, type ReactNode } from 'react';
-import { ChevronDown, ExternalLink, Info, Loader2, Search, Users } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { ChevronDown, Info, Loader2, Search, Users } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { AuthorImage } from '@/components/author/AuthorImage';
 import { useContact } from '@/hooks/useContact';
 import { useDotYouClientContext } from '@/components/auth';
-import { JOURNAL_APP_NAME } from '@/lib/homebase/config';
 import { PERSON_EDITORS_SUPPORTED, type AccessEntry, type ShareCandidate, type ShareRole } from '@/lib/share/shareAccess';
 import type { ShareAccess } from '@/hooks/useShareAccess';
 import { cn } from '@/lib/utils';
@@ -49,19 +47,6 @@ function EditorOption({ kind }: { kind: AccessEntry['kind'] }) {
         <option value="editor" disabled={disabled}>
             {disabled ? `Editor (${PERSON_EDITOR_NOTE})` : 'Editor'}
         </option>
-    );
-}
-
-/**
- * ShareGeneralAccess's Notice with the info icon, drawn here so the access popover, which
- * shares these rows, doesn't pull the link settings into the editor's bundle.
- */
-function InfoNotice({ children }: { children: ReactNode }) {
-    return (
-        <p className="flex gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm leading-relaxed text-pretty">
-            <Info aria-hidden className="mt-1 size-4 shrink-0 text-muted-foreground" />
-            <span>{children}</span>
-        </p>
     );
 }
 
@@ -118,20 +103,12 @@ export function AccessRow({ icon, label, children }: { icon: ReactNode; label: R
     );
 }
 
-interface SharePeopleSectionProps {
-    access: ShareAccess;
-    /** Set while Journal lacks the permissions sharing needs: where to grant them. */
-    grantPermissionsUrl?: string;
-    /** Why people can't be added at all (a note in a shared folder), shown instead of the picker. */
-    disabledReason?: string;
-}
-
 /**
- * "People with access" (#682): one search over the owner's circles and connections with a
+ * "People you choose" (#682, #1593): one search over the owner's circles and connections with a
  * role picker, then the owner and everyone the note is shared with, each with a role menu.
  * Rendering only: the state and the saving live in {@link ShareAccess}.
  */
-export function SharePeopleSection({ access, grantPermissionsUrl, disabledReason }: SharePeopleSectionProps) {
+export function SharePeopleSection({ access }: { access: ShareAccess }) {
     const { entries, candidates, active, owner } = access;
     const listboxId = 'share-candidates';
     const optionId = (i: number) => `share-candidate-${i}`;
@@ -165,135 +142,113 @@ export function SharePeopleSection({ access, grantPermissionsUrl, disabledReason
     };
 
     return (
-        <section aria-labelledby="share-people-heading" className="flex min-w-0 flex-col gap-3">
-            <h3 id="share-people-heading" className="text-sm leading-5 font-medium">
-                People with access
-            </h3>
+        <div className="flex min-w-0 flex-col gap-3">
             <p aria-live="polite" className="sr-only">{announcement}</p>
 
-            {grantPermissionsUrl ? (
-                <div className="flex flex-col gap-3">
-                    <InfoNotice>
-                        {JOURNAL_APP_NAME} needs additional permissions to share notes with people.
-                    </InfoNotice>
-                    <Button asChild className="w-full max-sm:h-11">
-                        <a
-                            href={grantPermissionsUrl}
-                            aria-label="Grant Permissions in Homebase (opens Homebase)"
-                            className="flex items-center gap-2"
-                        >
-                            Grant Permissions <ExternalLink className="h-4 w-4" />
-                        </a>
-                    </Button>
-                </div>
-            ) : disabledReason ? (
-                <InfoNotice>{disabledReason}</InfoNotice>
-            ) : (
-                <div className="flex min-w-0 flex-col gap-2">
-                    <Label htmlFor="share-search">Add people or circles</Label>
-                    <div className="flex min-w-0 gap-2">
-                        <div className="relative min-w-0 flex-1">
-                            <Search
-                                aria-hidden
-                                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                            />
-                            <Input
-                                id="share-search"
-                                role="combobox"
-                                aria-expanded={candidates.length > 0}
-                                aria-controls={listboxId}
-                                aria-autocomplete="list"
-                                aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
-                                aria-describedby={access.refusal ? 'share-search-refusal' : searchStatus ? 'share-search-status' : undefined}
-                                value={access.query}
-                                onChange={(e) => access.setQuery(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                                        e.preventDefault();
-                                        const step = e.key === 'ArrowDown' ? 1 : -1;
-                                        access.setActiveIndex((activeIndex + step + candidates.length) % Math.max(candidates.length, 1));
-                                    } else if (e.key === 'Enter') {
-                                        e.preventDefault();
-                                        add(active);
-                                    }
-                                }}
-                                placeholder="Search people or circles"
-                                autoComplete="off"
-                                autoCapitalize="none"
-                                spellCheck={false}
-                                disabled={access.isSaving}
-                                className="border-muted-foreground/75 pl-9 max-sm:h-11"
-                            />
-                        </div>
-                        <RoleSelect
-                            aria-label="Role for people and circles you add"
-                            value={access.role}
+            <div className="flex min-w-0 flex-col gap-2">
+                <Label htmlFor="share-search" className="sr-only">Add people or circles</Label>
+                <div className="flex min-w-0 gap-2">
+                    <div className="relative min-w-0 flex-1">
+                        <Search
+                            aria-hidden
+                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                        />
+                        <Input
+                            id="share-search"
+                            role="combobox"
+                            aria-expanded={candidates.length > 0}
+                            aria-controls={listboxId}
+                            aria-autocomplete="list"
+                            aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
+                            aria-describedby={access.refusal ? 'share-search-refusal' : searchStatus ? 'share-search-status' : undefined}
+                            value={access.query}
+                            onChange={(e) => access.setQuery(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    const step = e.key === 'ArrowDown' ? 1 : -1;
+                                    access.setActiveIndex((activeIndex + step + candidates.length) % Math.max(candidates.length, 1));
+                                } else if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    add(active);
+                                }
+                            }}
+                            placeholder="Add people or circles"
+                            autoComplete="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
                             disabled={access.isSaving}
-                            onChange={(e) => access.setPickedRole(e.target.value as ShareRole)}
-                        >
-                            <option value="viewer">Viewer</option>
-                            <EditorOption kind={active?.kind ?? 'circle'} />
-                        </RoleSelect>
+                            className="border-muted-foreground/75 pl-9 max-sm:h-11"
+                        />
                     </div>
-                    {access.refusal && (
-                        <p id="share-search-refusal" role="alert" className="flex gap-2 text-sm text-muted-foreground">
-                            <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
-                            {access.refusal}
-                        </p>
-                    )}
-                    <p id="share-search-status" role="status" className="flex gap-2 text-sm text-muted-foreground empty:hidden">
-                        {searchStatus && (
-                            <>
-                                {access.isLoading
-                                    ? <Loader2 aria-hidden className="mt-0.5 size-4 shrink-0 animate-spin" />
-                                    : <Search aria-hidden className="mt-0.5 size-4 shrink-0" />}
-                                <span className="min-w-0 break-words">{searchStatus}</span>
-                            </>
-                        )}
-                    </p>
-                    {candidates.length > 0 && (
-                        <ul
-                            id={listboxId}
-                            role="listbox"
-                            aria-label="Suggestions"
-                            className="flex max-h-60 flex-col overflow-y-auto overscroll-contain rounded-lg border bg-popover p-1 shadow-sm"
-                        >
-                            {candidates.map((c, i) => (
-                                <li
-                                    key={`${c.kind}:${c.id}`}
-                                    id={optionId(i)}
-                                    role="option"
-                                    aria-selected={i === activeIndex}
-                                    aria-disabled={!!c.disabledReason}
-                                    // Keep focus in the field, so Enter and the arrows keep working
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => add(c)}
-                                    onMouseEnter={() => access.setActiveIndex(i)}
-                                    className={cn(
-                                        'flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5',
-                                        // The field keeps focus, so the highlight is drawn like a focus ring
-                                        i === activeIndex && 'bg-muted ring-1 ring-ring/40 ring-inset',
-                                        // The reason stays readable; the rest fades
-                                        c.disabledReason && 'cursor-not-allowed [&>*:not(:last-child)]:opacity-50',
-                                    )}
-                                >
-                                    {c.kind === 'circle' ? <CircleIcon /> : <PersonAvatar odinId={c.id} />}
-                                    <span className="min-w-0 flex-1">
-                                        {c.kind === 'circle' ? (
-                                            <span className="block truncate text-sm font-medium">{c.label}</span>
-                                        ) : (
-                                            <PersonLabel odinId={c.id} />
-                                        )}
-                                    </span>
-                                    <span className="shrink-0 text-xs text-muted-foreground">
-                                        {c.disabledReason ?? (c.kind === 'circle' ? members(c.memberCount) : 'Person')}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
+                    <RoleSelect
+                        aria-label="Role for people and circles you add"
+                        value={access.role}
+                        disabled={access.isSaving}
+                        onChange={(e) => access.setPickedRole(e.target.value as ShareRole)}
+                    >
+                        <option value="viewer">Viewer</option>
+                        <EditorOption kind={active?.kind ?? 'circle'} />
+                    </RoleSelect>
                 </div>
-            )}
+                {access.refusal && (
+                    <p id="share-search-refusal" role="alert" className="flex gap-2 text-sm text-muted-foreground">
+                        <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
+                        {access.refusal}
+                    </p>
+                )}
+                <p id="share-search-status" role="status" className="flex gap-2 text-sm text-muted-foreground empty:hidden">
+                    {searchStatus && (
+                        <>
+                            {access.isLoading
+                                ? <Loader2 aria-hidden className="mt-0.5 size-4 shrink-0 animate-spin" />
+                                : <Search aria-hidden className="mt-0.5 size-4 shrink-0" />}
+                            <span className="min-w-0 break-words">{searchStatus}</span>
+                        </>
+                    )}
+                </p>
+                {candidates.length > 0 && (
+                    <ul
+                        id={listboxId}
+                        role="listbox"
+                        aria-label="Suggestions"
+                        className="flex max-h-60 flex-col overflow-y-auto overscroll-contain rounded-lg border bg-popover p-1 shadow-sm"
+                    >
+                        {candidates.map((c, i) => (
+                            <li
+                                key={`${c.kind}:${c.id}`}
+                                id={optionId(i)}
+                                role="option"
+                                aria-selected={i === activeIndex}
+                                aria-disabled={!!c.disabledReason}
+                                // Keep focus in the field, so Enter and the arrows keep working
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => add(c)}
+                                onMouseEnter={() => access.setActiveIndex(i)}
+                                className={cn(
+                                    'flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5',
+                                    // The field keeps focus, so the highlight is drawn like a focus ring
+                                    i === activeIndex && 'bg-muted ring-1 ring-ring/40 ring-inset',
+                                    // The reason stays readable; the rest fades
+                                    c.disabledReason && 'cursor-not-allowed [&>*:not(:last-child)]:opacity-50',
+                                )}
+                            >
+                                {c.kind === 'circle' ? <CircleIcon /> : <PersonAvatar odinId={c.id} />}
+                                <span className="min-w-0 flex-1">
+                                    {c.kind === 'circle' ? (
+                                        <span className="block truncate text-sm font-medium">{c.label}</span>
+                                    ) : (
+                                        <PersonLabel odinId={c.id} />
+                                    )}
+                                </span>
+                                <span className="shrink-0 text-xs text-muted-foreground">
+                                    {c.disabledReason ?? (c.kind === 'circle' ? members(c.memberCount) : 'Person')}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
 
             <ul aria-label="People with access" className="flex min-w-0 flex-col">
                 <AccessRow icon={<PersonAvatar odinId={owner} />} label={<PersonLabel odinId={owner} />}>
@@ -314,7 +269,7 @@ export function SharePeopleSection({ access, grantPermissionsUrl, disabledReason
                                 quiet
                                 aria-label={`Role for ${name}`}
                                 value={entry.role}
-                                disabled={access.isSaving || !!disabledReason}
+                                disabled={access.isSaving}
                                 onChange={(e) => onRoleChange(entry, name, e.target.value)}
                             >
                                 <option value="viewer">Viewer</option>
@@ -331,6 +286,6 @@ export function SharePeopleSection({ access, grantPermissionsUrl, disabledReason
                     Removing someone stops their access from now on. It doesn't take back what they've already opened.
                 </p>
             )}
-        </section>
+        </div>
     );
 }

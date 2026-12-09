@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
-import { ContactConfig } from '@homebase-id/js-lib/network';
 import { BlogConfig } from '@homebase-id/js-lib/public';
 import { test, expect } from '../fixtures';
 import { createNote, inBothThemes } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
+import { JOURNAL_DRIVE, PEOPLE_KEYS, serveSecurityContext } from '../support/securityContext';
 import { shareDialog } from '../support/shareDialog';
 
 // #1074: Publish to feed asks for write access to the feed's public channel on the first press,
@@ -11,29 +11,8 @@ import { shareDialog } from '../support/shareDialog';
 // answered here; the post itself is published in the live tier.
 
 const IDENTITY = 'e2e-owner.homebase.test';
-const JOURNAL_DRIVE_ALIAS = 'd5f411fa83fd4854a3bd7e974cc9bca9';
 const DESKTOP = { width: 1280, height: 720 } as const;
 const PHONE = { width: 390, height: 844 } as const;
-
-/** The app holds its grants for sharing with people (journal and contacts drives, collaboration keys), not the feed drive. */
-async function serveSecurityContext(page: Page): Promise<void> {
-  await page.route(`https://${IDENTITY}/api/v2/auth/context**`, (route) =>
-    route.fulfill({
-      json: {
-        caller: { odinId: IDENTITY, securityLevel: 'owner' },
-        permissionContext: {
-          permissionGroups: [{
-            driveGrants: [
-              { permissionedDrive: { drive: { alias: JOURNAL_DRIVE_ALIAS, type: '30743710039d4b97bbd352f343d1c9df' }, permission: 'readwrite' } },
-              { permissionedDrive: { drive: ContactConfig.ContactTargetDrive, permission: 'read' } },
-            ],
-            permissionSet: { keys: [10, 50, 210, 305, 405] },
-          }],
-        },
-      },
-    }),
-  );
-}
 
 async function shoot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
@@ -42,7 +21,7 @@ async function shoot(page: Page, name: string): Promise<void> {
 
 test('the first Publish to feed asks for feed access only, and a refusal leaves the note unpublished', async ({ app }) => {
   await assertTestOrigin(app);
-  await serveSecurityContext(app);
+  await serveSecurityContext(app, PEOPLE_KEYS);
   const consentUrls: URL[] = [];
   // The owner console's extend-permissions page; a page route takes precedence over the fence
   await app.route(`https://${IDENTITY}/owner/appupdate**`, (route) => {
@@ -73,7 +52,7 @@ test('the first Publish to feed asks for feed access only, and a refusal leaves 
   const drives = JSON.parse(consent.searchParams.get('d')!) as { a: string; p: number }[];
   // Read + Write on the public channel, nothing more
   expect(drives).toEqual([expect.objectContaining({ a: BlogConfig.PublicChannelId, p: 3 })]);
-  expect(consent.searchParams.get('d')).not.toContain(JOURNAL_DRIVE_ALIAS);
+  expect(consent.searchParams.get('d')).not.toContain(JOURNAL_DRIVE.alias);
 
   // The owner declines and Homebase sends them back to the dialog
   await app.goto(consent.searchParams.get('return')!);
@@ -93,7 +72,7 @@ test('the first Publish to feed asks for feed access only, and a refusal leaves 
 // there when the consent page sends the owner back, so the publish that resumes sends it.
 test('the Summary written before the consent page is kept on the note', async ({ app }) => {
   await assertTestOrigin(app);
-  await serveSecurityContext(app);
+  await serveSecurityContext(app, PEOPLE_KEYS);
   const consentUrls: URL[] = [];
   await app.route(`https://${IDENTITY}/owner/appupdate**`, (route) => {
     consentUrls.push(new URL(route.request().url()));

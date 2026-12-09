@@ -2,7 +2,7 @@ import { test, expect, waitForAppReady, liveIdentityOrigin } from '../fixtures';
 import type { Page } from '@playwright/test';
 import { createNote, typeInEditor, activeEditor, screenshotInBothThemes, selectFolder } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { addToShare, openShareDialog, saveShare, shareDialog, shareRole, stopSharing } from '../support/shareDialog';
+import { accessOption, addToShare, openShareDialog, saveShare, shareDialog, shareRole, stopSharing } from '../support/shareDialog';
 import { supportsNamedIdentities } from '../../src/lib/homebase/serverVersion';
 
 // Sharing a note read-only with a named person (#897). Needs owner servers with
@@ -80,6 +80,10 @@ test('a note shared with the outsider to view reaches only them, read-only, and 
     await owner.page.setViewportSize({ width: 375, height: 812 });
     const dialog = shareDialog(owner.page);
     await expect(dialog).toBeVisible();
+    // Arrow keys move the access radio from Only you to People you choose
+    await tabTo(owner.page, accessOption(owner.page, 'Only you'));
+    await owner.page.keyboard.press('ArrowDown');
+    await expect(accessOption(owner.page, 'People you choose')).toBeChecked();
     const field = dialog.getByLabel('Add people or circles');
     const addPersonByKeyboard = async () => {
         await tabTo(owner.page, field);

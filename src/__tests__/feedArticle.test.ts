@@ -7,15 +7,16 @@ import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SecurityGroupType } from '@homebase-id/js-lib/core';
 
-const { mockSavePost, mockGetPost } = vi.hoisted(() => ({ mockSavePost: vi.fn(), mockGetPost: vi.fn() }));
+const { mockSavePost, mockGetPost, mockRemovePost } = vi.hoisted(() => ({ mockSavePost: vi.fn(), mockGetPost: vi.fn(), mockRemovePost: vi.fn() }));
 vi.mock('@homebase-id/js-lib/public', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@homebase-id/js-lib/public')>()),
     savePost: mockSavePost,
     getPostByGlobalTransitId: mockGetPost,
+    removePost: mockRemovePost,
 }));
 
 import { BlogConfig, readingTimeOf } from '@homebase-id/js-lib/public';
-import { buildFeedArticle, saveFeedPost, sourceNoteMarker, type FeedArticleInput } from '@/lib/share/feedArticle';
+import { buildFeedArticle, removeFeedPost, saveFeedPost, sourceNoteMarker, type FeedArticleInput } from '@/lib/share/feedArticle';
 import type { TiptapJSONContent } from '@homebase-id/js-lib/public';
 import { fakeDotYouClient } from './fakes';
 
@@ -248,5 +249,37 @@ describe('saveFeedPost', () => {
         mockGetPost.mockResolvedValue(null);
         expect(await saveFeedPost(client, built, 'note-1', 'deleted-post')).toBe('post-new');
         expect(mockSavePost.mock.calls[0][1].fileId).toBeUndefined();
+    });
+});
+
+describe('removeFeedPost (#1593)', () => {
+    const client = fakeDotYouClient();
+    const post = async (noteId: string) => ({
+        fileId: 'post-file',
+        fileMetadata: { appData: { content: { id: 'p', type: 'Article', sourceNote: await sourceNoteMarker(noteId) } } },
+    });
+
+    beforeEach(() => vi.clearAllMocks());
+
+    it("deletes the note's own post from the public channel", async () => {
+        const own = await post('note-1');
+        mockGetPost.mockResolvedValue(own);
+
+        await removeFeedPost(client, 'note-1', 'post-1');
+
+        expect(mockGetPost).toHaveBeenCalledWith(client, BlogConfig.PublicChannelId, 'post-1');
+        expect(mockRemovePost).toHaveBeenCalledWith(client, own, BlogConfig.PublicChannelId);
+    });
+
+    it("leaves a post another note published alone", async () => {
+        mockGetPost.mockResolvedValue(await post('note-2'));
+        await removeFeedPost(client, 'note-1', 'post-of-note-2');
+        expect(mockRemovePost).not.toHaveBeenCalled();
+    });
+
+    it('does nothing for a post already gone from the feed', async () => {
+        mockGetPost.mockResolvedValue(null);
+        await removeFeedPost(client, 'note-1', 'deleted-post');
+        expect(mockRemovePost).not.toHaveBeenCalled();
     });
 });

@@ -18,13 +18,17 @@ vi.mock('@/hooks/useShareRequest', () => ({ useClearShareRequest: () => vi.fn() 
 vi.mock('@/hooks/useSheetMode', () => ({ useSheetMode: () => false }));
 vi.mock('@/hooks/auth/useMissingPermissions', () => ({ useMissingPermissions: () => undefined }));
 vi.mock('@/hooks/auth/useYouAuthAuthorization', () => ({ journalDriveRequest: {} }));
+vi.mock('@/hooks/auth', () => ({ useAuth: () => ({ getIdentity: () => 'me.id' }) }));
+vi.mock('@/hooks/usePublishToFeed', () => ({ usePublishToFeed: () => ({ isPublished: false }) }));
+vi.mock('@/hooks/useShareCardPreview', () => ({ useShareCardPreview: () => ({}) }));
+vi.mock('@/hooks/useShareCardImage', () => ({ useShareCardImage: () => undefined }));
 vi.mock('@/components/share/SharePeopleSection', () => ({ SharePeopleSection: () => null }));
-vi.mock('@/components/share/ShareGeneralAccess', () => ({
+vi.mock('@/components/share/SharePublicLink', () => ({
     Notice: () => null,
-    ShareGeneralAccess: () => null,
-    ShareLinkPreview: () => null,
+    CopyButton: () => null,
+    SharePublicLink: () => null,
 }));
-vi.mock('@/components/share/ShareToFeed', () => ({ ShareToFeed: () => null }));
+vi.mock('@/components/share/ShareToFeed', () => ({ ShareToFeed: () => null, FeedPublishButton: () => null }));
 
 import ShareNoteDialog from '@/components/modals/ShareNoteDialog';
 

@@ -227,9 +227,10 @@ test('cover image is sharp on a 2x screen in the band and the share preview (#44
         await page.getByRole('button').filter({ hasText: title }).first().click({ button: 'right' });
         await page.getByRole('menuitem', { name: 'Share' }).click();
         const dialog = page.getByRole('dialog');
-        await expect(dialog.getByText('Link preview', { exact: true })).toBeVisible({ timeout: 15_000 });
+        const card = dialog.getByRole('region', { name: 'Link preview' });
+        await expect(card).toBeVisible({ timeout: 15_000 });
         // The preview is the generated 1200×630 card image (#441), shown as a blob: URL.
-        const preview = dialog.locator('img[src^="blob:"]');
+        const preview = card.locator('img[src^="blob:"]');
         await expect.poll(() => isSharp(preview), { timeout: 60_000, message: 'share preview has 2x pixels' }).toBe(true);
         await screenshot(page, testInfo, 'cover-share-preview-light-1900x1000-dpr2');
         await page.keyboard.press('Escape');

@@ -49,7 +49,7 @@ test('a restricted note\'s link opens for a recipient and says no access to anyo
   await saveShare(owner.page);
   await owner.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await openShareDialog(owner.page, title);
-  await shareDialog(owner.page).getByRole('button', { name: 'Copy link' }).click();
+  await shareDialog(owner.page).getByRole('button', { name: 'Copy link for them' }).click();
   const link = new URL(await owner.page.evaluate(() => navigator.clipboard.readText()));
   expect(link.pathname).toBe(`/share/${owner.identity}/${docId}`);
   await owner.page.keyboard.press('Escape');

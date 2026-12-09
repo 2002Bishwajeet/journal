@@ -44,6 +44,7 @@ async function setUp(page: Page, stamp: string) {
     await page.getByRole('button').filter({ hasText: a }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share' }).click();
     const dialog = page.getByRole('dialog');
+    await dialog.getByRole('radio', { name: 'Anyone with the link', exact: true }).check();
     await dialog.getByRole('button', { name: 'Make Note Public' }).click();
     await expect(dialog.getByText('This note links to 1 private note.')).toBeVisible();
     await expect(dialog.getByText(b, { exact: true })).toBeVisible();
