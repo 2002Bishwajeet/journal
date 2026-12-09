@@ -61,4 +61,4 @@ npm run e2e     # Playwright tests on 127.0.0.1, never a real identity
 
 ## Licence
 
-[AGPL-3.0](LICENSE). Release notes are in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+[AGPL-3.0](LICENSE), except `packages/live-blocks`, which is MIT. Release notes are in [RELEASE_NOTES.md](RELEASE_NOTES.md).

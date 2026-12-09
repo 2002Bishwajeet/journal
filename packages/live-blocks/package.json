@@ -2,7 +2,7 @@
   "name": "@2002bishwajeet/live-blocks",
   "version": "0.1.0",
   "description": "Journal's live blocks (html, react, mermaid and svg code blocks) for any React host: sandboxed frames in Journal's look.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/2002Bishwajeet/journal",
@@ -26,7 +26,8 @@
   },
   "files": [
     "dist",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "vite build && node ../../node_modules/typescript-7/bin/tsc -p tsconfig.build.json",
