@@ -52,6 +52,9 @@ tauri-plugin-export = { path = "plugins/export" }
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 # Auto-update from the GitHub release's latest.json (update_loop in lib.rs).
 tauri-plugin-updater = "2"
+# Time limits on the update check and the license call (update in lib.rs, #1594). Already in the
+# tree through tauri.
+tokio = { version = "1", features = ["time"] }
 # Launch at login and a single running instance, used by the tray code in native/.
 tauri-plugin-autostart = "2"
 # OS notifications for share invites and collaborator edits, registered by native/.

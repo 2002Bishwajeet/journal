@@ -469,6 +469,8 @@ fn update_loop(app: tauri::AppHandle) {
     app.manage(Updater {
         nudge,
         pending: Pending::default(),
+        busy: Default::default(),
+        telling: Default::default(),
     });
     // Wall-clock time, which goes on while the machine sleeps (`Instant` doesn't on macOS
     // and Linux). A clock set back counts as a long time, so it only checks once more.
@@ -480,8 +482,10 @@ fn update_loop(app: tauri::AppHandle) {
             let manual = nudge == Some(Nudge::Manual);
             if manual || update_due(last_check.map_or(Duration::MAX, since), nudge.is_some()) {
                 last_check = Some(SystemTime::now());
+                set_busy(&app, Some(Busy::Checking));
                 let checked =
                     tauri::async_runtime::block_on(update(&app, manual)).map_err(|e| e.to_string());
+                set_busy(&app, None);
                 if let Err(e) = &checked {
                     eprintln!("update check failed: {e}");
                 }
@@ -506,12 +510,66 @@ fn update_loop(app: tauri::AppHandle) {
 }
 
 /// "Check for Updates…" in the tray menu and the macOS app menu (#1353): one update check now,
-/// its result in a dialog. Ignored while a check runs, and in dev, where the loop doesn't run.
+/// its result in a dialog. While a check or download runs it says so instead (#1594). Ignored
+/// in dev, where the loop doesn't run.
 #[cfg(desktop)]
 pub fn check_for_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    if let Some(updater) = app.try_state::<Updater>() {
-        let _ = updater.nudge.send(Nudge::Manual);
+    let Some(updater) = app.try_state::<Updater>() else {
+        return;
+    };
+    let name = &app.package_info().name;
+    let busy = updater.busy.lock().unwrap().as_ref().map(|b| busy_message(name, b));
+    match busy {
+        Some(text) => tell_once(app, text),
+        None => {
+            let _ = updater.nudge.send(Nudge::Manual);
+        }
     }
+}
+
+/// What the update loop is doing, for a click on "Check for Updates…" meanwhile (#1594).
+#[cfg(desktop)]
+enum Busy {
+    Checking,
+    Downloading(String),
+}
+
+#[cfg(desktop)]
+fn set_busy<R: tauri::Runtime>(app: &tauri::AppHandle<R>, busy: Option<Busy>) {
+    *app.state::<Updater>().busy.lock().unwrap() = busy;
+}
+
+#[cfg(desktop)]
+fn busy_message(name: &str, busy: &Busy) -> String {
+    match busy {
+        Busy::Checking => format!("{name} is already checking for updates."),
+        Busy::Downloading(version) => format!(
+            "{name} {version} is downloading. {name} will ask you to restart when it's ready."
+        ),
+    }
+}
+
+/// The dialog right away when "Check for Updates…" finds a release still to download (#1594).
+#[cfg(desktop)]
+fn downloading_message(name: &str, version: &str) -> String {
+    format!(
+        "{name} {version} is available. It's downloading now, and {name} will ask you to restart when it's ready."
+    )
+}
+
+/// Shows `text` without waiting for it, unless the last one is still open.
+#[cfg(desktop)]
+fn tell_once<R: tauri::Runtime>(app: &tauri::AppHandle<R>, text: String) {
+    use std::sync::atomic::Ordering;
+    if app.state::<Updater>().telling.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // On its own thread: `tell` waits on the main thread, which may be the caller's.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        tell(&app, false, text);
+        app.state::<Updater>().telling.store(false, Ordering::SeqCst);
+    });
 }
 
 /// Why the update loop wakes before its tick: a wake or the window's focus, or the user.
@@ -565,7 +623,7 @@ fn manual_check_message(
 /// Shows `text` with an OK button and waits for it, so the clicks on "Check for Updates…"
 /// meanwhile are drained with the rest.
 #[cfg(desktop)]
-fn tell(app: &tauri::AppHandle, error: bool, text: String) {
+fn tell<R: tauri::Runtime>(app: &tauri::AppHandle<R>, error: bool, text: String) {
     let name = app.package_info().name.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let shown = app.run_on_main_thread(move || {
@@ -592,6 +650,10 @@ const UPDATE_EVERY: Duration = Duration::from_secs(4 * 60 * 60);
 const UPDATE_MIN_GAP: Duration = Duration::from_secs(60 * 60);
 #[cfg(desktop)]
 const UPDATE_TICK: Duration = Duration::from_secs(60);
+#[cfg(desktop)]
+const UPDATE_CHECK_LIMIT: Duration = Duration::from_secs(20);
+#[cfg(desktop)]
+const LICENSE_CHECK_LIMIT: Duration = Duration::from_secs(10);
 
 /// Whether the update loop checks now, `since` the last check: every `UPDATE_EVERY`, and on a
 /// wake or a focus (`nudged`) at most once per `UPDATE_MIN_GAP`.
@@ -608,10 +670,13 @@ fn woke(waited: Duration) -> bool {
 
 /// The update loop's state: `nudge` asks it for a check (the window got the focus, or
 /// "Check for Updates…"), and `pending` holds the update the user put off with "Later".
+/// `busy` is what the loop is doing, and `telling` whether `tell_once`'s dialog is open.
 #[cfg(desktop)]
 struct Updater {
     nudge: std::sync::mpsc::Sender<Nudge>,
     pending: Pending<(tauri_plugin_updater::Update, Vec<u8>)>,
+    busy: std::sync::Mutex<Option<Busy>>,
+    telling: std::sync::atomic::AtomicBool,
 }
 
 /// A downloaded update and its version, kept until "Restart now" or the quit (#1349).
@@ -689,7 +754,9 @@ async fn update(
     if std::env::var_os("APPIMAGE").is_none() {
         return Ok(Checked::PackageManager);
     }
-    let Some(update) = app.updater()?.check().await? else {
+    // A slow network fails the check rather than stalls it (#1594).
+    let Some(update) = tokio::time::timeout(UPDATE_CHECK_LIMIT, app.updater()?.check()).await??
+    else {
         return Ok(Checked::UpToDate);
     };
     // A license key's updates cover the releases up to its updatesUntil (#1316), as the
@@ -699,7 +766,10 @@ async fn update(
     let until = if security {
         None
     } else {
-        premium::updates_until(app, update.date).await
+        // Past the limit no limit is known, as when the Worker can't be reached.
+        tokio::time::timeout(LICENSE_CHECK_LIMIT, premium::updates_until(app, update.date))
+            .await
+            .unwrap_or(None)
     };
     let install = should_install(update.date, until, security);
     premium::set_skipped_update(app, (!install).then(|| update.version.clone()));
@@ -710,7 +780,14 @@ async fn update(
     let pending = &app.state::<Updater>().inner().pending;
     let version = update.version.clone();
     if pending.wants(&version) {
-        let bytes = update.download(|_, _| {}, || {}).await?;
+        if manual {
+            tell_once(app, downloading_message(&app.package_info().name, &version));
+        }
+        set_busy(app, Some(Busy::Downloading(version.clone())));
+        let bytes = update.download(|_, _| {}, || {}).await;
+        // The prompt below answers the clicks from here on.
+        set_busy(app, None);
+        let bytes = bytes?;
         // A newer release replaces the pending one, also when the user quits with this prompt open.
         pending.set(version.clone(), (update, bytes));
     } else if !manual {
@@ -1312,6 +1389,41 @@ mod tests {
             rx.try_recv(),
             Ok(Nudge::Manual),
             "one after it starts a check"
+        );
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn check_for_updates_says_when_an_update_is_downloading() {
+        assert_eq!(
+            downloading_message("Journal", "2.80.0"),
+            "Journal 2.80.0 is available. It's downloading now, and Journal will ask you to restart when it's ready."
+        );
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn a_click_while_the_loop_is_busy_says_what_it_is_doing() {
+        assert_eq!(
+            busy_message("Journal", &Busy::Checking),
+            "Journal is already checking for updates."
+        );
+        assert_eq!(
+            busy_message("Journal", &Busy::Downloading("2.80.0".into())),
+            "Journal 2.80.0 is downloading. Journal will ask you to restart when it's ready."
+        );
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn a_timed_out_check_says_it_can_not_check() {
+        let timed_out = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(Duration::from_millis(1), std::future::pending::<Checked>()).await
+        })
+        .map_err(|e| e.to_string());
+        assert_eq!(
+            manual_check_message("Journal", "2.73.2", &timed_out).as_deref(),
+            Some("Journal can't check for updates. Check your connection and try again.")
         );
     }
 
