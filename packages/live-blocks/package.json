@@ -1,6 +1,6 @@
 {
   "name": "@2002bishwajeet/live-blocks",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Journal's live blocks (html, react, mermaid and svg code blocks) for any React host: sandboxed frames in Journal's look.",
   "license": "MIT",
   "repository": {
