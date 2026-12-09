@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures';
 import { createNote, screenshotInBothThemes } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { shareDialog } from '../support/shareDialog';
+import { publicLinkSwitch, shareDialog, shareTab } from '../support/shareDialog';
 
 // #325: an agent's share_note request waits on the note until the owner reviews it in the
 // Share dialog or declines it. Backend-free: the request is seeded as the MCP's write would
@@ -71,8 +71,10 @@ test('a share request shows on the note, loads into the Share dialog, and Declin
   const publicNotice = app.getByRole('status').filter({ hasText: 'Claude Code asks to make this note public.' });
   await expect(publicNotice).toBeVisible();
   await publicNotice.getByRole('button', { name: 'Review' }).click();
-  await expect(dialog.getByText('To agree, use Make public under General access.')).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Make Note Public' })).toBeVisible();
+  await expect(dialog.getByText('To agree, turn on the public link.')).toBeVisible();
+  // The dialog opens on the Public link tab, at the switch
+  await expect(shareTab(dialog, 'Public link')).toHaveAttribute('aria-selected', 'true');
+  await expect(publicLinkSwitch(dialog)).not.toBeChecked();
   await app.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await publicNotice.getByRole('button', { name: 'Decline' }).click();

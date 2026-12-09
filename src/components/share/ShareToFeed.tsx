@@ -11,10 +11,8 @@ export function ShareToFeed({ noteId }: { noteId: string }) {
     const feed = usePublishToFeed(noteId);
     const summaryRef = useRef<HTMLTextAreaElement>(null);
     return (
-        <section aria-labelledby="share-feed-heading" className="flex min-w-0 flex-col gap-3">
-            <h3 id="share-feed-heading" className="text-sm leading-5 font-medium">
-                Feed
-            </h3>
+        // The Feed tab names it
+        <div className="flex min-w-0 flex-col gap-3">
             <p id="share-feed-help" className="text-xs leading-relaxed text-muted-foreground">
                 {feed.isPublished
                     ? 'This note is a post on your Homebase feed. Update it to publish your latest changes.'
@@ -57,6 +55,6 @@ export function ShareToFeed({ noteId }: { noteId: string }) {
                     </>
                 )}
             </Button>
-        </section>
+        </div>
     );
 }

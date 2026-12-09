@@ -1,5 +1,6 @@
 import { expect, test, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { assertTestOrigin } from './origin-guard';
+import { publicLinkSwitch, setPublicLink } from './shareDialog';
 import { waitForAppReady } from '../fixtures';
 
 // Previously open notes stay mounted as background tabs (so switching tabs is
@@ -142,7 +143,7 @@ export async function shareNotePublicly(page: Page, title: string): Promise<stri
     await page.getByRole('button').filter({ hasText: title }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share' }).click();
 
-    await page.getByRole('button', { name: 'Make Note Public' }).click();
+    await setPublicLink(page.getByRole('dialog'), true);
     // The real makeNotePublic() drive call happens here — give it real network time.
     // The read-only URL row; the public branch also has the link-card Description textarea (#222).
     const urlInput = page.getByRole('dialog').locator('input[readonly]');
@@ -193,9 +194,9 @@ export async function unshareNotePublicly(page: Page, title: string): Promise<vo
     await assertTestOrigin(page);
     await page.getByRole('button').filter({ hasText: title }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share' }).click();
-    await page.getByRole('button', { name: 'Stop sharing (make private)' }).click();
+    await setPublicLink(page.getByRole('dialog'), false);
     // The real makeNotePrivate() drive call happens here — give it real network time.
-    await expect(page.getByRole('button', { name: 'Make Note Public' })).toBeVisible({ timeout: 15_000 });
+    await expect(publicLinkSwitch(page.getByRole('dialog'))).not.toBeChecked({ timeout: 15_000 });
     await page.keyboard.press('Escape');
 }
 

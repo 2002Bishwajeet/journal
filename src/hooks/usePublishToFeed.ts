@@ -42,6 +42,9 @@ const writePending = (noteId: string | null) => {
     }
 };
 
+/** The Share dialog opened back from the consent page (or Back out of it) for this note's publish. */
+export const isFeedConsentPending = (noteId: string) => readPending() === noteId;
+
 /**
  * Publish to feed (#1074): the note as an Article post on the owner's public channel, or an
  * update of the post published before (`feedPostId`). The author's summary (#1360) is kept on
@@ -61,8 +64,7 @@ export function usePublishToFeed(noteId: string) {
     const missing = useMissingPermissions({
         appId: JOURNAL_APP_ID, drives: [FEED_DRIVE_REQUEST], permissions: [], returnUrl: collaborateReturnUrl(noteId),
     });
-    // This dialog opened back from the consent page (or Back out of it)
-    const [fromConsent] = useState(() => readPending() === noteId);
+    const [fromConsent] = useState(() => isFeedConsentPending(noteId));
 
     const notes = get.data;
     const metadata = notes?.find((n) => n.docId === noteId)?.metadata;

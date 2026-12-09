@@ -1,6 +1,7 @@
 import { test, expect } from '../fixtures';
 import { activeEditor, createNote, inBothThemes, waitForNoteSaved } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
+import { setPublicLink } from '../support/shareDialog';
 
 // #617: making a note public that links to private notes asks about them first.
 // Hermetic, so this covers the question and its evidence; publishing itself needs a
@@ -20,7 +21,7 @@ test('making a note public that links to a private note lists it first', async (
   await app.getByRole('button').filter({ hasText: source }).first().click({ button: 'right' });
   await app.getByRole('menuitem', { name: 'Share' }).click();
   const dialog = app.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Make Note Public' }).click();
+  await setPublicLink(dialog, true);
 
   await expect(dialog.getByText('This note links to 1 private note.')).toBeVisible();
   await expect(dialog.getByText(target)).toBeVisible();

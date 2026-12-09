@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { activeTitleInput, createNote, screenshotInBothThemes } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { addToShare, openShareDialog, shareDialog } from '../support/shareDialog';
+import { addToShare, openShareDialog, publicLinkSwitch, shareDialog, shareTab } from '../support/shareDialog';
 
 // #1002: one link for a note, whatever its general access. The share route picks its page
 // from the guest read's status: a 403 (the note exists, this viewer can't read it) is
@@ -154,13 +154,17 @@ test('the Share dialog copies a restricted note\'s link, and a viewer who has th
   };
 
   // Only the owner has access: a link no one else can open is no use, so there is none to copy.
-  await expect(dialog.getByText('Restricted (only people with access)')).toBeVisible();
+  await shareTab(dialog, 'Public link').click();
+  await expect(publicLinkSwitch(dialog)).not.toBeChecked();
   await expect(copyLink).toHaveCount(0);
   await expect(help).toHaveCount(0);
   await shots('restricted-owner-only');
 
   // Shared with one person (a stubbed connection): the link and its help appear.
+  await shareTab(dialog, 'People').click();
   await addToShare(app, CONNECTION);
+  await expect(shareTab(dialog, 'People')).toHaveAccessibleName('People (2)');
+  await shareTab(dialog, 'Public link').click();
   await expect(help).toBeVisible();
   await shots('restricted-shared-with-one-person');
   await copyLink.click();

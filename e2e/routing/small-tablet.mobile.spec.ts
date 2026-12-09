@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, waitForAppReady, withFencedPage } from '../fixtures';
 import { assertTestOrigin } from '../support/origin-guard';
 import { foldersNav, inBothThemes, openSettingsSection } from '../support/actions';
+import { shareTab } from '../support/shareDialog';
 
 // #1289: iPhone Duo. The outer display (466x678) is a phone; the inner one (669x951) is a small
 // tablet with the list and the note side by side. On both, search is the full-screen sheet with
@@ -131,7 +132,8 @@ async function checkShare(page: Page) {
   await expect(sheet).toBeVisible();
   await expect.poll(async () => (await sheet.boundingBox())?.y).toBe(0);
 
-  // The card spans the sheet's body, and its picture area shows a loaded image.
+  // The Feed tab's card spans the sheet's body, and its picture area shows a loaded image.
+  await shareTab(sheet, 'Feed').click();
   const preview = sheet.getByRole('region', { name: 'Link preview' });
   const card = (await preview.boundingBox())!;
   const body = (await sheet.boundingBox())!;

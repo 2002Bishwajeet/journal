@@ -2,6 +2,7 @@ import { test, expect, withFencedPage, liveIdentityOrigin, SIGNED_OUT } from '..
 import type { Browser, Page } from '@playwright/test';
 import { assertTestOrigin } from '../support/origin-guard';
 import { activeEditor, createNote, shareNotePublicly, waitForNoteSaved } from '../support/actions';
+import { setPublicLink } from '../support/shareDialog';
 
 // #617: making a note public that links to private notes offers to publish them too.
 // Against a real Homebase: the choice really changes who can read the linked note.
@@ -44,7 +45,7 @@ async function setUp(page: Page, stamp: string) {
     await page.getByRole('button').filter({ hasText: a }).first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Share' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Make Note Public' }).click();
+    await setPublicLink(dialog, true);
     await expect(dialog.getByText('This note links to 1 private note.')).toBeVisible();
     await expect(dialog.getByText(b, { exact: true })).toBeVisible();
     await expect(dialog.getByText(c, { exact: true })).not.toBeVisible();

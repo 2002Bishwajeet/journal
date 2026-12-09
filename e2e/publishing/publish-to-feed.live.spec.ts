@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { test, expect, liveIdentityOrigin, LIVE_OWNER_PASSWORD_FILE } from '../fixtures';
 import { activeEditor, activeTitleInput, createNote, typeInEditor, waitForNoteSaved } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { openShareDialog, shareDialog } from '../support/shareDialog';
+import { openShareDialog, shareDialog, shareTab } from '../support/shareDialog';
 
 // #1074: a note with a cropped, turned and mirrored image, published to the feed. The first
 // Publish goes through the owner console's consent for the public channel, then publishes; the
@@ -84,6 +84,7 @@ test('publishes a note with an edited image to the feed, with only the edited pi
 
   // First Publish: the owner console asks for the public channel, then the reopened dialog publishes
   await openShareDialog(page, title);
+  await shareTab(shareDialog(page), 'Feed').click();
   await shareDialog(page).getByRole('button', { name: 'Publish to feed' }).click();
   const published = page.getByText('Published to your feed');
   // The consent page, unless the grant is there already (a retry): then it just publishes

@@ -4,7 +4,7 @@ import { BlogConfig } from '@homebase-id/js-lib/public';
 import { test, expect } from '../fixtures';
 import { createNote, inBothThemes } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { shareDialog } from '../support/shareDialog';
+import { shareDialog, shareTab } from '../support/shareDialog';
 
 // #1074: Publish to feed asks for write access to the feed's public channel on the first press,
 // not at sign-in. Hermetic: the security context and the owner console's consent page are
@@ -57,6 +57,7 @@ test('the first Publish to feed asks for feed access only, and a refusal leaves 
   await app.getByRole('menuitem', { name: 'Share' }).click();
 
   const dialog = shareDialog(app);
+  await shareTab(dialog, 'Feed').click();
   const publish = dialog.getByRole('button', { name: 'Publish to feed' });
   await expect(publish).toBeEnabled();
   await publish.scrollIntoViewIfNeeded();
@@ -79,6 +80,8 @@ test('the first Publish to feed asks for feed access only, and a refusal leaves 
   await app.goto(consent.searchParams.get('return')!);
   await assertTestOrigin(app);
   await expect(dialog).toBeVisible({ timeout: 30_000 });
+  // It opens back on the Feed tab, which says why nothing was published
+  await expect(shareTab(dialog, 'Feed')).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByText('Publishing to your feed needs permission')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Publish to feed' })).toBeEnabled();
   await shoot(app, 'feed-declined-1280');
@@ -108,6 +111,7 @@ test('the Summary written before the consent page is kept on the note', async ({
   await app.getByRole('menuitem', { name: 'Share' }).click();
 
   const dialog = shareDialog(app);
+  await shareTab(dialog, 'Feed').click();
   const field = dialog.getByLabel('Summary', { exact: true });
   await field.fill(summary);
   // Leaving the field saves it on the note, so the phone layout's sheet shows it too. The save

@@ -86,7 +86,7 @@ src/
 │   │   ├── KeyboardShortcutsModal.tsx
 │   │   ├── SearchModal.tsx     # Cmd+K full-text + fuzzy search
 │   │   ├── SettingsModal.tsx   # Re-exports components/settings/SettingsDialog
-│   │   ├── ShareNoteDialog.tsx # One Share dialog (#682): people/circles with roles (share/SharePeopleSection, useShareAccess) + General access (share/ShareGeneralAccess: public link, card, indexing)
+│   │   ├── ShareNoteDialog.tsx # One Share dialog (#682) in three tabs (#1591): People (share/SharePeopleSection, useShareAccess), Public link (share/ShareGeneralAccess: switch, link, card, indexing), Feed (share/ShareToFeed)
 │   │   ├── SignOutConfirmDialog.tsx
 │   │   └── WhatsNewDialog.tsx  # RELEASE_NOTES.md entries
 │   ├── OdinImage/              # Homebase payload/thumbnail/preview image rendering, pickLoadSize

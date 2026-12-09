@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, withFencedPage, liveIdentityOrigin, SIGNED_OUT } from '../fixtures';
 import { activeEditor, createNote } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { addToShare, openShareDialog, saveShare, shareDialog, stopSharing } from '../support/shareDialog';
+import { addToShare, openShareDialog, saveShare, shareDialog, shareTab, stopSharing } from '../support/shareDialog';
 
 // #1002 against a real odin-core (Docker tier: the liveSharing fixture needs the peer
 // and outsider identities ci-bootstrap.ts sets up). Records what the author's guest
@@ -49,6 +49,7 @@ test('a restricted note\'s link opens for a recipient and says no access to anyo
   await saveShare(owner.page);
   await owner.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await openShareDialog(owner.page, title);
+  await shareTab(shareDialog(owner.page), 'Public link').click();
   await shareDialog(owner.page).getByRole('button', { name: 'Copy link' }).click();
   const link = new URL(await owner.page.evaluate(() => navigator.clipboard.readText()));
   expect(link.pathname).toBe(`/share/${owner.identity}/${docId}`);

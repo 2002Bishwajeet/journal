@@ -2,9 +2,10 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { createFolder, createNote, foldersNav, screenshotInBothThemes, selectFolder } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
+import { publicLinkSwitch, shareTab } from '../support/shareDialog';
 
 // #682: one Share dialog per note, like Google Docs: people and circles with a role, and
-// the public link under General access. Backend-free, so this covers the menu, the
+// the public link in its own tab (#1591). Backend-free, so this covers the menu, the
 // dialog's states and what turning the link on and off does without a Homebase (the
 // drive call fails and the note stays as it was). A shared folder makes a note public
 // locally, which shows the public state. Sharing with people is covered by the live
@@ -42,14 +43,17 @@ test('one Share… item opens the Share dialog, and the public link turns on and
   await expect(menu.getByRole('menuitem', { name: /^Share/ })).toHaveCount(1);
   await menu.getByRole('menuitem', { name: 'Share…' }).click();
 
-  // 2. The dialog: people with access (the owner first), and General access restricted.
+  // 2. The dialog opens on People: the owner first. The public link is off, with no link or preview.
   const dialog = app.getByRole('dialog', { name: 'Share Note' });
   await expect(dialog).toBeVisible();
+  await expect(shareTab(dialog, 'People')).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByRole('heading', { name: 'People with access' })).toBeVisible();
   await expect(dialog.getByRole('list', { name: 'People with access' })).toContainText('Owner');
-  await expect(dialog.getByRole('heading', { name: 'General access' })).toBeVisible();
-  await expect(dialog.getByText('Restricted (only people with access)')).toBeVisible();
-  await expect(dialog.getByText('Link preview', { exact: true })).toBeVisible();
+  await shareTab(dialog, 'Public link').click();
+  await expect(shareTab(dialog, 'Public link')).toHaveAccessibleName('Public link · Off');
+  await expect(publicLinkSwitch(dialog)).not.toBeChecked();
+  await expect(dialog.getByRole('textbox', { name: 'Public link' })).toHaveCount(0);
+  await expect(dialog.getByRole('region', { name: 'Link preview' })).toHaveCount(0);
   // Not shared yet: nothing to stop
   await expect(dialog.getByRole('button', { name: 'Stop sharing', exact: true })).toHaveCount(0);
   const overflow = await dialog.evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -57,9 +61,9 @@ test('one Share… item opens the Share dialog, and the public link turns on and
   await shootBothWidths(app, 'restricted');
 
   // 3. Turning the link on runs the publish; without a backend it fails, and says so.
-  await dialog.getByRole('button', { name: 'Make Note Public' }).click();
+  await publicLinkSwitch(dialog).click();
   await expect(app.getByText('Failed to make note public')).toBeVisible({ timeout: 30_000 });
-  await expect(dialog.getByText('Restricted (only people with access)')).toBeVisible();
+  await expect(publicLinkSwitch(dialog)).not.toBeChecked();
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(dialog).toBeHidden();
 
@@ -78,16 +82,23 @@ test('one Share… item opens the Share dialog, and the public link turns on and
 
   await openNoteMenu(app, publicTitle);
   await app.getByRole('menuitem', { name: 'Share…' }).click();
-  await expect(dialog.getByText('Anyone with the link can view')).toBeVisible();
-  await expect(dialog.locator('input[readonly]')).toHaveCount(1);
+  // A public note opens on its link
+  await expect(shareTab(dialog, 'Public link')).toHaveAttribute('aria-selected', 'true');
+  await expect(shareTab(dialog, 'Public link')).toHaveAccessibleName('Public link · On');
+  await expect(publicLinkSwitch(dialog)).toBeChecked();
+  await expect(dialog.getByRole('textbox', { name: 'Public link' })).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'Link preview' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Open in New Tab' })).toBeVisible();
+  await shootBothWidths(app, 'public');
+  await shareTab(dialog, 'People').click();
   await expect(dialog.getByText('This note is in a shared folder, so it is public.')).toBeVisible();
   await expect(dialog.getByLabel('Add people or circles')).toHaveCount(0);
-  await shootBothWidths(app, 'public');
 
   // 5. Turning the link off runs the unpublish; without a backend it fails, and the link stays.
-  await dialog.getByRole('button', { name: 'Stop sharing (make private)' }).click();
+  await shareTab(dialog, 'Public link').click();
+  await publicLinkSwitch(dialog).click();
   await expect(app.getByText('Failed to stop sharing')).toBeVisible({ timeout: 30_000 });
-  await expect(dialog.getByText('Anyone with the link can view')).toBeVisible();
+  await expect(publicLinkSwitch(dialog)).toBeChecked();
   await app.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 });

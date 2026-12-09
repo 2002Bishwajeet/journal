@@ -1,10 +1,25 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { assertTestOrigin } from './origin-guard';
 
 // The note's Share dialog (#682): people and circles with a role, and the public link.
 
 export const shareDialog = (page: Page) => page.getByRole('dialog', { name: 'Share Note' });
+
+/** A tab of the Share dialog (#1591). Its name carries its state, as "People (2)" or "Public link · On". */
+export const shareTab = (dialog: Locator, name: 'People' | 'Public link' | 'Feed') =>
+    dialog.getByRole('tab', { name: new RegExp(`^${name}`) });
+
+/** The Public link tab's switch, which turns the note's public link on and off. */
+export const publicLinkSwitch = (dialog: Locator) => dialog.getByRole('switch', { name: 'Public link', exact: true });
+
+/** Turns the public link on or off from the Public link tab. */
+export async function setPublicLink(dialog: Locator, on: boolean): Promise<void> {
+    await shareTab(dialog, 'Public link').click();
+    const toggle = publicLinkSwitch(dialog);
+    await expect(toggle).toBeChecked({ checked: !on });
+    await toggle.click();
+}
 
 /** The role menu of a row in "People with access": a circle's name or a person's identity. */
 export const shareRole = (page: Page, name: string) => shareDialog(page).getByLabel(`Role for ${name}`, { exact: true });

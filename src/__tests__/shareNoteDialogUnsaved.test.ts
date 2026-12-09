@@ -25,6 +25,7 @@ vi.mock('@/components/share/ShareGeneralAccess', () => ({
     ShareLinkPreview: () => null,
 }));
 vi.mock('@/components/share/ShareToFeed', () => ({ ShareToFeed: () => null }));
+vi.mock('@/hooks/usePublishToFeed', () => ({ isFeedConsentPending: () => false }));
 
 import ShareNoteDialog from '@/components/modals/ShareNoteDialog';
 

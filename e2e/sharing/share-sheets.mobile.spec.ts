@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { createFolder, foldersNav, screenshotInBothThemes, typeInEditor, activeEditor, activeTitleInput, openNote } from '../support/actions';
 import { withMobilePage } from '../support/mobile';
+import { shareTab } from '../support/shareDialog';
 
 // #824: Share Note, Share Folder and Version history are full sheets on a phone. Their
 // header clears the status bar, the close button is 44 px, and the primary button sits
@@ -87,13 +88,17 @@ test('Share Note is a full sheet with Done in thumb reach', async ({ browser }) 
     await openRowMenuItem(page, 'Share…');
     await expectSheet(page, 'Share Note', 'Done');
     await shoot(page, 'Share Note', 'private');
-    // The footer sits below the scrolling body, so nothing stays hidden behind it.
+    // The footer sits below the scrolling body, so nothing stays hidden behind it. The Feed
+    // tab is the longest: its link preview ends above Done once scrolled to.
     const sheet = page.getByRole('dialog', { name: 'Share Note' });
-    const makePublic = sheet.getByRole('button', { name: 'Make Note Public', exact: true });
-    await makePublic.scrollIntoViewIfNeeded();
-    const button = (await makePublic.boundingBox())!;
+    const feedTab = shareTab(sheet, 'Feed');
+    await feedTab.tap();
+    expect((await feedTab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const preview = sheet.getByRole('region', { name: 'Link preview' });
+    await preview.scrollIntoViewIfNeeded();
+    const card = (await preview.boundingBox())!;
     const done = (await sheet.getByRole('button', { name: 'Done', exact: true }).boundingBox())!;
-    expect(button.y + button.height).toBeLessThanOrEqual(done.y);
+    expect(card.y + card.height).toBeLessThanOrEqual(done.y);
     await screenshotInBothThemes(page, (theme) => `share-note-scrolled-${theme}-393.png`, undefined, { animations: 'disabled' });
     await expectBackCloses(page, 'Share Note');
   });

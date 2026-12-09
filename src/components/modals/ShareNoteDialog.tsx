@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { ExternalLink, Globe, Info, Loader2, Lock, Share2, Users } from 'lucide-react';
 import {
     Dialog,
@@ -10,6 +10,8 @@ import {
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/utils';
 import ConfirmDialog from '@/components/modals/ConfirmDialog';
 import { SharePeopleSection } from '@/components/share/SharePeopleSection';
 import { Notice, ShareGeneralAccess, ShareLinkPreview } from '@/components/share/ShareGeneralAccess';
@@ -18,6 +20,7 @@ import { useSheetMode } from '@/hooks/useSheetMode';
 import { useShareAccess } from '@/hooks/useShareAccess';
 import { useMakeNotesPublic } from '@/hooks/useMakeNotesPublic';
 import { useClearShareRequest } from '@/hooks/useShareRequest';
+import { isFeedConsentPending } from '@/hooks/usePublishToFeed';
 import { describeRequest } from '@/lib/share/shareRequest';
 import { useMissingPermissions } from '@/hooks/auth/useMissingPermissions';
 import { journalDriveRequest } from '@/hooks/auth/useYouAuthAuthorization';
@@ -42,6 +45,9 @@ document.addEventListener('focusout', (e) => {
     // Focus left for nowhere, so there is nothing to go back to.
     if (isOutsideOverlays(e.target) && !e.relatedTarget) lastFocusOutside = null;
 });
+
+// Each tab as wide as its label, so the three fit a phone; 44px tall on phones and touch
+const TAB = 'flex-auto px-2.5 max-sm:h-11 pointer-coarse:h-11';
 
 const EXCLUSIVE = "A note can't be public and shared with people at the same time.";
 const CONFIRMS = {
@@ -78,8 +84,8 @@ interface ShareNoteDialogProps {
 }
 
 /**
- * One Share dialog per note, like Google Docs (#682): the people and circles with access
- * and their roles, and the public link under "General access". The two can't be on
+ * One Share dialog per note (#682), in three tabs (#1591): People (the people and circles
+ * with access and their roles), Public link and Feed. People and the public link can't be on
  * together, so switching from one to the other asks once. A full-screen sheet on phones.
  */
 export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, inSharedFolder = false }: ShareNoteDialogProps) {
@@ -105,6 +111,10 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
         if (request) void clearRequest(noteId);
     };
 
+    // Opens where the note is shared: on the feed (or back from its consent page), else by its
+    // public link (or a request for one), else with people
+    const [tab, setTab] = useState(() =>
+        metadata?.feedPostId || isFeedConsentPending(noteId) ? 'feed' : isPublic || request?.access === 'public' ? 'link' : 'people');
     const [confirm, setConfirm] = useState<keyof typeof CONFIRMS | null>(null);
     const [pendingPublic, setPendingPublic] = useState<string[]>([]);
     const [askingAboutLinks, setAskingAboutLinks] = useState(false);
@@ -198,55 +208,83 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
         </div>
     );
 
-    const controls = (
-        <div className="flex min-w-0 flex-col gap-8">
-            {request && (
-                <div className="flex min-w-0 flex-col gap-2" role="group" aria-label="Share request">
-                    <Notice icon={Share2}>
-                        {describeRequest(request)}{' '}
-                        {request.access === 'public'
-                            ? 'To agree, use Make public under General access.'
-                            : 'Its changes are filled in below: check them, then press Save.'}
-                    </Notice>
-                    {access.requestRefused.length > 0 && (
-                        <ul className="flex flex-col gap-1 pl-11 text-sm text-muted-foreground">
-                            {access.requestRefused.map((reason) => <li key={reason}>{reason}</li>)}
-                        </ul>
-                    )}
-                    <Button variant="outline" size="sm" className="self-start max-sm:h-11" disabled={busy} onClick={resolveRequest}>
-                        Decline request
-                    </Button>
-                </div>
-            )}
-            <div className="flex min-w-0 flex-col gap-3">
-                {isPublic && !inSharedFolder && (
-                    <Notice icon={Info}>The public link is on. Sharing with people turns it off. {EXCLUSIVE}</Notice>
-                )}
-                <SharePeopleSection
-                    access={access}
-                    grantPermissionsUrl={grantPermissionsUrl}
-                    disabledReason={inSharedFolder
-                        ? 'This note is in a shared folder, so it is public. Move it to a private folder to share it with people.'
-                        : undefined}
-                />
-            </div>
-            {/* Saving people disables the link controls too: one change at a time */}
-            <fieldset disabled={access.isSaving} className="m-0 min-w-0 border-0 p-0">
-                <ShareGeneralAccess
-                    noteId={noteId}
-                    metadata={metadata}
-                    publishing={publishing}
-                    onMakePublic={handleMakePublic}
-                    askingAboutLinks={askingAboutLinks}
-                    setAskingAboutLinks={setAskingAboutLinks}
-                    hasOtherAccess={access.entries.length > 0}
-                />
-            </fieldset>
-            <ShareToFeed noteId={noteId} />
-        </div>
-    );
+    // A tab switch unmounts the panel before focus leaves it, and Safari fires no blur for a
+    // removed field: blur the one being typed in first, so its onBlur saves it.
+    const switchTab = (value: string) => {
+        if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
+        setTab(value);
+    };
 
-    const preview = <ShareLinkPreview noteId={noteId} noteTitle={noteTitle} isPublic={isPublic} feedPostId={metadata?.feedPostId} feedSummary={metadata?.feedSummary} />;
+    // The tabs and their panels; `padX` matches the surface's header
+    const tabs = (padX: string) => (
+        <Tabs value={tab} onValueChange={switchTab} className="min-h-0 flex-1 gap-0">
+            <div className={cn('shrink-0 pt-4', padX)}>
+                {/* The label of each tab carries its state */}
+                <TabsList aria-label="Sharing options" className="w-full max-sm:h-auto pointer-coarse:h-auto">
+                    <TabsTrigger value="people" className={TAB}>
+                        People <span className="text-muted-foreground">({access.entries.length + 1})</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="link" className={TAB}>
+                        Public link <span className="text-muted-foreground">· {isPublic ? 'On' : 'Off'}</span>
+                    </TabsTrigger>
+                    <TabsTrigger value="feed" className={TAB}>
+                        Feed{metadata?.feedPostId && <span className="text-muted-foreground"> · Posted</span>}
+                    </TabsTrigger>
+                </TabsList>
+            </div>
+            <div className={cn('flex min-h-0 flex-1 flex-col gap-6 overflow-x-hidden overflow-y-auto overscroll-contain py-5', padX)}>
+                {request && (
+                    <div className="flex min-w-0 flex-col gap-2" role="group" aria-label="Share request">
+                        <Notice icon={Share2}>
+                            {describeRequest(request)}{' '}
+                            {request.access === 'public'
+                                ? 'To agree, turn on the public link.'
+                                : 'Its changes are filled in under People: check them, then press Save.'}
+                        </Notice>
+                        {access.requestRefused.length > 0 && (
+                            <ul className="flex flex-col gap-1 pl-11 text-sm text-muted-foreground">
+                                {access.requestRefused.map((reason) => <li key={reason}>{reason}</li>)}
+                            </ul>
+                        )}
+                        <Button variant="outline" size="sm" className="self-start max-sm:h-11" disabled={busy} onClick={resolveRequest}>
+                            Decline request
+                        </Button>
+                    </div>
+                )}
+                <TabsContent value="people" className="flex min-w-0 flex-col gap-3">
+                    {isPublic && !inSharedFolder && (
+                        <Notice icon={Info}>The public link is on. Sharing with people turns it off. {EXCLUSIVE}</Notice>
+                    )}
+                    <SharePeopleSection
+                        access={access}
+                        grantPermissionsUrl={grantPermissionsUrl}
+                        disabledReason={inSharedFolder
+                            ? 'This note is in a shared folder, so it is public. Move it to a private folder to share it with people.'
+                            : undefined}
+                    />
+                </TabsContent>
+                <TabsContent value="link" className="min-w-0">
+                    {/* Saving people disables the link controls too: one change at a time */}
+                    <fieldset disabled={access.isSaving} className="m-0 min-w-0 border-0 p-0">
+                        <ShareGeneralAccess
+                            noteId={noteId}
+                            noteTitle={noteTitle}
+                            metadata={metadata}
+                            publishing={publishing}
+                            onMakePublic={handleMakePublic}
+                            askingAboutLinks={askingAboutLinks}
+                            setAskingAboutLinks={setAskingAboutLinks}
+                            hasOtherAccess={access.entries.length > 0}
+                        />
+                    </fieldset>
+                </TabsContent>
+                <TabsContent value="feed" className="flex min-w-0 flex-col gap-8">
+                    <ShareToFeed noteId={noteId} />
+                    <ShareLinkPreview noteId={noteId} noteTitle={noteTitle} isPublic={isPublic} feedPostId={metadata?.feedPostId} feedSummary={metadata?.feedSummary} />
+                </TabsContent>
+            </div>
+        </Tabs>
+    );
 
     const footer = readOnlyDriveUrl ? null : (
         <>
@@ -310,14 +348,7 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
                         </div>
                         <SheetDescription className="truncate">{description}</SheetDescription>
                     </SheetHeader>
-                    <SheetBody className="flex flex-col gap-5 py-5">
-                        {readOnlyDriveUrl ? readOnlyNotice : (
-                            <>
-                                {preview}
-                                {controls}
-                            </>
-                        )}
-                    </SheetBody>
+                    {readOnlyDriveUrl ? <SheetBody className="py-5">{readOnlyNotice}</SheetBody> : tabs('px-5')}
                     {footer && <SheetFooter className="border-t pb-3">{footer}</SheetFooter>}
                 </SheetContent>
                 {confirmDialog}
@@ -327,10 +358,10 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
 
     return (
         <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-            {/* A wide dialog. The fixed height lives on the inner wrapper, not here: DialogContent
-                is a grid, so a child sized to its content would never scroll. */}
+            {/* The fixed height lives on the inner wrapper, not here: DialogContent is a grid, so a
+                child sized to its content would never scroll. Fixed, so switching tabs doesn't resize it. */}
             <DialogContent
-                className="share-dialog share-ui max-h-none top-1/2 gap-0 overflow-hidden p-0 sm:max-w-[min(960px,calc(100vw-2rem))] sm:[&>[data-slot=dialog-close]]:top-5.5"
+                className="share-dialog share-ui max-h-none top-1/2 gap-0 overflow-hidden p-0 sm:max-w-[600px] sm:[&>[data-slot=dialog-close]]:top-5.5"
                 onEscapeKeyDown={onEscapeKeyDown}
                 onCloseAutoFocus={onCloseAutoFocus}
             >
@@ -343,11 +374,7 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
                         <DialogDescription className="truncate">{description}</DialogDescription>
                     </DialogHeader>
 
-                    {readOnlyDriveUrl ? (
-                        <div className="p-6">{readOnlyNotice}</div>
-                    ) : (
-                        <ScrollColumns controls={controls} preview={preview} />
-                    )}
+                    {readOnlyDriveUrl ? <div className="p-6">{readOnlyNotice}</div> : tabs('px-6')}
 
                     {footer && (
                         <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">{footer}</div>
@@ -356,22 +383,5 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
             </DialogContent>
             {confirmDialog}
         </Dialog>
-    );
-}
-
-/** One scroll area below 880px, the preview stacked above; from 880px two columns that each scroll alone. */
-function ScrollColumns({ controls, preview }: { controls: ReactNode; preview: ReactNode }) {
-    return (
-        <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain min-[880px]:flex-row min-[880px]:overflow-hidden">
-            <section
-                aria-label="Sharing options"
-                className="flex min-w-0 flex-col p-6 min-[880px]:min-h-0 min-[880px]:flex-1 min-[880px]:overflow-y-auto min-[880px]:overscroll-contain"
-            >
-                {controls}
-            </section>
-            <div className="order-first flex w-full max-w-[548px] min-w-0 shrink-0 flex-col p-6 pb-0 min-[880px]:order-last min-[880px]:w-[548px] min-[880px]:overflow-y-auto min-[880px]:overscroll-contain min-[880px]:border-l min-[880px]:bg-muted/30 min-[880px]:pb-6">
-                {preview}
-            </div>
-        </div>
     );
 }

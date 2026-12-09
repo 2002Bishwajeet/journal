@@ -5,13 +5,20 @@ import { act, createElement } from 'react';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { syncRecord, syncNote, makeNotePublic, mutate, mutateAsync, notes, access } = vi.hoisted(() => ({
+const { syncRecord, syncNote, makeNotePublic, makeNotePrivate, mutate, mutateAsync, notes, access, feedConsentPending } = vi.hoisted(() => ({
+    feedConsentPending: { current: false },
     syncRecord: { current: undefined as { remoteFileId?: string } | undefined },
     syncNote: vi.fn(async () => {}),
     makeNotePublic: vi.fn(async () => ({ versionTag: 'v2', previousVersionTag: 'v1' })),
+    makeNotePrivate: vi.fn(async () => ({ versionTag: 'v3', previousVersionTag: 'v2' })),
     mutate: vi.fn(),
     mutateAsync: vi.fn(async () => {}),
-    notes: { current: [] as { docId: string; metadata: { shareIndexable?: boolean; isPublic?: boolean } }[] },
+    notes: {
+        current: [] as {
+            docId: string;
+            metadata: { shareIndexable?: boolean; isPublic?: boolean; feedPostId?: string; shareRequest?: unknown };
+        }[],
+    },
     // The people part's state, as useShareAccess hands it to the dialog
     access: { current: {} as Record<string, unknown> },
 }));
@@ -30,13 +37,14 @@ vi.mock('@/hooks/useSheetMode', () => ({ useSheetMode: () => false }));
 vi.mock('@/hooks/auth/useMissingPermissions', () => ({ useMissingPermissions: () => undefined }));
 vi.mock('@/hooks/usePublishToFeed', () => ({
     FEED_PERMISSION_MESSAGE: '',
+    isFeedConsentPending: () => feedConsentPending.current,
     usePublishToFeed: () => ({ publish: vi.fn(), isPublishing: false, isPublished: false, canPublish: true, permissionDeclined: false }),
 }));
 vi.mock('@/hooks/auth/useYouAuthAuthorization', () => ({ journalDriveRequest: {} }));
 vi.mock('@/hooks/useContact', () => ({ useContact: () => ({ fetch: { data: undefined } }) }));
 vi.mock('@/components/author/AuthorImage', () => ({ AuthorImage: () => null }));
 vi.mock('@/lib/homebase/NotesDriveProvider', () => ({
-    NotesDriveProvider: class { makeNotePublic = makeNotePublic; },
+    NotesDriveProvider: class { makeNotePublic = makeNotePublic; makeNotePrivate = makeNotePrivate; },
 }));
 vi.mock('@/lib/db', () => ({
     getSyncRecord: vi.fn(async () => syncRecord.current),
@@ -53,6 +61,16 @@ const DRIVE_URL = 'https://me.id/owner/apps/console/drives/alias_type';
 
 const buttons = (label: string) => [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === label);
 const button = (label: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(label));
+const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+const selectedTab = () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+const publicSwitch = () => document.querySelector<HTMLButtonElement>('button[role="switch"]#share-public');
+const publicUrl = () => document.querySelector('input[aria-label="Public link"]');
+const preview = () => document.querySelector('section[aria-labelledby="share-preview-heading"]');
+/** Radix Tabs switch on mousedown, not click. */
+const openTab = (label: string) => act(async () => {
+    const tab = [...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent?.startsWith(label));
+    tab?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+});
 
 function idleAccess(overrides: Record<string, unknown> = {}) {
     return {
@@ -87,6 +105,7 @@ describe('ShareNoteDialog', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         notes.current = [];
+        feedConsentPending.current = false;
         access.current = idleAccess();
         host = document.createElement('div');
         document.body.appendChild(host);
@@ -106,8 +125,95 @@ describe('ShareNoteDialog', () => {
 
     async function clickMakePublic() {
         await open();
-        await act(async () => { button('Make Note Public')?.click(); });
+        await openTab('Public link');
+        await act(async () => { publicSwitch()?.click(); });
     }
+
+    describe('tabs (#1591)', () => {
+        it('opens on People for a private note, with each tab saying its state', async () => {
+            access.current = idleAccess({ entries: [{ kind: 'person', id: 'sam.id', role: 'viewer' }] });
+            await open();
+
+            expect(tabs()).toEqual(['People (2)', 'Public link · Off', 'Feed']);
+            expect(selectedTab()).toBe('People (2)');
+        });
+
+        it('opens on Public link for a public note', async () => {
+            notes.current = [{ docId: NOTE_ID, metadata: { isPublic: true } }];
+            await open();
+
+            expect(selectedTab()).toBe('Public link · On');
+        });
+
+        it('opens on Public link for a request to make the note public', async () => {
+            notes.current = [{ docId: NOTE_ID, metadata: { shareRequest: { access: 'public', by: 'agent:x', at: 1 } } }];
+            access.current = idleAccess({ requestRefused: [] });
+            await open();
+
+            expect(selectedTab()).toBe('Public link · Off');
+            expect(document.body.textContent).toContain('To agree, turn on the public link.');
+        });
+
+        it('opens on Feed for a note posted on the feed, public or not', async () => {
+            notes.current = [{ docId: NOTE_ID, metadata: { isPublic: true, feedPostId: 'post-1' } }];
+            await open();
+
+            expect(selectedTab()).toBe('Feed · Posted');
+            expect(preview()).not.toBeNull();
+        });
+
+        it('opens on Feed when back from the feed consent page, where a refusal is shown', async () => {
+            feedConsentPending.current = true;
+            await open();
+
+            expect(selectedTab()).toBe('Feed');
+        });
+
+        it('shows no link and no preview while the note is private', async () => {
+            await open();
+            await openTab('Public link');
+
+            expect(publicSwitch()?.getAttribute('aria-checked')).toBe('false');
+            expect(publicUrl()).toBeNull();
+            expect(preview()).toBeNull();
+            expect(document.body.textContent).toContain('Making this note public will allow anyone with the link to view it');
+        });
+
+        it('shows the link, its preview and Open while the note is public', async () => {
+            notes.current = [{ docId: NOTE_ID, metadata: { isPublic: true } }];
+            await open();
+
+            expect(publicSwitch()?.getAttribute('aria-checked')).toBe('true');
+            expect((publicUrl() as HTMLInputElement | null)?.value).toBe(`${window.location.origin}/share/frodo.dotyou.cloud/${NOTE_ID}`);
+            expect(preview()).not.toBeNull();
+            expect(document.querySelector('button[aria-label="Open in New Tab"]')).not.toBeNull();
+        });
+
+        it('saves the description being typed when another tab is picked', async () => {
+            notes.current = [{ docId: NOTE_ID, metadata: { isPublic: true } }];
+            await open();
+            const field = document.querySelector<HTMLTextAreaElement>('#share-description')!;
+            field.focus();
+            field.value = 'A new card text';
+
+            await openTab('Feed');
+
+            expect(mutateAsync).toHaveBeenCalledWith({ docId: NOTE_ID, shareDescription: 'A new card text' });
+            expect(selectedTab()).toBe('Feed');
+        });
+
+        it('turns the link off through the make-private path', async () => {
+            syncRecord.current = { remoteFileId: 'file-1' };
+            notes.current = [{ docId: NOTE_ID, metadata: { isPublic: true } }];
+            await open();
+
+            await act(async () => { publicSwitch()?.click(); });
+
+            expect(makeNotePrivate).toHaveBeenCalledWith(NOTE_ID, 'file-1');
+            expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ docId: NOTE_ID, isPublic: false }));
+            expect(makeNotePublic).not.toHaveBeenCalled();
+        });
+    });
 
     describe('make public', () => {
         it('pushes a not-yet-uploaded note first and publishes it by its new fileId', async () => {
@@ -255,6 +361,7 @@ describe('ShareNoteDialog', () => {
             notes.current = [{ docId: NOTE_ID, metadata: { isPublic: true } }];
             access.current = idleAccess({ isDirty: true, entries: [PERSON] });
             await open();
+            await openTab('People');
             expect(document.body.textContent).toContain('Sharing with people turns it off');
 
             await act(async () => { buttons('Save')[0]?.click(); });
@@ -317,8 +424,9 @@ describe('ShareNoteDialog', () => {
             Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
             access.current = idleAccess({ isShared: true, entries: [{ kind: 'person', id: 'sam.id', role: 'viewer' }] });
             await open();
+            await openTab('Public link');
 
-            expect(button('Make Note Public')).toBeDefined();
+            expect(publicSwitch()?.getAttribute('aria-checked')).toBe('false');
             await act(async () => { buttons('Copy link')[0]?.click(); });
 
             expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/frodo.dotyou.cloud/${NOTE_ID}`);
@@ -328,6 +436,7 @@ describe('ShareNoteDialog', () => {
 
         it('hides Copy link and its help while only the owner has access, and shows them for a person', async () => {
             await open();
+            await openTab('Public link');
             expect(buttons('Copy link')).toHaveLength(0);
             expect(document.body.textContent).not.toContain('Only people with access can open this link.');
 

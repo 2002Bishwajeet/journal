@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react';
-import { Copy, ExternalLink, Check, Eye, Loader2, Globe, Lock, Link2, type LucideIcon } from 'lucide-react';
+import { Copy, ExternalLink, Check, Loader2, Globe, Lock, Link2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -93,6 +93,7 @@ export function ShareLinkPreview({ noteId, noteTitle, isPublic, feedPostId, feed
 
 interface ShareGeneralAccessProps {
     noteId: string;
+    noteTitle: string;
     metadata: DocumentMetadata | undefined;
     publishing: Publishing;
     /** Turn the public link on, and publish `extraIds` (private notes it links to) too. */
@@ -105,11 +106,11 @@ interface ShareGeneralAccessProps {
 }
 
 /**
- * "General access" (#682): restricted, or anyone with the link can view. Restricted, it copies
- * the note's link for the people with access (#1002). On, it shows the link with copy, the
- * link-card settings and the way to turn it off (the old Share dialog).
+ * The Share dialog's Public link tab (#682, #1591): one switch for the public link. Off, it
+ * copies the note's link for the people with access (#1002). On, it shows the link with copy
+ * and open, the link card and its settings.
  */
-export function ShareGeneralAccess({ noteId, metadata, publishing, onMakePublic, askingAboutLinks, setAskingAboutLinks, hasOtherAccess }: ShareGeneralAccessProps) {
+export function ShareGeneralAccess({ noteId, noteTitle, metadata, publishing, onMakePublic, askingAboutLinks, setAskingAboutLinks, hasOtherAccess }: ShareGeneralAccessProps) {
     const { getIdentity } = useAuth();
     const { setShareCard } = useNotes();
     const { syncNote } = useSyncService();
@@ -119,6 +120,7 @@ export function ShareGeneralAccess({ noteId, metadata, publishing, onMakePublic,
     const [copied, setCopied] = useState(false);
 
     const isPublic = !!metadata?.isPublic;
+    const busy = isMakingPublic || isMakingPrivate;
     const shareDescription = metadata?.shareDescription ?? '';
     const unlisted = metadata?.shareUnlisted === true;
     const identity = getIdentity() || 'unknown';
@@ -128,9 +130,8 @@ export function ShareGeneralAccess({ noteId, metadata, publishing, onMakePublic,
         if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
     }, []);
 
-    // Making public or private replaces the button that was pressed, and a busy button
-    // is disabled: either way focus falls back to the page or the dialog itself. Hand it
-    // to the first control of the state the section is now in, so it stays visible.
+    // A busy switch or button is disabled, so focus falls back to the page or the dialog
+    // itself. Hand it to the first control once the link is on or off, so it stays visible.
     // Not on open: the dialog's first control takes focus then.
     const controlsRef = useRef<HTMLDivElement>(null);
     const hasOpened = useRef(false);
@@ -139,21 +140,23 @@ export function ShareGeneralAccess({ noteId, metadata, publishing, onMakePublic,
             hasOpened.current = true;
             return;
         }
-        if (isMakingPublic || isMakingPrivate) return;
+        if (busy) return;
         const active = document.activeElement;
         if (active !== document.body && active?.getAttribute('role') !== 'dialog') return;
         controlsRef.current?.querySelector<HTMLElement>('input, button:enabled')?.focus();
-    }, [isPublic, isMakingPublic, isMakingPrivate]);
+    }, [isPublic, busy]);
 
-    // Clicking Make Note Public with private linked notes asks about them first.
+    // Turning the link on with private linked notes asks about them first.
     const showLinksStep = askingAboutLinks && privateLinks.length > 0;
     const makePublic = (withLinks = false) => {
         setAskingAboutLinks(false);
         onMakePublic(withLinks ? privateLinks.map((n) => n.docId) : []);
     };
 
-    const handleMakePrivate = async () => {
-        if (await makePrivate()) setCopied(false);
+    const onSwitch = async (on: boolean) => {
+        if (on && privateLinks.length > 0) setAskingAboutLinks(true);
+        else if (on) makePublic();
+        else if (await makePrivate()) setCopied(false);
     };
 
     // The card fields ride on the note's metadata, so a normal push publishes them.
@@ -190,213 +193,182 @@ export function ShareGeneralAccess({ noteId, metadata, publishing, onMakePublic,
         </>
     );
 
+
     return (
-        <section aria-labelledby="share-general-heading" className="flex min-w-0 flex-col gap-3">
-            <h3 id="share-general-heading" className="text-sm leading-5 font-medium">
-                General access
-            </h3>
-            <p className="flex items-center gap-2 text-sm">
-                {isPublic ? <Globe className="size-4 shrink-0" aria-hidden /> : <Lock className="size-4 shrink-0" aria-hidden />}
-                {isPublic ? 'Anyone with the link can view' : 'Restricted (only people with access)'}
-            </p>
-
-            <div ref={controlsRef} className="flex min-w-0 flex-col gap-6">
-                {!isPublic ? (
-                    <div className="flex flex-col gap-4">
-                        {/* The same link as the public one (#1002): it opens the note for the people
-                            with access, and keeps working if the note is made public later. With only
-                            the owner having access it is no use to anyone, and reads as "make public". */}
-                        {hasOtherAccess && (
-                            <div className="flex flex-col gap-2">
-                                <Button variant="outline" className="w-full max-sm:h-11" onClick={handleCopyLink} aria-describedby="share-restricted-link-help">
-                                    {copyLabel}
-                                </Button>
-                                <p id="share-restricted-link-help" className="text-xs leading-relaxed text-muted-foreground">
-                                    Only people with access can open this link.
-                                </p>
-                            </div>
-                        )}
-
-                        <Notice icon={Eye}>
-                            Making this note public will allow anyone with the link to view it, along with what its html and react blocks have saved.
-                        </Notice>
-
-                        {showLinksStep ? (
-                            <div className="flex flex-col gap-3" role="group" aria-labelledby="share-links-heading">
-                                <Notice id="share-links-heading" icon={Link2}>
-                                    This note links to {privateLinks.length} private {privateLinks.length === 1 ? 'note' : 'notes'}. Readers won't be able to open {privateLinks.length === 1 ? 'it' : 'them'}.
-                                </Notice>
-                                <ul className="flex flex-col gap-1 text-sm">
-                                    {privateLinks.map((n) => (
-                                        <li key={n.docId} className="flex items-center gap-2">
-                                            <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                                            <span className="truncate">{n.title || 'Untitled'}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                                <Button size="lg" className="w-full max-sm:h-11" onClick={() => makePublic(true)} disabled={isMakingPublic}>
-                                    <Globe />
-                                    Make these public too
-                                </Button>
-                                <Button size="lg" variant="outline" className="w-full max-sm:h-11" onClick={() => makePublic()} disabled={isMakingPublic}>
-                                    Continue anyway
-                                </Button>
-                            </div>
-                        ) : (
-                            <Button
-                                size="lg"
-                                className="w-full max-sm:h-11"
-                                onClick={() => (privateLinks.length > 0 ? setAskingAboutLinks(true) : makePublic())}
-                                disabled={isMakingPublic}
-                            >
-                                {isMakingPublic ? (
-                                    <>
-                                        <Loader2 className="animate-spin" />
-                                        Making public…
-                                    </>
-                                ) : (
-                                    <>
-                                        <Globe />
-                                        Make Note Public
-                                    </>
-                                )}
-                            </Button>
-                        )}
-                    </div>
-                ) : (
-                    <>
-                        <div className="flex flex-col gap-3">
-                            <Notice id="share-link-notice" icon={Globe}>
-                                This note is now public. Anyone with the link below can view it.
-                            </Notice>
-
-                            <div className="flex items-center gap-2">
-                                <Input
-                                    readOnly
-                                    value={shareUrl}
-                                    aria-label="Public link"
-                                    aria-describedby="share-link-notice"
-                                    className="min-w-0 flex-1 bg-muted/40 text-sm max-sm:h-11 dark:bg-muted/40"
-                                />
-                                <Button
-                                    variant="outline"
-                                    className="min-w-28 shrink-0 max-sm:h-11"
-                                    onClick={handleCopyLink}
-                                    disabled={isMakingPrivate}
-                                >
-                                    {copyLabel}
-                                </Button>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col gap-2">
-                            <div className="flex items-center justify-between gap-2">
-                                <Label htmlFor="share-description" className="leading-5">Description</Label>
-                                <Button
-                                    variant="link"
-                                    size="sm"
-                                    className="h-auto p-0 text-muted-foreground hover:text-foreground"
-                                    disabled={!shareDescription || isMakingPrivate}
-                                    onClick={() => saveShareCard({ shareDescription: '' })}
-                                >
-                                    Use first paragraph
-                                </Button>
-                            </div>
-                            {/* Uncontrolled and keyed on the saved value: typing doesn't
-                                re-render the dialog, and a reset/remote change reloads it. */}
-                            <Textarea
-                                key={shareDescription}
-                                id="share-description"
-                                defaultValue={shareDescription}
-                                placeholder={cardPreview.defaultDescription}
-                                maxLength={300}
-                                disabled={isMakingPrivate}
-                                className="min-h-24 leading-relaxed"
-                                onBlur={(e) => {
-                                    if (e.target.value.trim() !== shareDescription) {
-                                        void saveShareCard({ shareDescription: e.target.value });
-                                    }
-                                }}
-                            />
-                        </div>
-
-                        <div className="flex items-start justify-between gap-4">
-                            <div className="min-w-0 space-y-1">
-                                <Label htmlFor="share-listed" className="leading-5">
-                                    Show on my public page
-                                </Label>
-                                <p id="share-listed-help" className="text-xs leading-relaxed text-muted-foreground">
-                                    Off keeps the note public by link only, off your author page and folder page.
-                                </p>
-                            </div>
-                            <Switch
-                                id="share-listed"
-                                aria-describedby="share-listed-help"
-                                className="mt-0.5"
-                                checked={!unlisted}
-                                disabled={isMakingPrivate}
-                                onCheckedChange={(listed) => saveShareCard({ shareUnlisted: !listed })}
-                            />
-                        </div>
-
-                        <div className="flex items-start justify-between gap-4">
-                            <div className="min-w-0 space-y-1">
-                                <Label htmlFor="share-indexable" className="leading-5">
-                                    Hide from search engines
-                                </Label>
-                                <p id="share-indexable-help" className="text-xs leading-relaxed text-muted-foreground">
-                                    Link previews work either way. An unlisted note is always hidden from search engines.
-                                </p>
-                            </div>
-                            <Switch
-                                id="share-indexable"
-                                aria-describedby="share-indexable-help"
-                                className="mt-0.5"
-                                checked={unlisted || !metadata?.shareIndexable}
-                                disabled={isMakingPrivate || unlisted}
-                                onCheckedChange={(hide) => saveShareCard({ shareIndexable: !hide })}
-                            />
-                        </div>
-
-                        {/* The safe action first; stopping sharing sits apart, below a rule. */}
-                        <div className="flex flex-col gap-3">
-                            <Button
-                                variant="outline"
-                                className="w-full justify-start max-sm:h-11"
-                                disabled={isMakingPrivate}
-                                onClick={() => window.open(shareUrl, '_blank')}
-                            >
-                                <ExternalLink />
-                                Open in New Tab
-                            </Button>
-
-                            <div className="border-t pt-3">
-                                <Button
-                                    variant="ghost"
-                                    className="w-full justify-start text-red-700 hover:bg-red-500/10 hover:text-red-700 max-sm:h-11 dark:text-red-400 dark:hover:bg-red-400/10 dark:hover:text-red-400"
-                                    onClick={handleMakePrivate}
-                                    disabled={isMakingPrivate}
-                                >
-                                    {isMakingPrivate ? (
-                                        <>
-                                            <Loader2 className="animate-spin" />
-                                            Stopping…
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Lock />
-                                            Stop sharing (make private)
-                                        </>
-                                    )}
-                                </Button>
-                            </div>
-                        </div>
-                    </>
-                )}
+        <div ref={controlsRef} className="flex min-w-0 flex-col gap-6">
+            <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 space-y-1">
+                    <Label htmlFor="share-public" className="leading-5">
+                        Public link
+                    </Label>
+                    <p id="share-public-help" className="text-xs leading-relaxed text-pretty text-muted-foreground">
+                        {isMakingPublic
+                            ? 'Making public…'
+                            : isMakingPrivate
+                                ? 'Stopping…'
+                                : isPublic
+                                    ? 'This note is now public. Anyone with the link below can view it.'
+                                    : 'Making this note public will allow anyone with the link to view it, along with what its html and react blocks have saved.'}
+                    </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                    {busy && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />}
+                    {/* A finger-sized hit area around the small switch */}
+                    <Switch
+                        id="share-public"
+                        aria-describedby="share-public-help"
+                        className="mt-0.5 pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3"
+                        checked={isPublic}
+                        disabled={busy}
+                        onCheckedChange={(on) => void onSwitch(on)}
+                    />
+                </div>
             </div>
+
+            {!isPublic ? (
+                <>
+                    {/* The same link as the public one (#1002): it opens the note for the people
+                        with access, and keeps working if the note is made public later. With only
+                        the owner having access it is no use to anyone, and reads as "make public". */}
+                    {hasOtherAccess && (
+                        <div className="flex flex-col gap-2">
+                            <Button variant="outline" className="w-full max-sm:h-11" onClick={handleCopyLink} aria-describedby="share-restricted-link-help">
+                                {copyLabel}
+                            </Button>
+                            <p id="share-restricted-link-help" className="text-xs leading-relaxed text-muted-foreground">
+                                Only people with access can open this link.
+                            </p>
+                        </div>
+                    )}
+
+                    {showLinksStep && (
+                        <div className="flex flex-col gap-3" role="group" aria-labelledby="share-links-heading">
+                            <Notice id="share-links-heading" icon={Link2}>
+                                This note links to {privateLinks.length} private {privateLinks.length === 1 ? 'note' : 'notes'}. Readers won't be able to open {privateLinks.length === 1 ? 'it' : 'them'}.
+                            </Notice>
+                            <ul className="flex flex-col gap-1 text-sm">
+                                {privateLinks.map((n) => (
+                                    <li key={n.docId} className="flex items-center gap-2">
+                                        <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                                        <span className="truncate">{n.title || 'Untitled'}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                            <Button size="lg" className="w-full max-sm:h-11" onClick={() => makePublic(true)} disabled={isMakingPublic}>
+                                <Globe />
+                                Make these public too
+                            </Button>
+                            <Button size="lg" variant="outline" className="w-full max-sm:h-11" onClick={() => makePublic()} disabled={isMakingPublic}>
+                                Continue anyway
+                            </Button>
+                        </div>
+                    )}
+                </>
+            ) : (
+                <>
+                    <div className="flex items-center gap-2">
+                        <Input
+                            readOnly
+                            value={shareUrl}
+                            aria-label="Public link"
+                            aria-describedby="share-public-help"
+                            className="min-w-0 flex-1 bg-muted/40 text-sm max-sm:h-11 dark:bg-muted/40"
+                        />
+                        <Button
+                            variant="outline"
+                            className="min-w-28 shrink-0 max-sm:h-11"
+                            onClick={handleCopyLink}
+                            disabled={isMakingPrivate}
+                        >
+                            {copyLabel}
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            className="shrink-0 max-sm:size-11"
+                            aria-label="Open in New Tab"
+                            disabled={isMakingPrivate}
+                            onClick={() => window.open(shareUrl, '_blank')}
+                        >
+                            <ExternalLink />
+                        </Button>
+                    </div>
+
+                    <ShareLinkPreview noteId={noteId} noteTitle={noteTitle} isPublic />
+
+                    <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <Label htmlFor="share-description" className="leading-5">Description</Label>
+                            <Button
+                                variant="link"
+                                size="sm"
+                                className="h-auto p-0 text-muted-foreground hover:text-foreground"
+                                disabled={!shareDescription || isMakingPrivate}
+                                onClick={() => saveShareCard({ shareDescription: '' })}
+                            >
+                                Use first paragraph
+                            </Button>
+                        </div>
+                        {/* Uncontrolled and keyed on the saved value: typing doesn't
+                            re-render the dialog, and a reset/remote change reloads it. */}
+                        <Textarea
+                            key={shareDescription}
+                            id="share-description"
+                            defaultValue={shareDescription}
+                            placeholder={cardPreview.defaultDescription}
+                            maxLength={300}
+                            disabled={isMakingPrivate}
+                            className="min-h-24 leading-relaxed"
+                            onBlur={(e) => {
+                                if (e.target.value.trim() !== shareDescription) {
+                                    void saveShareCard({ shareDescription: e.target.value });
+                                }
+                            }}
+                        />
+                    </div>
+
+                    <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0 space-y-1">
+                            <Label htmlFor="share-listed" className="leading-5">
+                                Show on my public page
+                            </Label>
+                            <p id="share-listed-help" className="text-xs leading-relaxed text-muted-foreground">
+                                Off keeps the note public by link only, off your author page and folder page.
+                            </p>
+                        </div>
+                        <Switch
+                            id="share-listed"
+                            aria-describedby="share-listed-help"
+                            className="mt-0.5"
+                            checked={!unlisted}
+                            disabled={isMakingPrivate}
+                            onCheckedChange={(listed) => saveShareCard({ shareUnlisted: !listed })}
+                        />
+                    </div>
+
+                    <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0 space-y-1">
+                            <Label htmlFor="share-indexable" className="leading-5">
+                                Hide from search engines
+                            </Label>
+                            <p id="share-indexable-help" className="text-xs leading-relaxed text-muted-foreground">
+                                Link previews work either way. An unlisted note is always hidden from search engines.
+                            </p>
+                        </div>
+                        <Switch
+                            id="share-indexable"
+                            aria-describedby="share-indexable-help"
+                            className="mt-0.5"
+                            checked={unlisted || !metadata?.shareIndexable}
+                            disabled={isMakingPrivate || unlisted}
+                            onCheckedChange={(hide) => saveShareCard({ shareIndexable: !hide })}
+                        />
+                    </div>
+                </>
+            )}
             <span aria-live="polite" className="sr-only">
                 {copied ? 'Link copied' : ''}
             </span>
-        </section>
+        </div>
     );
 }

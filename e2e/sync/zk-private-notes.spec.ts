@@ -1,7 +1,7 @@
 import { test, expect, waitForAppReady } from '../fixtures';
 import { createNote, inBothThemes, typeInEditor, waitForNoteSaved } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
-import { shareDialog } from '../support/shareDialog';
+import { publicLinkSwitch, setPublicLink, shareDialog } from '../support/shareDialog';
 
 // #1540: with private notes on, a note is created and edited on the zero-knowledge drive, making it
 // public copies it to the journal drive (and an edit updates that copy), and making it private
@@ -96,8 +96,8 @@ test('a private note lives on the private drive, and only its public copy on the
   await app.getByTestId('note-row').filter({ hasText: title }).click({ button: 'right' });
   await app.getByRole('menuitem', { name: 'Share' }).click();
   const dialog = shareDialog(app);
-  await dialog.getByRole('button', { name: 'Make Note Public' }).click();
-  await expect(dialog.getByRole('button', { name: 'Stop sharing (make private)' })).toBeVisible({ timeout: 30_000 });
+  await setPublicLink(dialog, true);
+  await expect(publicLinkSwitch(dialog)).toBeChecked({ timeout: 30_000 });
   const published = drivesWritten(1);
   expect(published[0]).toBe('PATCH private/zk-note');
   expect(published).toContain('POST journal');
@@ -117,8 +117,8 @@ test('a private note lives on the private drive, and only its public copy on the
   const beforePrivate = writes.length;
   await app.getByTestId('note-row').filter({ hasText: title }).click({ button: 'right' });
   await app.getByRole('menuitem', { name: 'Share' }).click();
-  await dialog.getByRole('button', { name: 'Stop sharing (make private)' }).click();
-  await expect(dialog.getByRole('button', { name: 'Make Note Public' })).toBeVisible({ timeout: 30_000 });
+  await setPublicLink(dialog, false);
+  await expect(publicLinkSwitch(dialog)).not.toBeChecked({ timeout: 30_000 });
   expect(drivesWritten(beforePrivate)).toEqual(['PATCH private/zk-note', 'POST journal/public-copy/delete']);
   expect(writes.filter((w) => w.alias === JOURNAL && w.method === 'POST' && w.path === '')).toHaveLength(1);
 });
