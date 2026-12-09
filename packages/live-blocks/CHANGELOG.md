@@ -2,9 +2,10 @@
 
 One line per release. The page a block runs in and the bridge to its host (the srcdoc, the CSP, `sandbox="allow-scripts"`, the bridge `token` and its message shapes) are versioned with the package: a change that would break a block rendered by an older runtime is a major version.
 
-## Unreleased
+## 0.2.0
 
 - License changed from AGPL-3.0-only to MIT (#1587). The rest of Journal stays AGPL-3.0.
+- `LiveBlockPreview` takes `offscreen`: an html, react or mermaid block unloads its frame while it is out of view and keeps its height (#1487).
 
 ## 0.1.0
 
