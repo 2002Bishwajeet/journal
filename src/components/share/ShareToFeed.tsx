@@ -10,7 +10,7 @@ import { useDotYouClientContext } from '@/components/auth';
 import ConfirmDialog from '@/components/modals/ConfirmDialog';
 import { CopyButton, Notice } from '@/components/share/SharePublicLink';
 import { FEED_PERMISSION_MESSAGE, type usePublishToFeed } from '@/hooks/usePublishToFeed';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 
 type Feed = ReturnType<typeof usePublishToFeed>;
 const SUMMARY_MAX = 300;
@@ -18,16 +18,19 @@ const SUMMARY_MAX = 300;
 /** Publish to feed, or Update on feed once posted: in the feed area, or the footer of the phone sheet. */
 export function FeedPublishButton({ feed, summaryRef, className }: { feed: Feed; summaryRef: RefObject<HTMLTextAreaElement | null>; className?: string }) {
     return (
-        <Button
-            variant={feed.isPublished ? 'outline' : 'default'}
-            className={className}
-            aria-describedby="share-feed-help"
-            disabled={!feed.canPublish}
-            onClick={() => void feed.publish(summaryRef.current?.value ?? '')}
-        >
-            {feed.isPublishing ? <Loader2 className="animate-spin" /> : <Newspaper />}
-            {feed.isPublishing ? 'Publishing…' : feed.isPublished ? 'Update on feed' : 'Publish to feed'}
-        </Button>
+        <div className={cn('flex flex-col items-center gap-1', className)}>
+            <Button
+                variant={feed.isPublished ? 'outline' : 'default'}
+                className="w-full max-md:h-11"
+                aria-describedby="share-feed-help"
+                disabled={!feed.canPublish || feed.upToDate}
+                onClick={() => void feed.publish(summaryRef.current?.value ?? '')}
+            >
+                {feed.isPublishing ? <Loader2 className="animate-spin" /> : <Newspaper />}
+                {feed.isPublishing ? 'Publishing…' : feed.isPublished ? 'Update on feed' : 'Publish to feed'}
+            </Button>
+            {feed.upToDate && <span className="text-xs text-muted-foreground">Up to date</span>}
+        </div>
     );
 }
 
@@ -48,11 +51,9 @@ interface ShareToFeedProps {
  */
 export function ShareToFeed({ feed, summaryRef, noteTitle, image, inSheet }: ShareToFeedProps) {
     const identity = useDotYouClientContext().getHostIdentity();
-    // The Summary is uncontrolled: only its length is followed, for the counter
-    const [length, setLength] = useState<number>();
     const [menuOpen, setMenuOpen] = useState(false);
     const [confirmRemove, setConfirmRemove] = useState(false);
-    const count = length ?? feed.summary.length;
+    const count = (feed.draftSummary ?? feed.summary).length;
     const posted = feed.isPublished;
     const busy = feed.isPublishing || feed.isRemoving;
 
@@ -100,7 +101,7 @@ export function ShareToFeed({ feed, summaryRef, noteTitle, image, inSheet }: Sha
                         maxLength={SUMMARY_MAX}
                         disabled={busy}
                         className="min-h-13 text-sm leading-relaxed"
-                        onInput={(e) => setLength(e.currentTarget.value.length)}
+                        onInput={(e) => feed.setDraftSummary(e.currentTarget.value)}
                         onBlur={(e) => void feed.saveSummary(e.target.value)}
                     />
                     <p id="share-feed-summary-help" className="sr-only">

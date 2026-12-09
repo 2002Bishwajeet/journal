@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
     missing: undefined as { url: string } | undefined,
     feedPostId: undefined as string | undefined,
     feedSummary: undefined as string | undefined,
+    modified: '2026-12-04T12:00:00.000Z',
 }));
 const mocks = vi.hoisted(() => ({
     saveFeedPost: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock('@/hooks/securityContext/useSecurityContext', () => ({
     useSecurityContext: () => ({ fetch: { isFetchedAfterMount: true, isFetching: false, data: {} } }),
 }));
 vi.mock('@/hooks/useNotes', () => ({
-    useNotes: () => ({ get: { data: [{ docId: 'note-1', metadata: { title: 'Note', feedPostId: state.feedPostId, feedSummary: state.feedSummary } }] } }),
+    useNotes: () => ({ get: { data: [{ docId: 'note-1', metadata: { title: 'Note', feedPostId: state.feedPostId, feedSummary: state.feedSummary, timestamps: { modified: state.modified } } }] } }),
 }));
 vi.mock('@/hooks/useSyncService', () => ({ useSyncService: () => ({ syncNote: vi.fn(async () => {}) }) }));
 vi.mock('@/lib/db', () => ({
@@ -94,6 +95,7 @@ beforeEach(() => {
     state.missing = undefined;
     state.feedPostId = undefined;
     state.feedSummary = undefined;
+    state.modified = '2026-12-04T12:00:00.000Z';
     mocks.buildFeedArticle.mockResolvedValue({ content: {}, files: [] });
     mocks.saveFeedPost.mockResolvedValue('post-1');
     vi.spyOn(window.location, 'assign').mockImplementation(assign);
@@ -289,6 +291,29 @@ describe('usePublishToFeed', () => {
 
             await vi.waitFor(() => expect(api().postedAt).toBe(1764806400000));
             expect(api().postUrl).toBe('https://me.dotyou.cloud/posts/public-posts/post-1');
+        });
+
+        it('is up to date until the note or the summary changes after the post', async () => {
+            state.feedPostId = 'post-1';
+            state.feedSummary = 'Rooftops.';
+            const updated = Date.parse('2026-12-04T13:00:00.000Z');
+            mocks.findNotesFeedPost.mockResolvedValue({ fileMetadata: { created: 1, updated, appData: { userDate: 1, content: { abstract: 'Rooftops.' } } } });
+            const api = await mount();
+            await vi.waitFor(() => expect(api().upToDate).toBe(true));
+
+            // A summary typed but not yet saved
+            await act(async () => api().setDraftSummary('Rooftops and ferries.'));
+            expect(api().upToDate).toBe(false);
+            await act(async () => api().setDraftSummary('Rooftops.'));
+            expect(api().upToDate).toBe(true);
+
+            // An edit after the post's last update
+            await unmount();
+            state.modified = '2026-12-04T14:00:00.000Z';
+            const edited = await mount();
+            await vi.waitFor(() => expect(edited().postedAt).toBe(1));
+            expect(edited().upToDate).toBe(false);
+            mocks.findNotesFeedPost.mockReset();
         });
 
         it('treats an emptied feedPostId as not on the feed', async () => {

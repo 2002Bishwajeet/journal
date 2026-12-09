@@ -202,8 +202,8 @@ export function SharePublicLink({ noteId, noteTitle, metadata, shareUrl, publish
                 </Button>
             </div>
 
-            {/* How the link unfurls in a chat (og:image, title, description). Left out on a phone, where room is short. */}
-            <section aria-label="Link preview" className="grid grid-cols-[104px_minmax(0,1fr)] overflow-hidden rounded-lg border bg-background max-md:hidden">
+            {/* How the link unfurls in a chat (og:image, title, description) */}
+            <section aria-label="Link preview" className="grid grid-cols-[104px_minmax(0,1fr)] overflow-hidden rounded-lg border bg-background">
                 <div className="flex min-h-[70px] items-center justify-center bg-muted">
                     <img src={cardImage ?? '/logo.webp'} alt="" className={cardImage ? 'size-full object-cover' : 'size-10 rounded-lg'} />
                 </div>

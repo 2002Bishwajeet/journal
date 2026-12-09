@@ -29,11 +29,14 @@ function feed(overrides: Record<string, unknown> = {}) {
     return {
         publish: vi.fn(async () => {}),
         summary: '',
+        draftSummary: undefined as string | undefined,
+        setDraftSummary: vi.fn(),
         saveSummary: vi.fn(async () => {}),
         isPublishing: false,
         isPublished: false,
         postUrl: undefined as string | undefined,
         postedAt: undefined as number | undefined,
+        upToDate: false,
         canPublish: true,
         needsPermission: false,
         permissionDeclined: false,
@@ -85,6 +88,15 @@ describe('the Share dialog feed area', () => {
         expect(button('Update on feed')).toBeDefined();
         await act(async () => { button('Copy post link')!.click(); });
         expect(writeText).toHaveBeenCalledWith(POST_URL);
+    });
+
+    it('posted and unchanged since, says Up to date and Update on feed is disabled', () => {
+        render(feed({ isPublished: true, postUrl: POST_URL, upToDate: true }));
+        expect(text()).toContain('Up to date');
+        expect((button('Update on feed') as HTMLButtonElement).disabled).toBe(true);
+        render(feed({ isPublished: true, postUrl: POST_URL }));
+        expect(text()).not.toContain('Up to date');
+        expect((button('Update on feed') as HTMLButtonElement).disabled).toBe(false);
     });
 
     it('on a phone, leaves Publish and Update to the sheet footer', () => {

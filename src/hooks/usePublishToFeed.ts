@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { useIsMutating, useMutation, useQuery } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useDotYouClientContext } from '@/components/auth';
 import { useMissingPermissions } from '@/hooks/auth/useMissingPermissions';
@@ -61,6 +61,7 @@ export function usePublishToFeed(noteId: string) {
     const { get } = useNotes();
     const { syncNote } = useSyncService();
     const security = useSecurityContext().fetch;
+    const queryClient = useQueryClient();
     // After a permission grant the app reopens the share dialog from this URL
     const missing = useMissingPermissions({
         appId: JOURNAL_APP_ID, drives: [FEED_DRIVE_REQUEST], permissions: [], returnUrl: collaborateReturnUrl(noteId),
@@ -72,6 +73,8 @@ export function usePublishToFeed(noteId: string) {
     const metadata = notes?.find((n) => n.docId === noteId)?.metadata;
     const feedPostId = metadata?.feedPostId;
     const summary = metadata?.feedSummary ?? '';
+    // The Summary field as typed, before it is saved on blur
+    const [draftSummary, setDraftSummary] = useState<string>();
     // The context persisted before the consent page predates the grant: wait for this mount's fetch
     const permissionKnown = security.isFetchedAfterMount && !security.isFetching && !!security.data;
     // Back from the consent page without the grant: nothing was published. A press asks again.
@@ -84,6 +87,10 @@ export function usePublishToFeed(noteId: string) {
         retry: false,
     });
     const postedAt = feedPostId ? post.data?.fileMetadata.appData.userDate ?? post.data?.fileMetadata.created : undefined;
+    // Posted, and nothing changed since: no edit after the post's last update, and the same summary
+    const upToDate = !!post.data
+        && Date.parse(metadata?.timestamps.modified ?? '') <= post.data.fileMetadata.updated
+        && (draftSummary ?? summary).trim() === (post.data.fileMetadata.appData.content.abstract ?? '');
 
     const saveToNote = async (patch: Pick<DocumentMetadata, 'feedPostId' | 'feedSummary'>) => {
         const current = await getSearchIndexEntry(noteId);
@@ -127,7 +134,10 @@ export function usePublishToFeed(noteId: string) {
             return postId === feedPostId;
         },
         // From the result, not the render: the post id is saved before this runs
-        onSuccess: (updated) => toast.success(updated ? 'Updated on your feed' : 'Published to your feed'),
+        onSuccess: (updated) => {
+            toast.success(updated ? 'Updated on your feed' : 'Published to your feed');
+            void queryClient.invalidateQueries({ queryKey: ['feedPost', noteId] });
+        },
         onError: (err) => {
             console.error('Failed to publish to the feed:', err);
             toast.error('Failed to publish to your feed');
@@ -179,11 +189,14 @@ export function usePublishToFeed(noteId: string) {
     return {
         publish,
         summary,
+        draftSummary,
+        setDraftSummary,
         saveSummary,
         isPublishing,
         isPublished: !!feedPostId,
         postUrl: feedPostId ? feedPostUrl(dotYouClient.getHostIdentity(), feedPostId) : undefined,
         postedAt,
+        upToDate,
         canPublish: permissionKnown && !isPublishing && !removing.isPending,
         // The first press goes to the consent page
         needsPermission: permissionKnown && !!missing,

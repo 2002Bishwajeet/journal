@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ExternalLink, Eye, Globe, Info, Loader2, Lock, Newspaper, Share2, Users, X } from 'lucide-react';
+import { ExternalLink, Globe, Info, Loader2, Lock, Newspaper, Share2, Users, X } from 'lucide-react';
 import {
     Dialog,
     DialogClose,
@@ -360,12 +360,6 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
                     )}
                 </ShareAccessOption>
             </div>
-            {actual === 'private' && selected === 'private' && (
-                <p className="flex gap-1.5 text-xs leading-relaxed text-muted-foreground max-md:hidden">
-                    <Eye aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-                    A note is shared with people or by public link, one at a time. Posting to your feed works with any of them.
-                </p>
-            )}
         </section>
     );
 
@@ -393,7 +387,7 @@ export default function ShareNoteDialog({ isOpen, onClose, noteId, noteTitle, in
                     'Done'
                 )}
             </Button>
-            {asSheet && <FeedPublishButton feed={feed} summaryRef={summaryRef} className="h-11 flex-1" />}
+            {asSheet && <FeedPublishButton feed={feed} summaryRef={summaryRef} className="flex-1" />}
         </>
     );
 
