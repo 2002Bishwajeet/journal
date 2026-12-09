@@ -16,6 +16,17 @@ Manual Release puts those files under the new version and stops if there are non
 
 ## Unreleased
 
+## 2.75.0 (2026-12-09)
+
+### Changed
+
+- The Share dialog has two parts: who can open the note, and your feed. You can now remove a note from your feed. When the feed post has no changes, "Update on feed" shows "Up to date".
+
+### Fixed
+
+- On the desktop app, Check for Updates… shows a message immediately. If the server does not answer, it stops after a short time and tells you.
+- When an agent edits a note, the open app shows the change in a few seconds, not at the next sync. The note list shows the time of the agent's edit.
+
 ## 2.74.2 (2026-12-09)
 
 ### Changed
