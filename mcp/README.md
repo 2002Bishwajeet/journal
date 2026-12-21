@@ -164,7 +164,7 @@ direct; no other host is ever resolved on the server.
   with one of them); `limit` defaults to 20, at most 100.
 - `get_authoring_guide` — the authoring reference, [`AUTHORING.md`](AUTHORING.md): everything a
   note can hold and how to write it. With no argument it returns an index; `section`
-  (`native`, `editing`, `script`, `mermaid-svg`, `html`, `react`, `charts`, `design` or `examples`)
+  (`native`, `editing`, `writing`, `script`, `mermaid-svg`, `html`, `react`, `charts`, `design` or `examples`)
   returns only that part.
 
 Write tools need **Read+write** access; a note marked "exclude from AI" is never
