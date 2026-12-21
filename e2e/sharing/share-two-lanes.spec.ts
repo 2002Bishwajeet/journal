@@ -125,6 +125,28 @@ test('private and posted: the feed lane stays in proportion with who can open th
   await shoot(app, 'private-posted');
 });
 
+test('posted: why Update on feed is off reads in full beside the icon buttons at a narrow desktop width (#1615)', async ({ app }) => {
+  await assertTestOrigin(app);
+  await app.setViewportSize({ width: 800, height: 800 });
+  const title = `Lanes reason ${Date.now()}`;
+  await createNote(app, { title, body: 'Posted, and feed access is not known.' });
+  const { docId } = (await app.evaluate(() => window.__journalE2E!.openNoteJSON()))!;
+  await app.evaluate((id) => window.__journalE2E!.seedFeedPost(id, 'lanes-reason-post-id', 'A summary.'), docId);
+  await openShareDialog(app, title);
+  const dialog = shareDialog(app);
+  const reason = dialog.getByText(/Checking feed access…|Can't reach your Homebase/);
+  await expect(reason).toBeVisible();
+  const text = (await reason.innerText()).trim();
+  const box = (await reason.boundingBox())!;
+  expect(box.height, `"${text}" wraps`).toBeLessThan(40);
+  for (const name of ['Copy post link', 'More feed actions']) {
+    const icon = (await dialog.getByRole('button', { name }).boundingBox())!;
+    const apart = box.x + box.width <= icon.x || icon.x + icon.width <= box.x || box.y + box.height <= icon.y || icon.y + icon.height <= box.y;
+    expect(apart, `"${text}" overlaps ${name}`).toBe(true);
+  }
+  await app.screenshot({ path: test.info().outputPath('feed-reason-800.png') });
+});
+
 test('limits: a private note\'s readable copy, the grant for people and the feed\'s first-post permission', async ({ app }) => {
   await assertTestOrigin(app);
   await app.setViewportSize(DESKTOP);
