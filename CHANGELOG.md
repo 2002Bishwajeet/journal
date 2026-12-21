@@ -1,3 +1,4 @@
+## [2.75.3](https://github.com/2002Bishwajeet/journal/compare/v2.75.2...v2.75.3) (2026-12-21)
 ## [2.75.2](https://github.com/2002Bishwajeet/journal/compare/v2.75.1...v2.75.2) (2026-12-21)
 ## [2.75.1](https://github.com/2002Bishwajeet/journal/compare/v2.75.0...v2.75.1) (2026-12-21)
 # [2.75.0](https://github.com/2002Bishwajeet/journal/compare/v2.74.2...v2.75.0) (2026-12-09)
