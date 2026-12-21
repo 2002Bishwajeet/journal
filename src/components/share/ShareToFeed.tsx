@@ -17,7 +17,7 @@ const SUMMARY_MAX = 300;
 
 /**
  * Publish to feed, or Update on feed once posted: in the feed area, or the footer of the phone
- * sheet. Why it is off shows under it, or beside it with a `flex-row` className (#1603).
+ * sheet. Why it is off shows under it (#1603, #1615).
  */
 export function FeedPublishButton({ feed, summaryRef, className }: { feed: Feed; summaryRef: RefObject<HTMLTextAreaElement | null>; className?: string }) {
     return (
@@ -32,7 +32,7 @@ export function FeedPublishButton({ feed, summaryRef, className }: { feed: Feed;
                 {feed.isPublishing ? <Loader2 className="animate-spin" /> : <Newspaper />}
                 {feed.isPublishing ? 'Publishing…' : feed.isPublished ? 'Update on feed' : 'Publish to feed'}
             </Button>
-            {feed.disabledReason && <span className="min-w-0 text-xs text-muted-foreground">{feed.disabledReason}</span>}
+            {feed.disabledReason && <span className="text-center text-xs text-balance text-muted-foreground">{feed.disabledReason}</span>}
         </div>
     );
 }
@@ -130,7 +130,7 @@ export function ShareToFeed({ feed, summaryRef, noteTitle, image, inSheet }: Sha
 
             {(posted || !inSheet) && (
                 <div className="flex gap-2">
-                    {!inSheet && <FeedPublishButton feed={feed} summaryRef={summaryRef} className="flex-1 flex-row gap-2" />}
+                    {!inSheet && <FeedPublishButton feed={feed} summaryRef={summaryRef} className="min-w-0 flex-1" />}
                     {posted && feed.postUrl && (
                         <CopyButton text={feed.postUrl} label="Copy post link" iconOnly variant="outline" size="icon" className="max-sm:size-11 max-md:ml-auto" />
                     )}
