@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { getSecurityContext, type DotYouClient } from '@homebase-id/js-lib/core';
 import { useDotYouClientContext } from '@/components/auth';
+import { useSecurityContext } from '@/hooks/securityContext/useSecurityContext';
 import { getExtendAppRegistrationUrl } from '@/hooks/auth/useMissingPermissions';
 import { holdsDriveGrant } from '@/lib/agent/oldGrant';
 import { journalPrivateDriveRequest, useYouAuthAuthorization } from '@/hooks/auth/useYouAuthAuthorization';
@@ -21,7 +22,8 @@ export function useZkOptIn() {
     const client = useDotYouClientContext();
     const identity = client.getHostIdentity();
     const { getAuthorizationParameters, getAuthUrl } = useYouAuthAuthorization();
-    const { data: status } = useQuery({
+    const context = useSecurityContext().fetch.data;
+    const { data: deviceStatus } = useQuery({
         queryKey: ['zk-status', identity],
         queryFn: () => loadZkStatus(client),
         // Once per launch: that is when the drive keys are refreshed from the token.
@@ -29,6 +31,8 @@ export function useZkOptIn() {
         meta: { persist: false },
         enabled: !!identity,
     });
+    // Turned on from another device: the app's registration has the private drive, so this device only needs the sign-in.
+    const status = deviceStatus === 'off' && context && holdsDriveGrant(context, JOURNAL_PRIVATE_DRIVE) ? 'locked' : deviceStatus;
 
     const signIn = async () => {
         try {
