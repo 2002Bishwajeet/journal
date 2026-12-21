@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LiveBlockPreview } from '../src/LiveBlockPreview';
@@ -20,9 +20,31 @@ describe('mermaidBlockDocument (#946)', () => {
   it('should keep mermaid in strict mode, in the theme the app sends', () => {
     const built = page('graph TD; A-->B');
     expect(built).toContain(
-      `mermaid.initialize(Object.assign(${JSON.stringify({ startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base' })}, { themeVariables: themeVariables }))`,
+      `mermaid.initialize(Object.assign(${JSON.stringify({ startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base' })}, { themeVariables: themeVariables, htmlLabels: htmlLabels }))`,
     );
     expect(built).toContain("addEventListener('journal-look', draw)");
+  });
+
+  it('should draw labels as svg text in WebKit, and as HTML in Chromium and Firefox (#1525)', async () => {
+    const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+    const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    const FIREFOX = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0';
+    const built = page('graph TD; A-->B');
+    const start = built.lastIndexOf('<script>') + '<script>'.length;
+    const script = built.slice(start, built.indexOf('</script>', start));
+    const htmlLabels = async (userAgent: string) => {
+      const initialize = vi.fn();
+      const element = { innerHTML: '', textContent: '', setAttribute() {}, removeAttribute() {} };
+      const document = { getElementById: () => element, documentElement: element, fonts: { load: async () => [] } };
+      const mermaid = { initialize, render: async () => ({ svg: '<svg></svg>' }) };
+      const run = new Function('document', 'journal', 'mermaid', 'navigator', 'addEventListener', 'dispatchEvent', 'Event', script);
+      run(document, { look: { style: '', themeVariables: '{}' } }, mermaid, { userAgent }, () => {}, () => {}, class {});
+      await vi.waitFor(() => expect(initialize).toHaveBeenCalled());
+      return initialize.mock.calls[0][0].htmlLabels;
+    };
+    expect(await htmlLabels(SAFARI)).toBe(false);
+    expect(await htmlLabels(CHROME)).toBe(true);
+    expect(await htmlLabels(FIREFOX)).toBe(true);
   });
 
   it('should report no height until the diagram or its error is drawn, so a reloaded block keeps its box (#1611)', () => {
