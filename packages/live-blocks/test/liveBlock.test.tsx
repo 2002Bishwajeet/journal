@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { LiveBlock, type LiveBlockKind } from '../src/index';
+import { LiveBlockPreview } from '../src/LiveBlockPreview';
 
 beforeAll(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -90,6 +91,24 @@ describe('LiveBlock', () => {
     const port = await connect();
     await ask(port, { journalLiveBlock: 1, height: 300 });
     expect((host.querySelector('[data-live-block-preview]') as HTMLElement).style.height).toBe('300px');
+  });
+
+  it('should keep a mermaid block\'s box height when its frame reloads after being offscreen, until a new height arrives (#1611)', async () => {
+    const preview = (offscreen: boolean) => <LiveBlockPreview kind="mermaid" source={SOURCES.mermaid} offscreen={offscreen} />;
+    await render(preview(false));
+    const box = () => host.querySelector('iframe')!.parentElement as HTMLElement;
+    await ask(await connect(), { journalLiveBlock: 1, height: 300 });
+    expect(box().style.height).toBe('300px');
+
+    await act(async () => root.render(preview(true)));
+    expect(host.querySelector('iframe')).toBeNull();
+    await act(async () => root.render(preview(false)));
+    // The reloaded page has reported nothing yet: the box is as tall as it was.
+    expect(host.querySelector('iframe')).not.toBeNull();
+    expect(box().style.height).toBe('300px');
+
+    await ask(await connect(), { journalLiveBlock: 1, height: 180 });
+    expect(box().style.height).toBe('180px');
   });
 
   it('should start from the saved state it is given, and keep a reader\'s changes in memory', async () => {

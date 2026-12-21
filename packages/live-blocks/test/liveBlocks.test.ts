@@ -133,6 +133,19 @@ describe('buildSrcdoc', () => {
     fontFamily: '"Inter Variable", system-ui, sans-serif',
     lineHeight: '1.5',
   };
+
+  it('should skip the bridge height report while the page is pending, and report once it is not (#1611)', () => {
+    const built = buildSrcdoc('<p>x</p>', THEME);
+    const report = built.match(/function report\(\) \{.*?\}(?=addEventListener\('DOMContentLoaded')/)![0];
+    const run = (pending: boolean) => {
+      const posted: unknown[] = [];
+      const root = { hasAttribute: () => pending, getBoundingClientRect: () => ({ height: 100 }) };
+      new Function('document', 'port', `${report} report();`)({ documentElement: root }, { postMessage: (m: unknown) => posted.push(m) });
+      return posted;
+    };
+    expect(run(true)).toEqual([]);
+    expect(run(false)).toEqual([{ journalLiveBlock: 1, height: 76 }]);
+  });
   /** Everything buildSrcdoc puts before the source. */
   const head = (source: string, theme = THEME) => {
     const srcdoc = buildSrcdoc(source, theme);
