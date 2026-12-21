@@ -41,7 +41,6 @@ async function drawnLabels(block: Locator) {
           const range = document.createRange();
           range.selectNodeContents(text);
           let rect = box(range.getBoundingClientRect());
-          // A range over svg text can have no box: the <text> element's is that of its glyphs.
           if (rect.right - rect.left < 1 && text.parentElement instanceof SVGElement) rect = box(text.parentElement.closest('text')!.getBoundingClientRect());
           drawn = drawn
             ? { left: Math.min(drawn.left, rect.left), top: Math.min(drawn.top, rect.top), right: Math.max(drawn.right, rect.right), bottom: Math.max(drawn.bottom, rect.bottom) }
@@ -79,9 +78,7 @@ async function expectFits(app: Page, where: string): Promise<void> {
   const page = mermaidFrame(block);
   await expect(page.locator('svg[id^="mermaid-"]')).toBeVisible({ timeout: 30_000 });
 
-  // Every label's text is drawn inside its own node, and no edge label's text sits on a node.
   const drawn = await drawnLabels(block);
-  // An svg text label is wrapped in a <tspan> a line, with no space between them.
   const words = (texts: string[]) => texts.map((text) => text.replace(/\s+/g, '')).sort();
   expect(words(drawn.nodes.map(({ text }) => text))).toEqual(words(NODES));
   for (const node of drawn.nodes) {
@@ -97,7 +94,6 @@ async function expectFits(app: Page, where: string): Promise<void> {
     for (const node of drawn.nodes) expect(overlaps(edge.drawn!, node.shape), `${edge.text} is clear of ${node.text}`).toBe(false);
   }
 
-  // The block is as tall as the page in its frame, and the paragraph starts below the drawing.
   await expect(async () => {
     const { svg, page: pageHeight } = await drawnLabels(block);
     const frame = (await block.locator('iframe').boundingBox())!;
@@ -115,7 +111,6 @@ async function expectFits(app: Page, where: string): Promise<void> {
 }
 
 async function drawsTallFlowchart(app: Page): Promise<void> {
-  // Four drawings and a reload of the app: more than the default 30 s on a busy runner.
   test.slow();
   await app.setViewportSize({ width: 1280, height: 900 });
   await createNote(app, { title: `Mermaid tall ${Date.now()}`, body: 'A tall flowchart, then a paragraph.' });
@@ -133,14 +128,12 @@ async function drawsTallFlowchart(app: Page): Promise<void> {
   );
   await expectFits(app, '1280');
 
-  // Drawn again in each look: the old drawing is still on the page while the new one is measured.
   await app.emulateMedia({ colorScheme: 'dark' });
   await expect(app.locator('html')).toHaveClass(/dark/);
   await app.emulateMedia({ colorScheme: 'light' });
   await expect(app.locator('html')).not.toHaveClass(/dark/);
   await expectFits(app, '1280-redrawn');
 
-  // Opened again, as a note from storage is: the frame loads with the note.
   await waitForNoteSaved(app);
   await app.reload();
   await waitForAppReady(app);
@@ -160,6 +153,5 @@ test('a tall flowchart with svg text labels, as WebKit draws it, fits its block 
     await assertTestOrigin(app);
     await waitForAppReady(app);
     await drawsTallFlowchart(app);
-    // No label is HTML in a <foreignObject>.
     await expect(mermaidFrame(activeEditor(app).locator('[data-live-block="mermaid"]')).locator('foreignObject')).toHaveCount(0);
   }));

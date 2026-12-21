@@ -115,7 +115,6 @@ describe('LiveBlock', () => {
     await render(<LiveBlockPreview kind="mermaid" source={SOURCES.mermaid} />);
     const box = () => host.querySelector('iframe')!.parentElement as HTMLElement;
     const port = await connect();
-    // The repro flowchart's page, as Chromium drew it in e2e/editor/mermaid-tall-flowchart.spec.ts.
     expect(await ask(port, { journalLiveBlock: 1, height: 826 - 24 })).toEqual([{ journalLiveBlock: 1, clamped: false }]);
     expect(box().style.height).toBe('802px');
     expect(await ask(port, { journalLiveBlock: 1, height: 2000 })).toEqual([{ journalLiveBlock: 1, clamped: true }]);
