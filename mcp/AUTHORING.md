@@ -302,7 +302,7 @@ A status report: the summary first, the numbers in a table, the detail out of th
 
 ````markdown
 > [!info] Release 2.4 ships Friday
-> Two of three blockers are fixed. The last one has a workaround.
+> One of two blockers is fixed. The other has a workaround.
 
 | Item | Owner | Status |
 | --- | --- | --- |
