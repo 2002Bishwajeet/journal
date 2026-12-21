@@ -2,6 +2,7 @@ import { get, set, del, update } from 'idb-keyval';
 import { retrieveIdentity } from '@homebase-id/js-lib/auth';
 import {
     clearZkKeys,
+    getSecurityContext,
     getZkDriveKey,
     refreshZkDriveKeys,
     saveZkAppKey,
@@ -11,6 +12,7 @@ import {
 import { ensureLocalKeys, loadStoreKey, usesEncryptedDatabase } from '@/lib/db/databaseKey';
 import { seal, unseal } from '@/lib/db/sealed';
 import { readString, writeString } from '@/lib/storage';
+import { holdsDriveGrant } from '@/lib/agent/oldGrant';
 import { JOURNAL_PRIVATE_DRIVE } from './config';
 import { normalizeOdinId } from './shareTargets';
 
@@ -118,7 +120,11 @@ type ZkStatus = 'off' | 'locked' | 'ready';
 
 /** Refreshes the drive keys from the token (at every connect), then reads this device's state. */
 export async function loadZkStatus(dotYouClient: DotYouClient): Promise<ZkStatus> {
-    if (!isZkEnabled()) return 'off';
+    if (!isZkEnabled()) {
+        // Turned on from another device: the app's registration has the private drive, so this device only needs the sign-in.
+        const context = await getSecurityContext(dotYouClient).catch(() => null);
+        return context && holdsDriveGrant(context, JOURNAL_PRIVATE_DRIVE) ? 'locked' : 'off';
+    }
     // Offline, the keys from the last refresh still open the drive.
     await refreshZkDriveKeys(dotYouClient).catch((err: unknown) => console.warn('[zk] Could not refresh the drive keys:', err));
     return (await getZkDriveKey(JOURNAL_PRIVATE_DRIVE)) ? 'ready' : 'locked';

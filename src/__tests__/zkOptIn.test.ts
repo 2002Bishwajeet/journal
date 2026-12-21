@@ -75,6 +75,8 @@ beforeEach(() => {
     localStorage.clear();
     mocks.finalize.mockReset();
     vi.mocked(refreshZkDriveKeys).mockClear();
+    // No token context unless a test gives one: private notes are off on every device
+    vi.mocked(getSecurityContext).mockReset().mockResolvedValue({ permissionContext: { permissionGroups: [] } } as never);
 });
 
 describe('the sign-in request', () => {
@@ -209,11 +211,28 @@ describe('finalizing a sign-in', () => {
 });
 
 describe('this device\'s private notes', () => {
-    it('are off, without asking the identity, for a user who did not opt in', async () => {
+    it('are off for a user who did not opt in on any device', async () => {
         localStorage.setItem('identity', 'frodo.example.com');
 
         expect(await loadZkStatus(client)).toBe('off');
         expect(refreshZkDriveKeys).not.toHaveBeenCalled();
+    });
+
+    it('are locked on a device that never opted in, once another device turned them on', async () => {
+        localStorage.setItem('identity', 'frodo.example.com');
+        vi.mocked(getSecurityContext).mockResolvedValue({
+            permissionContext: { permissionGroups: [{ driveGrants: [{ permissionedDrive: { drive: JOURNAL_PRIVATE_DRIVE } }] }] },
+        } as never);
+
+        expect(await loadZkStatus(client)).toBe('locked');
+        expect(isZkEnabled()).toBe(false);
+    });
+
+    it('are off while the token can not be read (offline)', async () => {
+        localStorage.setItem('identity', 'frodo.example.com');
+        vi.mocked(getSecurityContext).mockRejectedValue(new Error('offline'));
+
+        expect(await loadZkStatus(client)).toBe('off');
     });
 
     it('are locked, so the app asks to sign in again, when the token has no ZK key', async () => {
