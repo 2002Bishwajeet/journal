@@ -1,0 +1,42 @@
+# Ergane lander (added by /ergane:harness-init): merges green harness PRs, labels red ones, syncs conflicting ones.
+# One scheduled job per repo, so several operators never run competing landers; the concurrency group keeps two
+# scheduled runs from overlapping. Its state lives in _lander/ on the ergane-state branch (bin/lander-ci.sh).
+# Needs the ERGANE_LANDER_TOKEN secret: a token that can merge PRs, push branches and comment. Merges and branch
+# updates made with the default GITHUB_TOKEN don't trigger CI, so it can't stand in. Without the secret the job does
+# nothing, so a repo that runs the lander locally (bin/timers.sh, one operator) can simply leave it unset.
+# runs-on: like the CI gate; see "Self-hosted CI and going public" in the Ergane README.
+name: ergane-lander
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ergane-lander
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  land:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HAS_TOKEN: ${{ secrets.ERGANE_LANDER_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_TOKEN == 'true'
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.ERGANE_LANDER_TOKEN }}
+      - name: Land
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.ERGANE_LANDER_TOKEN }}
+          ERGANE_OPERATOR: ''
+        run: |
+          git config user.name ergane-lander
+          git config user.email ergane-lander@users.noreply.github.com
+          .harness/bin/lander-ci.sh

@@ -1,0 +1,196 @@
+# Ergane harness config. Every key is optional except repo; anything left out takes the default shown.
+# Reference: the Ergane README, "Config reference".
+# Personal keys (report targets, notify, runner.*, throttle.* but heavy) go in ~/.config/ergane/<owner>-<repo>.toml,
+# which is merged over this file and never committed.
+
+repo           = "2002Bishwajeet/journal"            # owner/name on GitHub
+default_branch = "main"  # the harness never pushes here; everything lands through PRs
+lanes          = 2                     # issues worked at once (16 GB machines: more lanes swap or get OOM-killed)
+fix_rounds     = 5                     # hard cap on check → fix rounds per issue
+# fails_in_a_row    = 3                # halt the run after this many issues in a row fail
+# max_issues        = 20               # issues per wave
+# branch_prefix     = "agent/"         # harness branches: <prefix><operator>/<issue>-<slug>
+# worktree_dir      = ".claude/worktrees"
+# operator          = ""               # personal: your login in claims and branch names; empty = the gh login
+# owners            = []               # maintainers' logins; a report mentions the run's operator when listed
+
+[claims]   # bin/claim.mjs: an issue another operator claimed or a person assigned is never taken
+# only_assigned = false   # true: work only issues assigned to the operator
+# grace_minutes = 60      # a claim expires this long after the run's deadline; reclaim.sh then releases it
+
+[run]
+# max_attempts = 3   # fresh agents per needs-fix issue in one run; each continues the pushed branch
+
+[labels]
+ready      = "agent-ready"    # the selector only takes issues with this label
+needs_fix  = "needs-fix"      # fix rounds ran out; the next wave continues the branch
+blocked    = "blocked"        # a STOP condition or too many attempts; the owner decides
+hold       = "hold"           # the lander never merges a PR with this label
+ci_failed  = "ci-failed"      # set by the lander; the next wave sends a fix agent
+harness_pr = "agent-harness"  # every PR the harness opens
+owner      = "owner"          # the owner's checklist issue (owner-only acceptance items land there)
+# needs_design = "needs-design"
+
+[gate]
+command     = "npm run lint && npm run typecheck && npm test"   # the project's definition of done; CI runs it
+ci_workflow = "tests.yml"    # dispatched by bin/ci-gate.sh on the agent's branch
+ci_jobs     = ["lint", "test", "typecheck", "e2e"]           # check names that must report (and pass) before the lander merges
+autofix     = []        # run and committed before every push, so formatting never costs a round
+# autofix_message = "style: autofix"
+# ci_wait_minutes = 9
+# failure_pattern = '^(FAIL|PASS|SKIP) |^error(\[|:)|panicked at|^FAILED|AssertionError|^not ok '
+local_hint      = "Run lint, `npm run build` (the typecheck) and only the related Vitest files (`npx vitest run <file>`). Never run e2e or Playwright locally: CI runs them and posts screenshots. A change users can see adds a release-notes/<issue>-<slug>.md file (AGENTS.md, Release notes)."
+# fast            = ""   # Stop hook in agent worktrees (bin/hooks-install.sh): a quick check, e.g. "cargo check $(printf -- '-p %s ' {packages})"; exit 2 on failure keeps the agent working
+
+[checks]   # cheap named checks ci-gate.sh runs before pushing; each a command that exits non-zero on failure
+# migrations = "scripts/migrations.sh db/migrations"   # see the Ergane templates/examples/migrations.sh
+
+[resources]   # name = [globs]; issues whose Touches line (or Scope paths) hit the same entry never run at once
+# migrations = ["db/migrations/**"]
+
+[diff_guard]   # bin/diff-guard.sh: ways to make checks pass without doing the work
+files     = ["*.js", "*.jsx", "*.ts", "*.tsx", "*.mjs", "*.cjs"]
+forbidden = '\.only\(|\bxit\(|\.skip\(|eslint-disable|@ts-ignore|@ts-expect-error'
+test_fn   = '^\s*(it|test)\('
+# test_files = '(^|/)(tests?|__tests__|spec)/|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$'
+protected  = []   # paths agents may not edit on harness branches (accepted decisions, the spec)
+# An added line with `guard: <reason>` passes the forbidden check; `guard: <reason> until <YYYY-MM-DD>` fails once the date passes.
+
+[redgreen]   # opt-in, costs a build of the base: new or changed tests must fail on the base commit and pass on the branch
+# command = "cargo nextest run -E 'test(/(^|::)({tests})$/)'"   # {tests} = the test names, regex-escaped, joined with |
+# name    = '''fn\s+([A-Za-z_]\w*)|def\s+(test\w*)|\b(?:it|test)\(\s*['"`]([^'"`]+)'''   # first capture group = test name, searched from the test_fn line
+
+[throttle]   # machine-level throttle for heavy commands (bin/throttle.sh): one at a time, under a memory cap
+# max_mem = "6G"   # the cap (systemd user scope, else ulimit -v; on macOS a ps watcher on the job tree's resident memory); ~/.config/ergane/machine.toml overrides it, the environment never does
+# max_swap = "auto"   # MemorySwapMax: auto = half of max_mem on unified memory or zram-only swap, 1G with disk swap, 0 with none; set like max_mem
+# max_oom_retries = 1   # cap kills of the same command in one lane before throttle refuses to run it again
+# command = "scripts/heavy.sh"   # a hook that runs "$@" under your own lock or memory cap instead
+# lock    = "/tmp/ergane-heavy.lock"   # default: $ERGANE_LOCK_DIR (else /tmp)/ergane-heavy.lock
+heavy = "builds, full test runs, e2e and playwright/chromium"
+# wrap            = false   # run heavy commands through bin/runwrap.sh: short output, a timeout, one build per target dir
+# timeout_minutes = 30      # runwrap: a command still running after this fails (exit 124)
+# tail_lines      = 60      # runwrap: lines of output kept, besides the error lines
+
+[sync]   # bin/sync-base.sh: the lander's deterministic merge of the base into a conflicting branch
+# lockfiles = [{ path = "Cargo.lock", regen = "cargo update --workspace" }]   # a conflict here takes the base's copy, then regen (not generate-lockfile: it bumps every dependency)
+
+[merge]
+method = "squash"   # squash | merge | rebase
+auto   = true       # the lander merges on green CI; false leaves green PRs for a person
+# max_ci_rounds = 2 # CI fix rounds before the lander labels a PR blocked
+# delete_branch = true
+# owner_checks = ["cla"] # red checks the lander reruns once and then reports, never a fix round
+
+[ci]   # see "Self-hosted CI and going public" in the Ergane README
+# public = false   # true once the repo is public: `config.mjs check` fails if a workflow runs fork PRs on a self-hosted runner
+
+[publish_audit]   # `ergane publish-audit`, run before the repo goes public
+# hostnames = []   # machine names that must not appear in history, PRs or issues; personal, so set it in ~/.config/ergane/<owner>-<repo>.toml
+
+[commit]
+attribution = "none"   # "none" = no AI attribution lines anywhere; any other text is passed to agents as the policy
+# style = "Conventional commits that reference the issue (`feat: … (#12)`)"
+# name  = ""           # commit identity for agents; empty = the machine's git identity
+# email = ""
+
+[agent]
+docs          = "AGENTS.md (architecture, conventions, testing) and CLAUDE.md"
+# stop_doc      = "docs/HARNESS.md (Unattended runs)"               # project-wide STOP conditions
+# licensing_doc = "docs/LICENSING.md"
+# prior_art     = "docs/PRIOR-ART.md"                               # copy-first index
+skills        = ["testing-strategy"]                              # installed per machine (~/.claude/skills), never committed
+# review_focus  = ""                                                # project-specific failures for the reviewer
+# ui_areas      = ""                                                # regex on Area that marks UI work
+# ui_notes      = ""                                                # how UI work is verified
+# default_area  = ""
+# models = { S = "sonnet", M = "opus", L = "opus", small = "sonnet", oracle = "opus" }   # small: cheap stages (repro check, ID matcher, brief, conflict resolver); oracle: rules on stalled blockers
+# effort = { S = "medium", M = "high", L = "xhigh" }
+# skip_stages = { S = ["simplify"] }   # stages to skip: "brief", "simplify", "review"; a table by Size, or a list (["simplify"]) for every size (ablation: docs/ABLATION.md)
+[agent.area_skills]                                                # installed per machine (~/.claude/skills), never committed
+"^(src|site)" = ["web-design-guidelines", "accessibility"]
+
+[skills]   # names (looked up in .claude/skills/<name>/SKILL.md, then ~/.claude/skills) or paths; see docs/SKILLS.md
+simplify = []   # applied in the Simplify stage of every PR, after the built-in /simplify
+review   = []                      # the reviewer judges each diff against these too
+
+[report]
+# journal     = ""      # notes app (MCP connector) for the morning report; empty = a docs PR instead
+# journal_tag = ""
+# owner_issue = 0       # owner checklist issue; 0 = the open issue labelled labels.owner
+# notify      = ""      # command that takes one message argument, run when the owner is needed
+# runs_dir    = ".harness/runs"
+# fallback_dir = "docs/reports"
+
+[hooks]
+# post_run = ""   # an instruction carried out after a --loop run, e.g. build and install the app
+# format = { "*.rs" = "rustfmt --edition 2021 {file}" }   # PostToolUse hook: formats only the edited file; glob on its path or name
+# stop_max_blocks = 3   # times in a row the Stop hook may send the agent back on a failing gate.fast
+
+[repo_map]   # bin/repo-map.mjs: .harness/repo-map.md at run start, pointers only
+# max_tokens = 4000   # cap; the most-referenced items are kept
+
+[enforce]   # bin/enforce.mjs: a review rule that recurs files an issue asking for the check that catches it
+# min_prs = 2   # distinct PRs a rule must recur in
+
+[health]   # bin/health.mjs, after every run and weekly: flags regressions in Ergane itself and files them on the Ergane repo
+# ergane_repo   = "2002Bishwajeet/ergane"   # where flagged signals go, as sanitized issues (no project names, code or paths)
+# baseline_runs = 10                        # the baseline is the median of this many earlier runs; 2x it (half, for merges) flags
+# thresholds    = {}                        # fixed limits by signal, e.g. { stalls = 3, merge_rate = 0.5 }
+
+[evals]   # bin/reviewer-eval.mjs: run on every change to the reviewer prompt
+# reviewer_min_precision = 0.8               # preregistered: has-blocker precision below this fails the eval
+# reviewer_min_recall    = 0.7               # preregistered: has-blocker recall (TPR) below this fails it too
+# seed_operators         = ""                # bin/seed-cases.mjs: a module whose default export adds { name, ext, apply(line) } operators
+# reviewer_cases         = ".harness/reviewer-eval"   # real cases (reviewer-eval.mjs --capture <pr>); else the plugin's examples
+
+[runner]   # overnight.sh / watchdog.sh
+# session      = "ergane-<repo name>"   # tmux session
+# log_dir      = ".harness/logs"
+# path         = []                    # dirs prepended to PATH for unattended runs (claude, toolchains)
+# min_mem_gb   = 2
+# max_restarts = 6
+# permission_mode = "auto"   # auto: auto mode plus deny rules (bin/run-settings.mjs); bypass: --dangerously-skip-permissions
+# protected_paths = [".github/workflows/**", ".claude/settings*.json", ".claude/hooks/**", ".harness/bin/**", ".harness/config.toml"]
+#                            # agents can't edit these (the files that check them); add your CI scripts
+# allowed_domains = ["github.com", "crates.io", "static.crates.io", "index.crates.io", "registry.npmjs.org"]
+
+[smoke]   # bin/smoke.sh: overnight.sh builds the default branch first and starts no lanes if it is red
+# enabled = true
+# command = ""   # empty: gate.command with --smoke; skipped when that is empty too
+
+[flaky]   # bin/flaky.sh: when CI fails, failing tests are rerun on the base and once more on the branch
+# rerun        = ""   # one test, {test} = its name, e.g. "cargo nextest run --workspace -E 'test(={test})'"; empty skips
+# test_pattern = ""   # regex on the CI log whose first group is a failing test's name, e.g. '^\s+FAIL \[[^\]]*\] \S+ (\S+)'
+
+[postmerge]   # bin/postmerge.sh, daily once its timer is enabled: full gate on the default branch, bisect, revert PR
+# command = ""   # the full gate; empty = gate.command
+# sample  = 2    # merged PRs of the day sampled into one deep-review issue
+
+[liveness]   # bin/liveness.sh, run by the watchdog: a lane with no commit, push, decision row, edit or log write
+# enabled       = true
+# factor        = 1.5   # stuck after the stage's p90 wall time (.harness/stages.tsv) x factor
+# floor_minutes = 30    # but never sooner than this
+
+[cleanup]   # bin/cleanup.sh
+# idle_minutes       = 120
+# cache_dir          = ""   # shared build cache to cap (e.g. a cargo target dir)
+# cache_max_gb       = 30
+# min_free_gb        = 40
+# worktree_cache_dir = ""   # per-worktree build caches, named after the worktree
+# prune              = []   # package caches to prune
+# prune_days         = 14
+# evidence           = ["evidence", ".harness/gate"]
+# evidence_days      = 7
+
+[explain]   # /ergane:explain <pr>: a plain-language explainer with hand-drawn images (bin/illustrate.mjs)
+# backends        = ["mflux", "gemini", "none"]   # tried in order; "none" keeps only the Mermaid diagram
+# label_language  = "en"                          # language of the handwritten labels in the images
+# timeout_seconds = 300                           # per image, per backend
+# gemini_model    = "gemini-nano-banana-3"        # used only when GEMINI_API_KEY is set; paid per image
+
+[explain.mflux]   # local FLUX on an Apple Silicon Mac: uv tool install mflux
+# host     = ""                 # ssh alias of the Mac; empty runs it on this machine
+# command  = "mflux-generate"
+# model    = "schnell"
+# quantize = 4                  # 4 fits a 16 GB Mac
+# steps    = 4

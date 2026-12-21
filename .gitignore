@@ -66,3 +66,8 @@ mcp/package/LICENSE
 mcp/*.tgz
 mcp/mcpb-build/
 mcp/*.mcpb
+# Ergane harness: run state stays local; only the config and the vendored CI helpers are committed
+.harness/*
+!.harness/config.toml
+!.harness/bin/
+.claude/worktrees/
