@@ -29,7 +29,7 @@ describe('mermaidBlockDocument (#946)', () => {
     const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
     const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     const FIREFOX = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0';
-    const script = [...page('graph TD; A-->B').matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)![1];
+    const script = [...page('graph TD; A-->B').matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].at(-1)![1];
     const htmlLabels = async (userAgent: string) => {
       const initialize = vi.fn();
       const element = { innerHTML: '', textContent: '', setAttribute() {}, removeAttribute() {} };
