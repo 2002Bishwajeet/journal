@@ -16,6 +16,12 @@ Manual Release puts those files under the new version and stops if there are non
 
 ## Unreleased
 
+## 2.75.1 (2026-12-21)
+
+### Fixed
+
+- A diagram keeps its height when you scroll away from it and back. The text below it does not jump.
+
 ## 2.75.0 (2026-12-09)
 
 ### Changed
