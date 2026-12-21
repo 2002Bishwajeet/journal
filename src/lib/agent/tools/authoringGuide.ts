@@ -26,7 +26,11 @@ const SECTIONS = {
     },
     editing: {
         about: 'Changing part of a note: get_note outline and blocks, and every edit_block op.',
-        text: part('## Editing one block', '## Scripts: `run_script`'),
+        text: part('## Editing one block', '## Writing a good note'),
+    },
+    writing: {
+        about: 'Writing a good note: structure, choosing a block, tone, editing etiquette, recipes, traps.',
+        text: part('## Writing a good note', '## Scripts: `run_script`'),
     },
     script: {
         about: 'run_script: the journal API a script calls (as a .d.ts), its limits, and an example.',
