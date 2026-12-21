@@ -45,12 +45,12 @@ function feed(overrides: Record<string, unknown> = {}) {
     };
 }
 
-function render(api: ReturnType<typeof feed>, inSheet = false) {
+function render(api: ReturnType<typeof feed>, inSheet = false, image?: string) {
     act(() => root.render(createElement(ShareToFeed, {
         feed: api,
         summaryRef: createRef<HTMLTextAreaElement>(),
         noteTitle: 'Three days in Lisbon',
-        image: undefined,
+        image,
         inSheet,
     })));
 }
@@ -117,5 +117,15 @@ describe('the Share dialog feed area', () => {
 
         await act(async () => { button('Remove')!.click(); });
         expect(api.remove).toHaveBeenCalledTimes(1);
+    });
+
+    // #1526: the feed post carries the note's cover, private or not; the preview shows it, or no image.
+    it('shows the cover on a private note\'s feed post', () => {
+        render(feed({ isPublished: true, postUrl: POST_URL }), false, 'blob:cover');
+        expect(document.querySelector('img')?.getAttribute('src')).toBe('blob:cover');
+    });
+    it('shows no image when the note has no cover image', () => {
+        render(feed({ isPublished: true, postUrl: POST_URL }));
+        expect(document.querySelector('img')).toBeNull();
     });
 });
