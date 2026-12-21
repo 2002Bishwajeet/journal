@@ -273,6 +273,13 @@ describe('connecting online (#1512)', () => {
         expect(JSON.parse(read('plugins/journal-online/.claude-plugin/plugin.json')).name).toBe('journal-online');
         expect(JSON.parse(read('plugins/journal/.mcp.json'))).toEqual({ mcpServers: { journal: { command: 'npx', args: ['-y', 'journal-mcp@latest'] } } });
     });
+
+    it('ships the same journal-notes skill in both plugins, pointing to the guide (#1610)', () => {
+        const skill = read('plugins/journal/skills/journal-notes/SKILL.md');
+        expect(read('plugins/journal-online/skills/journal-notes/SKILL.md')).toBe(skill);
+        expect(skill).toMatch(/^---\nname: journal-notes\ndescription: .+\n---\n/);
+        expect(skill).toContain('get_authoring_guide');
+    });
 });
 
 describe('the page copy', () => {

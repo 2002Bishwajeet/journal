@@ -153,7 +153,7 @@ describe('createJournalMcpServer', () => {
         const call = async (args: Record<string, unknown>) => (await client.callTool({ name: 'get_authoring_guide', arguments: args })).content;
 
         expect(await call({})).toEqual([{ type: 'text', text: GUIDE_INDEX }]);
-        expect(GUIDE_INDEX.length).toBeLessThan(2000);
+        expect(GUIDE_INDEX.length).toBeLessThan(2200);
         for (const id of GUIDE_SECTION_IDS) {
             expect(GUIDE_INDEX).toContain(`- \`${id}\`: `);
             const [{ text }] = (await call({ section: id })) as Array<{ text: string }>;
@@ -167,6 +167,20 @@ describe('createJournalMcpServer', () => {
     it('the index and sections hold every line of mcp/AUTHORING.md (#1004)', () => {
         const reachable = new Set([GUIDE_INDEX, GUIDE].join('\n').split('\n'));
         expect(GUIDE_FILE.split('\n').filter((line) => !reachable.has(line))).toEqual([]);
+    });
+
+    it('serves the writing section and points to it from initialize (#1610)', async () => {
+        const client = await connectedClient(makeFakeDeps());
+        expect(GUIDE_SECTION_IDS).toContain('writing');
+        expect(GUIDE_INDEX).toContain('- `writing`: ');
+        const text = guideSection('writing');
+        expect(text).toMatch(/^## Writing a good note\n/);
+        expect(text).not.toContain('\n## Scripts');
+        expect(guideSection('editing')).not.toContain('## Writing a good note');
+        for (const topic of ['### Choosing a block', '### Editing etiquette', 'expectedModified', 'role="button"', '### Recipes']) {
+            expect(text).toContain(topic);
+        }
+        expect(client.getInstructions()).toContain('Before writing a new note or a long rewrite, read get_authoring_guide section writing.');
     });
 
     it('ends the html and react sections with the design checklist (#1004)', () => {

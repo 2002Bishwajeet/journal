@@ -124,6 +124,7 @@ exports[`MCP tools/list > lists the same tools, titles, descriptions and input s
           "enum": [
             "native",
             "editing",
+            "writing",
             "script",
             "mermaid-svg",
             "html",

@@ -246,6 +246,120 @@ It returns the ids of the blocks the op leaves (none for `delete`) and the note'
 `modified`, to pass as `expectedModified` on the next edit. An id that no longer
 exists fails with "block not found"; call `get_note` with `format: "blocks"` again.
 
+## Writing a good note
+
+This section is about judgment: what to write and which block to use. The other sections
+have the syntax.
+
+### Structure
+
+- Lead with the answer or the summary. A reader who stops after the first paragraph
+  still knows the result.
+- Keep sections short, one idea each. Split a section that needs two headings' worth of
+  text.
+- A heading says what its section holds: "Costs went up 12% in May", not "Overview".
+
+Bad: `## Introduction`, three paragraphs of background, the result at the end.
+Good: one line with the result, then `## Why`, `## What changed`, `## Next steps`.
+
+### Choosing a block
+
+- A comparison, or values with the same fields → a table.
+- A warning, a risk or a key takeaway → a callout (`warning` for risk, `tip` or `info`
+  for a takeaway). One or two per note; more and none stands out.
+- Optional detail, long logs, an FAQ answer → a toggle.
+- Steps in order → a numbered list. Work to do or check off → a task list.
+- A flow, a sequence or how parts relate → a mermaid diagram.
+- Everything else → paragraphs and bullets.
+
+Use an `html` or `react` block only when the reader *does* something with it (filters,
+calculates, explores, plays) or the data needs a chart. A live block that only shows text
+or a static table is decoration: use the native block. The `design` section has the rules
+for when you do build one.
+
+### Tone
+
+- Plain and specific: numbers, names, dates, file paths. "Build time fell from 9 to 4
+  minutes", not "significantly improved performance".
+- No filler and no marketing words ("seamless", "powerful", "robust", "game-changing").
+  No closing line that repeats the note.
+- Write for the note's owner, the person who reads it: "you" and "your", not "the user".
+
+### Editing etiquette
+
+- Change an existing note with `edit_block` or `replace_in_note`. Rewrite the whole note
+  with `update_note` only when your user asks for a rewrite: it replaces what they typed
+  since you last read it.
+- Read before you write: `get_note` with `format: "outline"`, then `format: "blocks"` for
+  the blocks you change (the `editing` section).
+- Pass `expectedModified` from your last read or write, so an edit made in the meantime
+  stops yours instead of being overwritten.
+- Keep a live block's `id` (and `wide`) when you rewrite it.
+
+### Recipes
+
+A status report: the summary first, the numbers in a table, the detail out of the way.
+
+````markdown
+> [!info] Release 2.4 ships Friday
+> One of two blockers is fixed. The other has a workaround.
+
+| Item | Owner | Status |
+| --- | --- | --- |
+| Login loop | Sam | Fixed |
+| Slow sync | Ana | Workaround |
+
+<details>
+<summary>Slow sync: details</summary>
+
+What we found, what we tried, the logs.
+
+</details>
+````
+
+An explainer: the answer, how it works, a diagram, then questions in toggles.
+
+````markdown
+Your browser finds a website's address by asking a chain of DNS servers, and caches the answer.
+
+## How it works
+Two or three short paragraphs.
+
+```mermaid
+flowchart LR
+  Browser --> Resolver --> Root --> TLD[.com server] --> Site[Site's server]
+```
+
+<details>
+<summary>Why does a new site take time to appear?</summary>
+
+Resolvers keep the old answer until it expires.
+
+</details>
+````
+
+A how-to: the goal, numbered steps, and a callout for what goes wrong.
+
+````markdown
+Goal: replace an expired API key.
+
+1. Create a new key in the provider's console.
+2. Put it in the app's settings and save.
+3. Delete the old key.
+
+> [!warning] Requests still fail
+> Restart the app: it reads the key only when it starts.
+````
+
+### Traps
+
+- An unstyled `<button>` in an `html` block has a fixed height, so a label on two or
+  more lines overflows it. For a tappable card or a row with several lines, use
+  `<div role="button" tabindex="0">` and style it from the theme variables.
+- A live block is also shown at 390px, in the dark theme and without hover. Before you
+  finish one, go through the checklist at the end of the `design` section ("Before you
+  finish").
+
 ## Scripts: `run_script`
 
 When a job picks notes by what they say ("tag every note that mentions Lisbon", "move
