@@ -3,3 +3,4 @@ ts	phase	decision	why	evidence	result
 2026-12-21T14:22:31+01:00	implement	raised GUIDE_INDEX bound 2000->2200	index was ~1992 chars before; any writing line pushes it to ~2098	src/__tests__/mcpServer.test.ts:156	ok
 2026-12-21T14:22:31+01:00	implement	writing section between Editing one block and Scripts; skill copied into journal-online	before Native blocks would leak into index intro; copy is cheap, test asserts identical	mcp/AUTHORING.md:249	ok
 2026-12-21T14:23:35+01:00	verify	verify.sh green locally	all criteria incl. build	/tmp/ergane-journal-1610-verify.log	pass
+2026-12-21T14:30:40+01:00	fix	add writing to tools/list snapshot	CI test failed on mcpToolList enum	https://github.com/2002Bishwajeet/journal/actions/runs/50810472996	fixed
