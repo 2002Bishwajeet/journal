@@ -2,6 +2,10 @@
 
 One line per release. The page a block runs in and the bridge to its host (the srcdoc, the CSP, `sandbox="allow-scripts"`, the bridge `token` and its message shapes) are versioned with the package: a change that would break a block rendered by an older runtime is a major version.
 
+## Unreleased
+
+- A mermaid block that reloads after being offscreen keeps its height until the diagram (or its error) is drawn, and a react block's page renders before its first height report, so the box no longer collapses and regrows (#1611).
+
 ## 0.2.0
 
 - License changed from AGPL-3.0-only to MIT (#1587). The rest of Journal stays AGPL-3.0.

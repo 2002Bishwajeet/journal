@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import * as React from 'react';
 import { act } from 'react';
+import * as ReactDOM from 'react-dom';
 import * as ReactDOMClient from 'react-dom/client';
 import { compileReactBlock, reactBlockImports } from '../src/reactBlockCompiler';
 import { reactBlockDocument } from '../src/liveBlocks';
@@ -108,6 +109,10 @@ describe('reactBlockImports (#427)', () => {
 });
 
 describe('reactBlockDocument', () => {
+  it('should render the component before the page\'s first height report, so a reload does not collapse the box (#1611)', () => {
+    expect(reactBlockDocument({ react: RUNTIME, tailwind: SHEET }, 'var marker = 1;')).toContain('ReactDOM.flushSync(function () { ReactDOM.createRoot(');
+  });
+
   it('should hold a root, then the runtime and the component, each in an inline script', () => {
     const html = reactBlockDocument({ react: RUNTIME, tailwind: SHEET }, 'var marker = 1;');
     const parsed = new DOMParser().parseFromString(html, 'text/html');
@@ -161,7 +166,7 @@ describe('reactBlockDocument', () => {
     beforeAll(() => {
       (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
       win.__testReact = React;
-      win.__testReactDOM = ReactDOMClient;
+      win.__testReactDOM = { ...ReactDOM, ...ReactDOMClient };
     });
 
     afterAll(() => {
