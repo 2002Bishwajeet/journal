@@ -59,7 +59,6 @@ async function expectFits(app: Page, where: string): Promise<void> {
 
   // Every label is drawn inside its own node, and no edge label sits on a node.
   const drawn = await drawnLabels(block);
-  console.log(`#1525 ${where} drawing: ${JSON.stringify(drawn)}`);
   expect(drawn.nodes.map(({ text }) => text).sort()).toEqual([...NODES].sort());
   for (const node of drawn.nodes) {
     expect(node.label.right - node.label.left, node.text).toBeGreaterThan(10);
