@@ -1,3 +1,4 @@
 ts	phase	decision	why	evidence	result
 2026-12-21T14:39:48+01:00	start	new branch from origin/main	no remote branch existed	git ls-remote exit=2	started
 2026-12-21T14:39:48+01:00	diagnose	push e2e spec first (plus temp webkit copy) to reproduce on CI	agents may not run e2e locally; box in MermaidPreview is already overflow-hidden so cause unclear from code	e2e/editor/mermaid-tall-flowchart.spec.ts	pending
+2026-12-21T15:02:47+01:00	diagnose	drop temp mobile copy; fix spec (hasText matched "Wrapped grant key")	CI run 50813327663: chromium drew every label in place at 1280 so far; webkit CI times out on every spec (infra)	run 50813327663	retry

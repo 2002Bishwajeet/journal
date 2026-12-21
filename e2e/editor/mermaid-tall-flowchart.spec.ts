@@ -71,7 +71,6 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 
     await block.scrollIntoViewIfNeeded();
     const page = mermaidFrame(block);
     await expect(page.locator('svg[id^="mermaid-"]')).toBeVisible({ timeout: 30_000 });
-    for (const text of NODES) await expect(page.locator('g.node', { hasText: text })).toHaveCount(1);
 
     // Every label is drawn inside its own node, and no edge label sits on a node.
     const drawn = await drawnLabels(block);
