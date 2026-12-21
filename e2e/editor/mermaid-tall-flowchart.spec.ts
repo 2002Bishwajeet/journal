@@ -115,6 +115,8 @@ async function expectFits(app: Page, where: string): Promise<void> {
 }
 
 async function drawsTallFlowchart(app: Page): Promise<void> {
+  // Four drawings and a reload of the app: more than the default 30 s on a busy runner.
+  test.slow();
   await app.setViewportSize({ width: 1280, height: 900 });
   await createNote(app, { title: `Mermaid tall ${Date.now()}`, body: 'A tall flowchart, then a paragraph.' });
   const editor = activeEditor(app);
