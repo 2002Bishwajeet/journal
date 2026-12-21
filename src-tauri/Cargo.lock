@@ -2087,7 +2087,7 @@ dependencies = [
 
 [[package]]
 name = "journal"
-version = "2.75.1"
+version = "2.75.2"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",

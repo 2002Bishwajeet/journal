@@ -16,6 +16,13 @@ Manual Release puts those files under the new version and stops if there are non
 
 ## Unreleased
 
+## 2.75.2 (2026-12-21)
+
+### Fixed
+
+- In the desktop app, the Share dialog shows "Up to date" in full under "Update on feed".
+- When you turned on private notes on another device, a new device now asks you to sign in again. Before, it offered to turn them on and showed no notes.
+
 ## 2.75.1 (2026-12-21)
 
 ### Fixed
