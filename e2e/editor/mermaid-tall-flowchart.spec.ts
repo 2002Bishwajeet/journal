@@ -81,14 +81,16 @@ async function expectFits(app: Page, where: string): Promise<void> {
 
   // Every label's text is drawn inside its own node, and no edge label's text sits on a node.
   const drawn = await drawnLabels(block);
-  expect(drawn.nodes.map(({ text }) => text).sort()).toEqual([...NODES].sort());
+  // An svg text label is wrapped in a <tspan> a line, with no space between them.
+  const words = (texts: string[]) => texts.map((text) => text.replace(/\s+/g, '')).sort();
+  expect(words(drawn.nodes.map(({ text }) => text))).toEqual(words(NODES));
   for (const node of drawn.nodes) {
     expect(node.drawn, `${node.text} is drawn`).not.toBeNull();
     expect(node.drawn!.right - node.drawn!.left, node.text).toBeGreaterThan(10);
     expect(inside(node.drawn!, node.shape), `${node.text} is inside its node`).toBe(true);
     if (node.clip) expect(inside(node.drawn!, node.clip), `${node.text} is not cut off`).toBe(true);
   }
-  expect(drawn.edges.map(({ text }) => text).sort()).toEqual([...EDGES].sort());
+  expect(words(drawn.edges.map(({ text }) => text))).toEqual(words(EDGES));
   for (const edge of drawn.edges) {
     expect(edge.drawn, `${edge.text} is drawn`).not.toBeNull();
     if (edge.clip) expect(inside(edge.drawn!, edge.clip), `${edge.text} is not cut off`).toBe(true);
