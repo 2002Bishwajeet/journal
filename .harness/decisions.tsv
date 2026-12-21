@@ -1,2 +1,3 @@
 ts	phase	decision	why	evidence	result
 1	analysis	no code change	bug does not reproduce on main: cardImage not gated on public; Link preview only in public lane	ShareNoteDialog.tsx:128	tests only
+2026-12-21T14:26:58+01:00	fix	add public-lane unchanged test	last unmet criterion	src/__tests__/shareLinkPreviewFeed.test.tsx	pass

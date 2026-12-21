@@ -12,7 +12,14 @@ import { act, createElement, createRef } from 'react';
 vi.mock('@/components/auth', () => ({ useDotYouClientContext: () => ({ getHostIdentity: () => 'alice.dotyou.cloud' }) }));
 vi.mock('@/components/author/AuthorImage', () => ({ AuthorImage: () => null }));
 
+vi.mock('@/hooks/useNotes', () => ({ useNotes: () => ({ setShareCard: { mutateAsync: vi.fn() } }) }));
+vi.mock('@/hooks/useSyncService', () => ({ useSyncService: () => ({ syncNote: vi.fn() }) }));
+vi.mock('@/lib/db', () => ({ getSyncRecord: vi.fn(async () => undefined) }));
+
 import { ShareToFeed } from '@/components/share/ShareToFeed';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { SharePublicLink } from '@/components/share/SharePublicLink';
+import type { DocumentMetadata } from '@/types';
 
 const POST_URL = 'https://alice.dotyou.cloud/posts/public-posts/abc-1';
 
@@ -127,5 +134,26 @@ describe('the Share dialog feed area', () => {
     it('shows no image when the note has no cover image', () => {
         render(feed({ isPublished: true, postUrl: POST_URL }));
         expect(document.querySelector('img')).toBeNull();
+    });
+
+    // #1526: a public note with no feed post keeps its Link preview: the card image, else the app icon.
+    it('leaves a public note without a feed post\'s Link preview as it was', () => {
+        const preview = (cardImage?: string) => act(() => root.render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SharePublicLink, {
+            noteId: 'n1',
+            noteTitle: 'Lisbon',
+            metadata: { isPublic: true } as DocumentMetadata,
+            shareUrl: 'https://alice.dotyou.cloud/n1',
+            publishing: { privateLinks: [], isMakingPublic: false, isMakingPrivate: false } as never,
+            card: { description: 'desc' } as never,
+            cardImage,
+            onMakePublic: vi.fn(),
+            askingAboutLinks: false,
+            setAskingAboutLinks: vi.fn(),
+        }))));
+        const img = () => document.querySelector('section[aria-label="Link preview"] img')?.getAttribute('src');
+        preview('blob:card');
+        expect(img()).toBe('blob:card');
+        preview(undefined);
+        expect(img()).toBe('/logo.webp');
     });
 });
