@@ -111,6 +111,17 @@ describe('LiveBlock', () => {
     expect(box().style.height).toBe('180px');
   });
 
+  it('should fit a tall mermaid diagram\'s box to its page, and let the page scroll only past the cap (#1525)', async () => {
+    await render(<LiveBlockPreview kind="mermaid" source={SOURCES.mermaid} />);
+    const box = () => host.querySelector('iframe')!.parentElement as HTMLElement;
+    const port = await connect();
+    // The repro flowchart's page, as Chromium drew it in e2e/editor/mermaid-tall-flowchart.spec.ts.
+    expect(await ask(port, { journalLiveBlock: 1, height: 826 - 24 })).toEqual([{ journalLiveBlock: 1, clamped: false }]);
+    expect(box().style.height).toBe('802px');
+    expect(await ask(port, { journalLiveBlock: 1, height: 2000 })).toEqual([{ journalLiveBlock: 1, clamped: true }]);
+    expect(box().style.height).toBe('1600px');
+  });
+
   it('should start from the saved state it is given, and keep a reader\'s changes in memory', async () => {
     await render(<LiveBlock kind="html" source={SOURCES.html} initialState='{"count":3}' />);
     const port = await connect();
