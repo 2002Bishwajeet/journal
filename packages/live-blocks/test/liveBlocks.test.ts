@@ -25,6 +25,13 @@ describe('mermaidBlockDocument (#946)', () => {
     expect(built).toContain("addEventListener('journal-look', draw)");
   });
 
+  it('should report no height until the diagram or its error is drawn, so a reloaded block keeps its box (#1611)', () => {
+    const built = page('graph TD; A-->B');
+    expect(built.indexOf("setAttribute('data-journal-pending', '')")).toBeGreaterThan(-1);
+    // Cleared after the try/catch, then the bridge is asked to report: no resize of the page may come of an unchanged height.
+    expect(built).toMatch(/\}document\.documentElement\.removeAttribute\('data-journal-pending'\);dispatchEvent\(new Event\('resize'\)\);\}\);/);
+  });
+
   it('should hand the source over as a string, which cannot end the script it is in', () => {
     const source = 'graph TD; A["</script><script>alert(1)</script><!--"]-->B';
     const built = page(source);
@@ -88,7 +95,7 @@ describe('buildSrcdoc', () => {
     // The height report, once the source is parsed and on every resize of the frame (#1045), and
     // then the link bridge: a clicked web or mail link the user clicked is passed to the app to
     // open (#947). Both over the port.
-    'function report() { port.postMessage({ journalLiveBlock: 1, height: Math.ceil(document.documentElement.getBoundingClientRect().height) - 24 }); }' +
+    "function report() { if (document.documentElement.hasAttribute('data-journal-pending')) return; port.postMessage({ journalLiveBlock: 1, height: Math.ceil(document.documentElement.getBoundingClientRect().height) - 24 }); }" +
     "addEventListener('DOMContentLoaded', function () { new ResizeObserver(report).observe(document.documentElement); });" +
     "addEventListener('resize', report);" +
     "addEventListener('click', function (event) {var link = event.target.closest && event.target.closest('a');var href = link && (link.href.baseVal || link.href);if (!href || !/^(https?|mailto):/i.test(href)) return;event.preventDefault();if (event.isTrusted) port.postMessage({ journalLiveBlock: 1, link: href });});";

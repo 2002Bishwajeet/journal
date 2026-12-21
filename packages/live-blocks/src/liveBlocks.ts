@@ -111,7 +111,7 @@ const bridgeScript = (token: string) =>
   "get: function (key) { return ask('get', key); }," +
   "set: function (key, value) { return ask('set', key, value); }" +
   '} };' +
-  `function report() { port.postMessage({ journalLiveBlock: 1, height: Math.ceil(document.documentElement.getBoundingClientRect().height) - ${2 * FRAME_BLEED} }); }` +
+  `function report() { if (document.documentElement.hasAttribute('data-journal-pending')) return; port.postMessage({ journalLiveBlock: 1, height: Math.ceil(document.documentElement.getBoundingClientRect().height) - ${2 * FRAME_BLEED} }); }` +
   "addEventListener('DOMContentLoaded', function () { new ResizeObserver(report).observe(document.documentElement); });" +
   "addEventListener('resize', report);" +
   "addEventListener('click', function (event) {" +
@@ -261,7 +261,8 @@ const componentScript = (code: string) =>
   "componentDidCatch(error) { dispatchEvent(new ErrorEvent('error', { error: error, message: String(error) })); }" +
   'render() { return this.state.failed ? null : this.props.children; }' +
   '}' +
-  "ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Boundary, null, React.createElement(App)));" +
+  // Drawn before the page's first height report (a reload must not report an empty page), as a mermaid page does.
+  "ReactDOM.flushSync(function () { ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Boundary, null, React.createElement(App))); });" +
   '})();';
 
 /** What a react block's page is made of, besides its own code; each is built by build/pieces.ts. */
@@ -316,6 +317,8 @@ const mermaidScript = (source: string) =>
   '(function () {' +
   "var box = document.getElementById('journal-mermaid'), style = document.getElementById('journal-mermaid-look');" +
   'var drawing = Promise.resolve(), drawn = 0;' +
+  // The page reports no height while it is the placeholder, so a reloaded block keeps its box until the drawing (or the error) is there.
+  "document.documentElement.setAttribute('data-journal-pending', '');" +
   'function draw() {' +
   'var look = journal.look;' +
   'if (!look) return;' +
@@ -335,6 +338,8 @@ const mermaidScript = (source: string) =>
   'alert.hidden = false;' +
   'alert.lastChild.textContent = (error && error.message) || String(error);' +
   '}' +
+  "document.documentElement.removeAttribute('data-journal-pending');" +
+  "dispatchEvent(new Event('resize'));" +
   '});' +
   '}' +
   "addEventListener('journal-look', draw);" +
