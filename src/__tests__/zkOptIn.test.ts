@@ -69,14 +69,20 @@ const storedEverywhere = () =>
     [...mocks.idb.values()].map((v) => (v instanceof Uint8Array ? new TextDecoder().decode(v) : String(v))).join() +
     Object.values({ ...localStorage }).join();
 
+/** The token's drive grants, from GET /auth/context. */
+const contextGranting = (...drives: (typeof JOURNAL_DRIVE)[]) =>
+    vi.mocked(getSecurityContext).mockResolvedValue({
+        permissionContext: {
+            permissionGroups: [{ driveGrants: drives.map((drive) => ({ permissionedDrive: { drive, permission: [] } })) }],
+        },
+    } as unknown as Awaited<ReturnType<typeof getSecurityContext>>);
+
 beforeEach(() => {
     // The device key outlives them all, as it does on a device
     for (const key of mocks.idb.keys()) if (key !== 'journal-zk-device-key') mocks.idb.delete(key);
     localStorage.clear();
     mocks.finalize.mockReset();
     vi.mocked(refreshZkDriveKeys).mockClear();
-    // No token context unless a test gives one: private notes are off on every device
-    vi.mocked(getSecurityContext).mockReset().mockResolvedValue({ permissionContext: { permissionGroups: [] } } as never);
 });
 
 describe('the sign-in request', () => {
@@ -105,12 +111,6 @@ describe('the sign-in request', () => {
 
 describe('the sign-in that turns them on', () => {
     const AUTH_URL = 'https://frodo.example.com/api/owner/v1/youauth/authorize?zk_app_key=1&state=x';
-    const contextGranting = (...drives: (typeof JOURNAL_DRIVE)[]) =>
-        vi.mocked(getSecurityContext).mockResolvedValue({
-            permissionContext: {
-                permissionGroups: [{ driveGrants: drives.map((drive) => ({ permissionedDrive: { drive, permission: [] } })) }],
-            },
-        } as unknown as Awaited<ReturnType<typeof getSecurityContext>>);
 
     it('first asks for the private drive on the extend-permissions page, which goes on to the sign-in', async () => {
         // A registered app's sign-in grants no new drive: Homebase grants drives only at registration
@@ -211,28 +211,11 @@ describe('finalizing a sign-in', () => {
 });
 
 describe('this device\'s private notes', () => {
-    it('are off for a user who did not opt in on any device', async () => {
+    it('are off, without asking the identity, for a user who did not opt in', async () => {
         localStorage.setItem('identity', 'frodo.example.com');
 
         expect(await loadZkStatus(client)).toBe('off');
         expect(refreshZkDriveKeys).not.toHaveBeenCalled();
-    });
-
-    it('are locked on a device that never opted in, once another device turned them on', async () => {
-        localStorage.setItem('identity', 'frodo.example.com');
-        vi.mocked(getSecurityContext).mockResolvedValue({
-            permissionContext: { permissionGroups: [{ driveGrants: [{ permissionedDrive: { drive: JOURNAL_PRIVATE_DRIVE } }] }] },
-        } as never);
-
-        expect(await loadZkStatus(client)).toBe('locked');
-        expect(isZkEnabled()).toBe(false);
-    });
-
-    it('are off while the token can not be read (offline)', async () => {
-        localStorage.setItem('identity', 'frodo.example.com');
-        vi.mocked(getSecurityContext).mockRejectedValue(new Error('offline'));
-
-        expect(await loadZkStatus(client)).toBe('off');
     });
 
     it('are locked, so the app asks to sign in again, when the token has no ZK key', async () => {
@@ -261,7 +244,10 @@ describe('the offer of private notes', () => {
         return text;
     }
 
-    beforeEach(() => localStorage.setItem('identity', 'frodo.example.com'));
+    beforeEach(() => {
+        localStorage.setItem('identity', 'frodo.example.com');
+        contextGranting(JOURNAL_DRIVE);
+    });
 
     it('shows the strip and the Account row in every build, with the details in the dialog', async () => {
         const text = await renderOffer();
@@ -301,6 +287,13 @@ describe('the offer of private notes', () => {
         await click(host.querySelector('button[aria-label="Not now"]'));
         expect(localStorage.getItem(ZK_BANNER_DISMISSED_KEY)).toBe('1');
         expect(host.textContent).toBe('');
+        unmount();
+    });
+
+    it('asks to sign in again on a device that never opted in, once another device turned them on', async () => {
+        contextGranting(JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE);
+        const { host, unmount } = await renderBanner();
+        expect(host.textContent).toContain('Sign in again to use private notes');
         unmount();
     });
 
