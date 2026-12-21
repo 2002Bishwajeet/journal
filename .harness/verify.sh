@@ -10,6 +10,10 @@ SPEC=e2e/editor/mermaid-tall-flowchart.spec.ts
 test -f "$SPEC"
 grep -q 'G -->|AES-256-GCM decrypt| P\[Identity, Homebase app token, shared secret\]' "$SPEC"
 grep -q 'edgeLabel' "$SPEC"
+# WebKit, where the bug was seen, draws svg text labels; the spec lays that path out too
+grep -q 'htmlLabels: htmlLabels' packages/live-blocks/src/liveBlocks.ts
+grep -q 'userAgent: SAFARI' "$SPEC"
+grep -q 'createRange' "$SPEC"
 
 # "The block's height matches the diagram; the next paragraph starts below it (desktop and 390px)"
 grep -q 'width: 1280' "$SPEC"

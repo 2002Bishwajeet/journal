@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { test, expect, waitForAppReady } from '../fixtures';
+import { test, expect, waitForAppReady, withFencedPage } from '../fixtures';
 import { activeEditor, createNote, mermaidFrame, waitForNoteSaved } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
 
@@ -17,30 +17,52 @@ const FLOWCHART = [
   '    G -->|AES-256-GCM decrypt| P[Identity, Homebase app token, shared secret]',
 ].join('\n');
 const NODES = ['Token held by your app', 'Token record lookup', 'Wrapping key', 'Wrapped grant key', 'AES-KW unwrap', 'Grant key', 'Identity, Homebase app token, shared secret'];
+const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 const EDGES = ['SHA-256', 'HMAC-SHA-256', 'AES-256-GCM decrypt'];
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
-/** Each label's box and the box of the shape it belongs to, in the frame's coordinates. */
+/**
+ * Where each label's text is drawn and the box of the shape it belongs to, in the frame's
+ * coordinates. The text's box is that of its glyphs (a range over each text node, or the svg
+ * <text> it is in), not the <foreignObject> mermaid sized from its own measurement: text drawn
+ * outside that box is cut off, so for an HTML label it has to be inside it too.
+ */
 async function drawnLabels(block: Locator) {
   return mermaidFrame(block)
     .locator('body')
     .evaluate(() => {
-      const box = (el: Element): Box => {
-        const { left, top, right, bottom } = el.getBoundingClientRect();
-        return { left, top, right, bottom };
+      const box = ({ left, top, right, bottom }: DOMRect | Box): Box => ({ left, top, right, bottom });
+      const drawnText = (label: Element): Box | null => {
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        let drawn: Box | null = null;
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          if (!text.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          let rect = box(range.getBoundingClientRect());
+          // A range over svg text can have no box: the <text> element's is that of its glyphs.
+          if (rect.right - rect.left < 1 && text.parentElement instanceof SVGElement) rect = box(text.parentElement.closest('text')!.getBoundingClientRect());
+          drawn = drawn
+            ? { left: Math.min(drawn.left, rect.left), top: Math.min(drawn.top, rect.top), right: Math.max(drawn.right, rect.right), bottom: Math.max(drawn.bottom, rect.bottom) }
+            : rect;
+        }
+        return drawn;
+      };
+      const clip = (label: Element) => {
+        const object = label.querySelector('foreignObject');
+        return object ? box(object.getBoundingClientRect()) : null;
       };
       const svg = document.querySelector('#journal-mermaid svg')!;
       return {
-        svg: box(svg),
+        svg: box(svg.getBoundingClientRect()),
         page: document.documentElement.getBoundingClientRect().height,
-        nodes: [...svg.querySelectorAll('g.node')].map((node) => ({
-          text: (node.querySelector('.label')?.textContent ?? '').trim(),
-          label: box(node.querySelector('.label')!),
-          shape: box(node.firstElementChild!),
-        })),
+        nodes: [...svg.querySelectorAll('g.node')].map((node) => {
+          const label = node.querySelector('.label')!;
+          return { text: (label.textContent ?? '').trim(), drawn: drawnText(label), clip: clip(label), shape: box(node.firstElementChild!.getBoundingClientRect()) };
+        }),
         edges: [...svg.querySelectorAll('g.edgeLabel')]
-          .map((label) => ({ text: (label.textContent ?? '').trim(), label: box(label) }))
+          .map((label) => ({ text: (label.textContent ?? '').trim(), drawn: drawnText(label), clip: clip(label) }))
           .filter(({ text }) => text),
       };
     });
@@ -57,16 +79,20 @@ async function expectFits(app: Page, where: string): Promise<void> {
   const page = mermaidFrame(block);
   await expect(page.locator('svg[id^="mermaid-"]')).toBeVisible({ timeout: 30_000 });
 
-  // Every label is drawn inside its own node, and no edge label sits on a node.
+  // Every label's text is drawn inside its own node, and no edge label's text sits on a node.
   const drawn = await drawnLabels(block);
   expect(drawn.nodes.map(({ text }) => text).sort()).toEqual([...NODES].sort());
   for (const node of drawn.nodes) {
-    expect(node.label.right - node.label.left, node.text).toBeGreaterThan(10);
-    expect(inside(node.label, node.shape), `${node.text} is inside its node`).toBe(true);
+    expect(node.drawn, `${node.text} is drawn`).not.toBeNull();
+    expect(node.drawn!.right - node.drawn!.left, node.text).toBeGreaterThan(10);
+    expect(inside(node.drawn!, node.shape), `${node.text} is inside its node`).toBe(true);
+    if (node.clip) expect(inside(node.drawn!, node.clip), `${node.text} is not cut off`).toBe(true);
   }
   expect(drawn.edges.map(({ text }) => text).sort()).toEqual([...EDGES].sort());
   for (const edge of drawn.edges) {
-    for (const node of drawn.nodes) expect(overlaps(edge.label, node.shape), `${edge.text} is clear of ${node.text}`).toBe(false);
+    expect(edge.drawn, `${edge.text} is drawn`).not.toBeNull();
+    if (edge.clip) expect(inside(edge.drawn!, edge.clip), `${edge.text} is not cut off`).toBe(true);
+    for (const node of drawn.nodes) expect(overlaps(edge.drawn!, node.shape), `${edge.text} is clear of ${node.text}`).toBe(false);
   }
 
   // The block is as tall as the page in its frame, and the paragraph starts below the drawing.
@@ -86,7 +112,7 @@ async function expectFits(app: Page, where: string): Promise<void> {
   await app.screenshot({ path: test.info().outputPath(`mermaid-tall-flowchart-${where}.png`) });
 }
 
-test('a tall flowchart fits its block and draws every label', async ({ app }) => {
+async function drawsTallFlowchart(app: Page): Promise<void> {
   await app.setViewportSize({ width: 1280, height: 900 });
   await createNote(app, { title: `Mermaid tall ${Date.now()}`, body: 'A tall flowchart, then a paragraph.' });
   const editor = activeEditor(app);
@@ -118,4 +144,18 @@ test('a tall flowchart fits its block and draws every label', async ({ app }) =>
 
   await app.setViewportSize({ width: 390, height: 844 });
   await expectFits(app, '390');
-});
+}
+
+test('a tall flowchart fits its block and draws every label', async ({ app }) => drawsTallFlowchart(app));
+
+// WebKit draws mermaid's labels as svg text (#1525). This browser is not WebKit, but its frames
+// take the label kind from the user agent, so the svg text labels are laid out and checked here.
+test('a tall flowchart with svg text labels, as WebKit draws it, fits its block too', async ({ browser }) =>
+  withFencedPage(browser, { storageState: 'e2e/fixtures/hermetic-auth.json', userAgent: SAFARI }, async (app) => {
+    await app.goto('/');
+    await assertTestOrigin(app);
+    await waitForAppReady(app);
+    await drawsTallFlowchart(app);
+    // No label is HTML in a <foreignObject>.
+    await expect(mermaidFrame(activeEditor(app).locator('[data-live-block="mermaid"]')).locator('foreignObject')).toHaveCount(0);
+  }));

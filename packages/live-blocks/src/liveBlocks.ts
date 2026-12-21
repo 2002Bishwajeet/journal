@@ -312,13 +312,16 @@ const MERMAID_STYLE =
 // time. Mermaid sizes each node from its measured label, so the label font must be loaded first.
 // `classic` is mermaid's flat look: no gradient borders or drop shadows. Each drawing has an id of
 // its own: mermaid first takes an element of that id off the page, and the diagram stays until
-// its next drawing is ready.
+// its next drawing is ready. WebKit (Safari, and the desktop app's webview) draws a label's HTML in
+// its <foreignObject> out of place, or not at all, and lets a tall flowchart spill out of its block
+// (#1525): there, mermaid draws its labels as svg text, which it measures the way it draws them.
 const mermaidScript = (source: string) =>
   '(function () {' +
   "var box = document.getElementById('journal-mermaid'), style = document.getElementById('journal-mermaid-look');" +
   'var drawing = Promise.resolve(), drawn = 0;' +
   // The page reports no height while it is the placeholder, so a reloaded block keeps its box until the drawing (or the error) is there.
   "document.documentElement.setAttribute('data-journal-pending', '');" +
+  'var htmlLabels = !/AppleWebKit/.test(navigator.userAgent) || /Chrom/.test(navigator.userAgent);' +
   'function draw() {' +
   'var look = journal.look;' +
   'if (!look) return;' +
@@ -327,7 +330,7 @@ const mermaidScript = (source: string) =>
   "var id = 'mermaid-' + ++drawn, themeVariables = JSON.parse(look.themeVariables);" +
   'try {' +
   "await document.fonts.load('14px ' + themeVariables.fontFamily);" +
-  `mermaid.initialize(Object.assign(${JSON.stringify({ startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base' })}, { themeVariables: themeVariables }));` +
+  `mermaid.initialize(Object.assign(${JSON.stringify({ startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base' })}, { themeVariables: themeVariables, htmlLabels: htmlLabels }));` +
   `box.innerHTML = (await mermaid.render(id, ${JSON.stringify(source)})).svg;` +
   '} catch (error) {' +
   // Mermaid leaves its error diagram attached to <body> on a parse failure.

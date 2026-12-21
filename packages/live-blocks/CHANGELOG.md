@@ -5,6 +5,7 @@ One line per release. The page a block runs in and the bridge to its host (the s
 ## Unreleased
 
 - A mermaid block that reloads after being offscreen keeps its height until the diagram (or its error) is drawn, and a react block's page renders before its first height report, so the box no longer collapses and regrows (#1611).
+- In WebKit (Safari, and webviews built on it), mermaid draws its labels as svg text, not HTML in a `<foreignObject>`, so a tall flowchart keeps every label in its node and stays in its box (#1525).
 
 ## 0.2.0
 
