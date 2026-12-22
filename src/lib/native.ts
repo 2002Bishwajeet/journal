@@ -10,6 +10,7 @@ declare global {
   interface Window {
     /** `plugins`: the premium Tauri plugins from the private native/ submodule (the init script always sets it; optional so tests can fake a platform alone). */
     __JOURNAL_NATIVE__?: { platform: NativePlatform; plugins?: string[] };
+    __TAURI_INTERNALS__?: { invoke(command: string, args: object): Promise<unknown> };
   }
 }
 

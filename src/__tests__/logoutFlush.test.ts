@@ -114,6 +114,24 @@ describe('logout', () => {
         await unmount();
     });
 
+    it('deletes the picture of the last screen on iOS before anything else (#1654)', async () => {
+        mocks.flush.mockResolvedValue();
+        vi.resetModules();
+        window.__JOURNAL_NATIVE__ = { platform: 'ios' };
+        const invoke = vi.fn(async (cmd: string, args: object) => { mocks.calls.push(`${cmd} ${JSON.stringify(args)}`); });
+        window.__TAURI_INTERNALS__ = { invoke };
+        vi.doMock('@/lib/native/secureStorage', () => ({ clearSecureStorage: vi.fn(), flushSecureStorage: vi.fn(async () => {}) }));
+        const { logout, unmount } = await renderLogout();
+
+        await logout();
+        expect(mocks.calls[0]).toBe('plugin:journal-last-screen|keep {"keep":false}');
+
+        delete window.__JOURNAL_NATIVE__;
+        delete window.__TAURI_INTERNALS__;
+        vi.doUnmock('@/lib/native/secureStorage');
+        await unmount();
+    });
+
     it('deletes the previous identity\'s query cache, and in the native app its whole keychain entry, before it navigates (#1429)', async () => {
         mocks.flush.mockResolvedValue();
         const storage = { clearSecureStorage: vi.fn(() => { mocks.calls.push('keychain-clear'); }), flushSecureStorage: vi.fn(async () => { mocks.calls.push('keychain-flush'); }) };

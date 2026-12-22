@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isChunkLoadError, reloadOnceForChunkError } from "@/lib/utils/chunkReload";
+import { nativePlatform } from "@/lib/native";
 
 interface Props {
   children?: ReactNode;
@@ -30,6 +31,10 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error(`Uncaught error: ${error?.stack ?? error}`, error, errorInfo);
     if (isChunkLoadError(error)) {
       reloadOnceForChunkError();
+    }
+    // The full-screen card is never hidden behind the picture of the last screen (#1654).
+    if (!this.props.fallback && nativePlatform() === "ios") {
+      void import("@/lib/native/lastScreen").then(({ forgetLastScreen }) => forgetLastScreen());
     }
   }
 

@@ -5,7 +5,7 @@
  * only then tells the native app (window.__JOURNAL_RESTORED__) to take its snapshot away (#1187).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { installResumeRestore, saveResumeState } from '@/lib/resumeRestore';
+import { RESTORED_EVENT, installResumeRestore, launchedElsewhere, saveResumeState, sessionRestoreDone } from '@/lib/resumeRestore';
 import { RESUME_STATE_KEY } from '@/lib/storage';
 
 let frames: FrameRequestCallback[] = [];
@@ -163,6 +163,130 @@ describe('installResumeRestore', () => {
         const scroller = addScroller({ clientHeight: 800, scrollHeight: 3000 });
         flushFrames();
         expect(scroller.scrollTop).toBe(0);
+    });
+});
+
+describe('on a launch (#1654), the page counts as restored only once the last note is shown', () => {
+    /** The app replaces the splash with its first screen. */
+    const render = () => document.querySelector('[data-splash]')!.replaceWith(document.createElement('main'));
+
+    beforeEach(() => {
+        history.replaceState(null, '', '/');
+        vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    const pass = (ms: number) => {
+        vi.setSystemTime(Date.now() + ms);
+        flushFrames();
+    };
+
+    it('waits for session restore to leave / however long the database takes, whatever the last screen was', () => {
+        saveState('/folder-1', null);
+        installResumeRestore();
+        render();
+        pass(60_000);
+        expect(window.__JOURNAL_RESTORED__).not.toBe(true);
+
+        history.replaceState(null, '', '/folder-1');
+        flushFrames();
+        expect(window.__JOURNAL_RESTORED__).toBe(true);
+    });
+
+    it('is restored on / once session restore has nothing to go back to', () => {
+        installResumeRestore();
+        render();
+        flushFrames();
+        expect(window.__JOURNAL_RESTORED__).toBeUndefined();
+        sessionRestoreDone();
+        flushFrames();
+        expect(window.__JOURNAL_RESTORED__).toBe(true);
+    });
+
+    it('waits for the note while it loads, also when it was at its top', () => {
+        saveState('/folder-1/note-1', 0);
+        installResumeRestore();
+        render();
+        history.replaceState(null, '', '/folder-1/note-1');
+        flushFrames();
+        expect(window.__JOURNAL_RESTORED__).toBeUndefined();
+
+        const scroller = addScroller({ clientHeight: 800, scrollHeight: 800 });
+        scroller.innerHTML = '<div data-note-loading></div>';
+        pass(60_000);
+        expect(window.__JOURNAL_RESTORED__).not.toBe(true);
+
+        scroller.innerHTML = '<p>The note</p>';
+        flushFrames();
+        expect(window.__JOURNAL_RESTORED__).toBe(true);
+    });
+
+    it('goes as far as a note that got shorter scrolls, once it has shown for a while', () => {
+        saveState('/folder-1/note-1', 5000);
+        installResumeRestore();
+        pass(60_000);
+        render();
+        history.replaceState(null, '', '/folder-1/note-1');
+        const scroller = addScroller({ clientHeight: 800, scrollHeight: 3000 });
+        flushFrames();
+        expect(window.__JOURNAL_RESTORED__).not.toBe(true);
+        pass(9000);
+        expect(scroller.scrollTop).toBe(5000);
+        expect(window.__JOURNAL_RESTORED__).toBe(true);
+    });
+
+    it('says false after a while, so coming back to a slow launch does not load the page again', () => {
+        installResumeRestore();
+        pass(7000);
+        expect(window.__JOURNAL_RESTORED__).toBeUndefined();
+        pass(2000);
+        expect(window.__JOURNAL_RESTORED__).toBe(false);
+    });
+
+    it.each([
+        ['a link or a notification', '/share/frodo.dotyou.cloud/note-9'],
+        ['another note', '/folder-1/note-2'],
+    ])('says at once that it goes to another screen than the last one: %s', (_, path) => {
+        const told = vi.fn();
+        saveState('/folder-1/note-1', 1200);
+        installResumeRestore();
+        window.addEventListener(RESTORED_EVENT, told);
+        flushFrames();
+        expect(launchedElsewhere()).toBe(false);
+
+        // Still the splash: the database opens.
+        history.replaceState(null, '', path);
+        flushFrames();
+        flushFrames();
+        expect(launchedElsewhere()).toBe(true);
+        expect(told).toHaveBeenCalledOnce();
+        expect(window.__JOURNAL_RESTORED__).toBeUndefined();
+
+        render();
+        flushFrames();
+        expect(window.__JOURNAL_RESTORED__).toBe(true);
+        expect(launchedElsewhere()).toBe(false);
+        window.removeEventListener(RESTORED_EVENT, told);
+    });
+
+    it('goes back to the last screen, not elsewhere, when session restore moves to it', () => {
+        saveState('/folder-1/note-1', 1200);
+        installResumeRestore();
+        history.replaceState(null, '', '/folder-1/note-1');
+        flushFrames();
+        expect(launchedElsewhere()).toBe(false);
+    });
+
+    it('tells the page itself too', () => {
+        const restored = vi.fn();
+        window.addEventListener(RESTORED_EVENT, restored, { once: true });
+        installResumeRestore();
+        render();
+        flushFrames();
+        expect(restored).not.toHaveBeenCalled();
+        sessionRestoreDone();
+        flushFrames();
+        expect(restored).toHaveBeenCalledOnce();
+        expect(window.__JOURNAL_RESTORED__).toBe(true);
     });
 });
 

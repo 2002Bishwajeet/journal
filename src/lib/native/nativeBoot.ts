@@ -3,6 +3,7 @@ import { installSealedStorage, installSecureStorage } from './secureStorage';
 import { removePlaintextLeftovers } from './plaintextLeftovers';
 import { installCloseFlush } from './closeFlush';
 import { usesEncryptedDatabase } from '@/lib/db/databaseKey';
+import { nativePlatform } from '@/lib/native';
 
 /**
  * The native app's boot before it renders (#1429): the Homebase sign-in from the OS keychain,
@@ -18,6 +19,9 @@ export async function prepareNativeBoot(showBootError: () => void): Promise<bool
         console.error('[boot] Could not read the sign-in from the keychain:', err);
         reportBootError(err instanceof Error ? err : new Error(`Couldn't read the sign-in from the system keychain: ${String(err)}`));
         return false;
+    } finally {
+        // Not awaited: it brings the database module, which the first render doesn't wait for.
+        if (nativePlatform() === 'ios') void import('./lastScreen').then(({ watchLastScreen }) => watchLastScreen());
     }
     // Android with encryption off (#1435) keeps the sign-in in the keychain, the rest plain.
     if (!usesEncryptedDatabase()) return true;

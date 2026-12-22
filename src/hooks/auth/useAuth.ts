@@ -14,6 +14,7 @@ import { forgetZkKeys } from '@/lib/homebase/zk';
 import { clearReminders } from '@/lib/native/reminders';
 import { emitBridgePurge } from '@/lib/native/bridge';
 import { clearUserActivity } from '@/lib/native/userActivity';
+import { nativePlatform } from '@/lib/native';
 import { SESSION_STORAGE_KEY, TABS_STORAGE_KEY, RECENT_NOTES_KEY, RECENT_SEARCHES_KEY, OWNER_PHOTO_KEY, BOOT_STARTS_KEY } from '@/lib/storage';
 import { discardResumeState } from '@/lib/resumeRestore';
 import { discardAllUnsavedEdits } from '@/lib/yjs/unsavedEdits';
@@ -92,6 +93,7 @@ export function useAuth() {
      */
     const logout = useCallback(async (): Promise<void> => {
         const client = getDotYouClient();
+        if (nativePlatform() === 'ios') (await import('@/lib/native/lastScreen')).forgetLastScreen();
         await forgetZkKeys().catch((err: unknown) => console.warn('[logout] Failed to clear the ZK keys:', err));
         await clearReminders();
         await emitBridgePurge('sign-out');

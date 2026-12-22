@@ -42,6 +42,11 @@ export function isFolderOpen(folderId: string): boolean {
     return opened.has(folderId);
 }
 
+/** Whether any locked note or folder is open right now. */
+export function anyNoteOpen(): boolean {
+    return opened.size > 0;
+}
+
 /** Closes every note and folder that was unlocked. */
 export function relockNotes(): void {
     if (opened.size === 0) return;

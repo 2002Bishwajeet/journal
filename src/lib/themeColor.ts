@@ -11,7 +11,6 @@ import { nativePlatform } from '@/lib/native';
 declare global {
     interface Window {
         JournalSystemBars?: { postMessage(color: string): void };
-        __TAURI_INTERNALS__?: { invoke(command: string, args: object): Promise<unknown> };
     }
 }
 

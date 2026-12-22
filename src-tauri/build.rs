@@ -41,6 +41,13 @@ fn main() {
         tauri_build::InlinedPlugin::new()
             .commands(&["append_diagnostic"])
             .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands),
+    )
+    // The picture of the last screen on iOS (last_screen.rs, #1654), granted in capabilities/mobile.json.
+    .plugin(
+        "journal-last-screen",
+        tauri_build::InlinedPlugin::new()
+            .commands(&["keep"])
+            .default_permission(tauri_build::DefaultPermissionRule::AllowAllCommands),
     );
     let mut names = Vec::new();
     if Path::new("../native/rust/mod.rs").exists() {

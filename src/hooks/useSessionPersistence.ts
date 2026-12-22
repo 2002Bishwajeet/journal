@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { getAppState, getSearchIndexEntry } from '@/lib/db';
 import { e2eSwitches } from '@/lib/e2e/switches';
 import { SESSION_STORAGE_KEY, readJson, writeJson } from '@/lib/storage';
+import { sessionRestoreDone } from '@/lib/resumeRestore';
 
 interface SessionState {
     lastNoteId: string | null;
@@ -116,6 +117,7 @@ export function useSessionPersistence(): void {
                 console.error('Failed to restore session:', error);
                 hasRestoredRef.current = true;
             }
+            sessionRestoreDone();
         };
 
         // Small delay to let the app initialize

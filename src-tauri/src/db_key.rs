@@ -274,6 +274,26 @@ fn unlock(state: &KeyState, window: isize) -> Result<DatabaseKey, String> {
     Ok(key)
 }
 
+/// The key for the picture of the last screen (last_screen.rs, #1654), read before the page asks
+/// for it: never a prompt and never a new key. `None` when no picture may exist here: with the
+/// app lock on, and while nobody is signed in.
+#[cfg(any(target_os = "ios", test))]
+fn key_without_asking(state: &KeyState) -> Option<Vec<u8>> {
+    if state.files.lock.exists() {
+        return None;
+    }
+    match read_secrets(state.secrets.lock().unwrap().as_ref()) {
+        Ok(AuthSecrets::Secrets(secrets)) if secrets.contains_key(SIGN_IN_KEYS[0]) => {}
+        _ => return None,
+    }
+    state.keychain.get().ok().flatten()
+}
+
+#[cfg(target_os = "ios")]
+pub fn last_screen_key<R: Runtime>(app: &AppHandle<R>) -> Option<Vec<u8>> {
+    key_without_asking(&app.state::<KeyState>())
+}
+
 /// Async, so a keychain or biometric prompt never blocks the main thread.
 #[tauri::command]
 async fn database_key<R: Runtime>(
@@ -956,6 +976,35 @@ mod tests {
         let auth = std::sync::Arc::new(MockAuth::answering(Err(Refusal::Failed)));
         let state = state(&scratch, keychain, auth.clone());
         key_of(unlock(&state, 0).unwrap());
+        assert_eq!(auth.prompts.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn the_last_screens_key_is_read_without_a_prompt_and_never_with_the_lock_on_or_signed_out() {
+        let scratch = Scratch::new();
+        let keychain = std::sync::Arc::new(MockKeychain::default());
+        let auth = std::sync::Arc::new(MockAuth::answering(Ok(())));
+        let state = state(&scratch, keychain.clone(), auth.clone());
+
+        *keychain.entry.lock().unwrap() = Some(vec![7; KEY_LEN]);
+        assert_eq!(key_without_asking(&state), None, "signed out");
+        write_secret(
+            state.secrets.lock().unwrap().as_ref(),
+            "APSS".into(),
+            Some("secret".into()),
+        )
+        .unwrap();
+        assert_eq!(key_without_asking(&state), Some(vec![7; KEY_LEN]));
+
+        let reads = keychain.reads.load(Ordering::SeqCst);
+        write_file(&state.files.lock, b"").unwrap();
+        assert_eq!(key_without_asking(&state), None, "app lock on");
+        assert_eq!(keychain.reads.load(Ordering::SeqCst), reads);
+        fs::remove_file(&state.files.lock).unwrap();
+
+        *keychain.entry.lock().unwrap() = None;
+        assert_eq!(key_without_asking(&state), None, "no key yet");
+        assert_eq!(keychain.writes.load(Ordering::SeqCst), 0);
         assert_eq!(auth.prompts.load(Ordering::SeqCst), 0);
     }
 

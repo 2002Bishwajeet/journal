@@ -134,7 +134,8 @@ export default function TipTapEditor({
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-full">
+      // `data-note-loading`: resumeRestore.ts waits for the note itself
+      <div data-note-loading className="flex items-center justify-center h-full">
         <div className="animate-pulse text-gray-400">Loading document...</div>
       </div>
     );

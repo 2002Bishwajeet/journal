@@ -96,7 +96,11 @@ mod recovery {
     /// Set by the app once it has rendered (src/lib/resumeRestore.ts). Not
     /// `__JOURNAL_NATIVE__`: the initialization script also runs in the empty
     /// page a new content process starts with.
-    const PAGE_IS_THERE: &str = "window.__JOURNAL_RESTORED__ === true";
+    const PAGE_IS_BACK: &str = "window.__JOURNAL_RESTORED__ === true";
+
+    /// Also true for a launch that is still on its way after a while.
+    #[cfg(target_os = "ios")]
+    const PAGE_IS_THERE: &str = "window.__JOURNAL_RESTORED__ !== undefined";
 
     /// Tells the page it was loaded again (src/lib/reloadReason.ts).
     const REPORT_RELOAD: &str = "window.__JOURNAL_RELOADED__?.('content-process-terminated')";
@@ -167,8 +171,15 @@ mod recovery {
             return;
         }
         let _ = webview.with_webview(|platform| LAST_URL.keep(platform_url(&platform)));
-        #[cfg(any(target_os = "ios", target_os = "macos"))]
-        let _ = webview.with_webview(|platform| unsafe { apple::take_snapshot(&platform) });
+        #[cfg(target_os = "ios")]
+        {
+            let app = webview.app_handle().clone();
+            let _ = webview.with_webview(move |platform| unsafe {
+                apple::take_snapshot(&platform, crate::last_screen::saver(app, &platform))
+            });
+        }
+        #[cfg(target_os = "macos")]
+        let _ = webview.with_webview(|platform| unsafe { apple::take_snapshot(&platform, |_| {}) });
     }
 
     /// After a resume: keeps the page if it is still there, recovers it if not.
@@ -221,10 +232,10 @@ mod recovery {
     /// Waits for the page to say it is back. On desktop the page may load
     /// behind a window that stays hidden for hours, where it doesn't render:
     /// the time starts once the window has the focus.
-    fn wait_until_restored<R: Runtime>(webview: &WebviewWindow<R>) -> bool {
+    pub fn wait_until_restored<R: Runtime>(webview: &WebviewWindow<R>) -> bool {
         let mut deadline = Instant::now() + RESTORE_TIMEOUT;
         loop {
-            if answers(webview, PAGE_IS_THERE, Duration::from_secs(1)) {
+            if answers(webview, PAGE_IS_BACK, Duration::from_secs(1)) {
                 return true;
             }
             #[cfg(desktop)]
@@ -268,7 +279,7 @@ mod recovery {
 
     /// The URL of the page in `platform`. `with_webview` runs this on the main
     /// thread.
-    fn platform_url(platform: &PlatformWebview) -> Option<Url> {
+    pub fn platform_url(platform: &PlatformWebview) -> Option<Url> {
         #[cfg(any(target_os = "ios", target_os = "macos"))]
         let text = unsafe { apple::page_url(platform.inner().cast()) };
         #[cfg(target_os = "linux")]
@@ -314,14 +325,19 @@ mod recovery {
         /// Keeps a picture of the page in an image view, ready to cover the web
         /// view. A copy of the pixels: `snapshotViewAfterScreenUpdates:` shows the
         /// content process's live layers, which go blank with the process.
+        /// `taken` gets the image too.
         ///
         /// # Safety
         /// Runs on the main thread.
-        pub unsafe fn take_snapshot(platform: &PlatformWebview) {
-            let done = block2::RcBlock::new(|image: *mut AnyObject, _error: *mut AnyObject| {
+        pub unsafe fn take_snapshot(
+            platform: &PlatformWebview,
+            taken: impl Fn(&AnyObject) + 'static,
+        ) {
+            let done = block2::RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
                 let Some(image) = (unsafe { image.as_ref() }) else {
                     return;
                 };
+                taken(image);
                 // WebKit calls this on the main thread. The view's frame is the
                 // image's size, which is the web view's bounds.
                 #[cfg(target_os = "ios")]

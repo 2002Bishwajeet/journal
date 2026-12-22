@@ -13,12 +13,14 @@ const mocks = vi.hoisted(() => ({
     getAppState: vi.fn<(key: string) => Promise<unknown>>(async () => null),
     getSearchIndexEntry: vi.fn<(docId: string) => Promise<unknown>>(async () => null),
     navigate: vi.fn(),
+    sessionRestoreDone: vi.fn(),
     location: { pathname: '/', search: '' } as { pathname: string; search: string },
 }));
 vi.mock('@/lib/db', () => ({
     getAppState: mocks.getAppState,
     getSearchIndexEntry: mocks.getSearchIndexEntry,
 }));
+vi.mock('@/lib/resumeRestore', () => ({ sessionRestoreDone: mocks.sessionRestoreDone }));
 vi.mock('react-router-dom', () => ({
     useLocation: () => mocks.location,
     useNavigate: () => mocks.navigate,
@@ -165,6 +167,41 @@ describe('useSessionPersistence', () => {
             expect(mocks.navigate).toHaveBeenCalledWith('/f1/n1', { replace: true });
 
             await s.unmount();
+        });
+
+        it('says the restore is done once it has moved, not while the database is still opening (#1654)', async () => {
+            let resolveEntry: (value: unknown) => void = () => { };
+            mocks.getSearchIndexEntry.mockImplementation(
+                () => new Promise((resolve) => { resolveEntry = resolve; }),
+            );
+            const s = await mountSession();
+            await s.settle(200);
+            expect(mocks.getSearchIndexEntry).toHaveBeenCalledWith('n1');
+            expect(mocks.sessionRestoreDone).not.toHaveBeenCalled();
+
+            resolveEntry({ docId: 'n1', metadata: { archivalStatus: 0 } });
+            await s.settle(50);
+            expect(mocks.navigate).toHaveBeenCalledWith('/f1/n1', { replace: true });
+            expect(mocks.sessionRestoreDone).toHaveBeenCalledOnce();
+
+            await s.unmount();
+        });
+
+        it('says the restore is done when there is nothing to go back to, and when it fails (#1654)', async () => {
+            localStorage.clear();
+            const nothing = await mountSession();
+            await nothing.settle(200);
+            expect(mocks.navigate).not.toHaveBeenCalled();
+            expect(mocks.sessionRestoreDone).toHaveBeenCalledOnce();
+            await nothing.unmount();
+
+            const error = vi.spyOn(console, 'error').mockImplementation(() => { });
+            mocks.getAppState.mockRejectedValue(new Error('the database is gone'));
+            const failed = await mountSession();
+            await failed.settle(200);
+            expect(mocks.sessionRestoreDone).toHaveBeenCalledTimes(2);
+            await failed.unmount();
+            error.mockRestore();
         });
 
         it('does not pull the user back when they navigate while the restore is pending', async () => {
