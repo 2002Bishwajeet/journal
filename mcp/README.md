@@ -20,15 +20,15 @@ in what agents write there.
 Then run `/mcp` to reconnect `journal`, and grant folders in **Journal → Settings → Agent access**.
 The plugin runs `npx -y journal-mcp@latest`, so restarting the client picks up each new release; no checkout needed.
 
-### Journal by default (optional skill)
+### The journal-writing skill (optional)
 
 Connecting Journal doesn't change where an agent writes. If you want reports, plans, explainers,
 dashboards and decisions to go to Journal without asking each time, also install the
-`journal-default` skill. It needs a connected Journal server, and removing it turns this off.
+`journal-writing` skill. It needs a connected Journal server, and removing it turns this off.
 
-- Claude Code: `/plugin install journal-default@journal`
-- Other agents that read skills: `npx skills add 2002Bishwajeet/journal --skill journal-default`
-- claude.ai and Claude Desktop: zip [`plugins/journal-default/skills/journal-default`](../plugins/journal-default/skills/journal-default)
+- Claude Code: `/plugin install journal-writing@journal`
+- Other agents that read skills: `npx skills add 2002Bishwajeet/journal --skill journal-writing`
+- claude.ai and Claude Desktop: zip [`plugins/journal-writing/skills/journal-writing`](../plugins/journal-writing/skills/journal-writing)
   and upload it as a skill.
 
 For a decision, the agent writes a note with a block to answer in, and reads your answer once you
@@ -305,7 +305,7 @@ instructions give agents a short summary that sends them there for a new note, a
 or an image.
 
 An agent writes to Journal only when you ask. To make Journal its default place for reports
-and decisions, install the `journal-default` skill (below). Claude Code cuts a server's
+and decisions, install the `journal-writing` skill (below). Claude Code cuts a server's
 instructions off at 4,096 characters, so the tests hold them under that.
 
 In the app itself, pasting bare markup or a fenced block into an empty line of a note

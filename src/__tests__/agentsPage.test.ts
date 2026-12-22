@@ -268,7 +268,7 @@ describe('connecting online (#1512)', () => {
         expect(market.plugins.map((p: { name: string; source: string }) => [p.name, p.source])).toEqual([
             ['journal', './plugins/journal'],
             ['journal-online', './plugins/journal-online'],
-            ['journal-default', './plugins/journal-default'],
+            ['journal-writing', './plugins/journal-writing'],
         ]);
         expect(JSON.parse(read('plugins/journal-online/.mcp.json'))).toEqual({ mcpServers: { journal: { type: 'http', url: URL } } });
         expect(JSON.parse(read('plugins/journal-online/.claude-plugin/plugin.json')).name).toBe('journal-online');
@@ -282,16 +282,16 @@ describe('connecting online (#1512)', () => {
         expect(skill).toContain('get_authoring_guide');
     });
 
-    it('makes Journal the default only through the journal-default skill, which has no server of its own (#1626)', () => {
+    it('makes Journal the default only through the journal-writing skill, which has no server of its own (#1626)', () => {
         const descriptionOf = (skill: string) => /^description: (.+)$/m.exec(skill)![1];
-        const byDefault = read('plugins/journal-default/skills/journal-default/SKILL.md');
-        expect(byDefault).toMatch(/^---\nname: journal-default\ndescription: .+\n---\n/);
+        const byDefault = read('plugins/journal-writing/skills/journal-writing/SKILL.md');
+        expect(byDefault).toMatch(/^---\nname: journal-writing\ndescription: .+\n---\n/);
         for (const trigger of ["even when they don't name Journal", 'report', 'plan', 'explainer', 'dashboard', 'decide between options']) {
             expect(descriptionOf(byDefault)).toContain(trigger);
         }
         expect(byDefault).toContain('Their choice always wins');
         expect(byDefault).toContain('Never share or publish a note unless your user asks.');
-        expect(existsSync(resolve(import.meta.dirname, '../../plugins/journal-default/.mcp.json'))).toBe(false);
+        expect(existsSync(resolve(import.meta.dirname, '../../plugins/journal-writing/.mcp.json'))).toBe(false);
 
         const notes = read('plugins/journal/skills/journal-notes/SKILL.md');
         expect(descriptionOf(notes)).toMatch(/in Journal with the journal MCP tools \([\w, ]+\)\.$/);

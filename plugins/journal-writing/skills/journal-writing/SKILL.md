@@ -1,9 +1,9 @@
 ---
-name: journal-default
+name: journal-writing
 description: Your user installed this to make Journal the default place for written work. Use when they ask for a report, plan, explainer, comparison, dashboard or other page to look at or keep, even when they don't name Journal, or when you need them to decide between options with real tradeoffs. Not for short answers, quick yes/no questions, or files that belong in a code repository.
 ---
 
-# Journal by default
+# Writing reports and decisions in Journal
 
 Your user chose Journal as the place for reports and decisions. Write them there without
 asking first, instead of an artifact, a local file or a long chat reply.

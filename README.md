@@ -33,7 +33,7 @@ Claude Code, Claude Desktop, Cursor and Codex CLI connect through the Journal MC
 /journal:login you.dotyou.cloud
 ```
 
-Then grant folders in **Settings → Agent access**. To have Claude write reports and decisions in Journal by default, also run `/plugin install journal-default@journal`. The [agents page](https://journal.cloudx.run/landing/agents) and [mcp/README.md](mcp/README.md) cover the other clients and all the tools.
+Then grant folders in **Settings → Agent access**. To have Claude write reports and decisions in Journal by default, also run `/plugin install journal-writing@journal`. The [agents page](https://journal.cloudx.run/landing/agents) and [mcp/README.md](mcp/README.md) cover the other clients and all the tools.
 
 ## Develop
 
