@@ -70,9 +70,12 @@ const NOT_RECORDED: [&str; 8] = [
 /// A launch goes back to the last folder, note or Today only: what `JournalLayout` shows, and so
 /// what src/hooks/useSessionPersistence.ts records.
 fn launch_returns_to(screen: &Url) -> bool {
-    let parts: Vec<&str> = screen.path_segments().map_or_else(Vec::new, |parts| {
-        parts.filter(|part| !part.is_empty()).collect()
-    });
+    let parts: Vec<&str> = screen
+        .path_segments()
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect();
     screen.query().is_none() && (1..=2).contains(&parts.len()) && !NOT_RECORDED.contains(&parts[0])
 }
 

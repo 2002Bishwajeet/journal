@@ -68,7 +68,6 @@ export function useSessionPersistence(): void {
     // Restore last viewed note on initial app load
     useEffect(() => {
         if (hasRestoredRef.current) return;
-        // No restore for this launch: installResumeRestore must stop waiting for one.
         const skipRestore = () => {
             hasRestoredRef.current = true;
             sessionRestoreDone();
