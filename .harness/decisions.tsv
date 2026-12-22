@@ -12,3 +12,5 @@ ts	phase	decision	why	evidence	result
 2026-12-23T03:07:24+05:30	unit	CI (lint, test, typecheck) passes		actions run 51169036905 at 538dda30	ok
 2026-12-23T03:07:24+05:30	fix	the bridge check also runs after a failed share step	the WebDriver session died in the Photos step of the share check, so the bridge check never started	actions run 51169258459	rerun pending
 2026-12-23T03:35:45+05:30	unit	edit, leave, action and signal pass in the Simulator	hide and sign-out failed on a label that matches several elements, now narrowed by type	actions run 51176360158	the three share steps pass too; rerun pending
+2026-12-23T04:11:22+05:30	unit	the whole Simulator proof passes: edit, leave, action, signal, hidden, sign-out	an edit was in snapshot.json 1.1 s after typing; the redacted file has ids and dates only; no files after sign-out	actions run 51182053171 at 3356abbb	ok
+2026-12-23T04:11:22+05:30	note	run ci-gate before dispatching ios-safari.yml for a commit	ci-gate waits on the newest workflow_dispatch run of the commit, whichever workflow it is, so it once waited on the iOS run	actions run 51162554389	the final commit gets its tests.yml run from ci-gate
