@@ -12,10 +12,12 @@
 // JOURNAL_IOS_VERSION, and adds --no-sign for a dry run (build only, no upload).
 // With JOURNAL_IOS_PROFILE (a profile UUID, #1336) the build signs by hand: with
 // the Apple Distribution certificate in the keychain and that installed App Store
-// profile, and no cloud signing.
+// profile, and no cloud signing. JOURNAL_IOS_EXTENSION_PROFILES (#1018) is the same for the
+// premium extensions, as {"<bundle ID>":"<uuid>"}: native:ios:targets leaves out one not in it.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { checkEntitlements } from './ios-entitlements.mjs';
+import { exportOptions } from './ios-export-options.mjs';
 
 const GEN = 'src-tauri/gen/apple';
 const ENTITLEMENTS = 'journal_iOS/journal_iOS.entitlements';
@@ -40,14 +42,14 @@ run('xcodegen', ['generate', '--spec', `${GEN}/project.yml`]);
 // template leaves empty: copy ours back, or Universal Links are gone (#1326).
 cpSync(`src-tauri/ios/${ENTITLEMENTS}`, `${GEN}/${ENTITLEMENTS}`);
 // XcodeGen just dropped any premium extension targets: add them back.
-// The targets script adds its App Group to the entitlements above.
+// The targets script adds its App Group to the entitlements above. It gives the extensions
+// these versions: App Store Connect wants the app's.
+const build = (process.env.JOURNAL_IOS_BUILD_NUMBER ||= execFileSync('git', ['rev-list', '--count', 'HEAD']).toString().trim());
+const version = (process.env.JOURNAL_IOS_VERSION ||= JSON.parse(readFileSync('package.json', 'utf8')).version);
 run('npm', ['run', 'native:ios:targets']);
 checkEntitlements(`${GEN}/${ENTITLEMENTS}`);
 
 if (process.argv.includes('--release')) {
-  const build =
-    process.env.JOURNAL_IOS_BUILD_NUMBER || execFileSync('git', ['rev-list', '--count', 'HEAD']).toString().trim();
-  const version = process.env.JOURNAL_IOS_VERSION;
   const noSign = process.argv.includes('--no-sign');
   const profile = !noSign && process.env.JOURNAL_IOS_PROFILE;
   if (profile) {
@@ -66,33 +68,13 @@ if (process.argv.includes('--release')) {
   // `tauri ios build` adds method, teamID and signingStyle; destination=upload makes
   // the export send the build to App Store Connect instead of writing an IPA. By
   // hand, the export takes its certificate and profile from here.
-  writeFileSync(
-    `${GEN}/ExportOptions.plist`,
-    `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>destination</key>
-  <string>upload</string>${
-    profile
-      ? `
-  <key>signingCertificate</key>
-  <string>Apple Distribution</string>
-  <key>provisioningProfiles</key>
-  <dict>
-    <key>com.biswa.journal</key>
-    <string>${profile}</string>
-  </dict>`
-      : ''
-  }
-</dict>
-</plist>
-`,
-  );
+  // `tauri ios build` signs the archived extensions with their own entitlements before the export.
+  const profiles = profile && { 'com.biswa.journal': profile, ...JSON.parse(process.env.JOURNAL_IOS_EXTENSION_PROFILES || '{}') };
+  writeFileSync(`${GEN}/ExportOptions.plist`, exportOptions(profiles));
   run('npx', [
     'tauri', 'ios', 'build',
     '--export-method', 'app-store-connect',
-    '--config', JSON.stringify({ ...(version && { version }), bundle: { iOS: { bundleVersion: build } } }),
+    '--config', JSON.stringify({ version, bundle: { iOS: { bundleVersion: build } } }),
     ...(noSign ? ['--no-sign'] : []),
   ]);
 }

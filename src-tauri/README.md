@@ -61,6 +61,16 @@ the extension targets in `native/apple/targets.json` and the App Group
 `group.id.biswa.journal` to the app. It's safe to run again, and without
 `native/` it only prints a message.
 
+### iOS extensions
+
+Each extension target has its own App ID, `com.biswa.journal.<bundleIdSuffix>`.
+`ShareExtension` (Share → Journal, #1018) is `com.biswa.journal.share`. Before
+`ios-release.yml` can ship it, register the App ID once at Certificates,
+Identifiers & Profiles → Identifiers → + → App IDs → App: turn on App Groups and
+pick `group.id.biswa.journal` (App Store Connect's API can't pick the group).
+The next release build makes its App Store profile. Without the App ID the build
+goes out without the extension and the run shows a warning.
+
 Check both builds before a PR that touches either side: `npm run build` and
 `cargo test` here, with `native/` checked out and with it moved aside. Public CI
 always builds without it; the private repo's CI builds it inside journal.

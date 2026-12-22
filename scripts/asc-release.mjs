@@ -25,12 +25,15 @@
 //     INVALID ones (a capability added to the App ID since, or a revoked certificate) and an
 //     older "Journal CI App Store" are deleted, and a new "Journal CI App Store" is made. The
 //     profile goes where Xcode looks for one, before Xcode 16 and since.
+//     Each extension in native/apple/targets.json (#1018) gets its own, "Journal CI App Store
+//     <suffix>", for com.biswa.journal.<suffix>: extension_profiles={"<bundle ID>":"<uuid>"}. An
+//     extension with no App ID yet is left out with a warning, and the build ships without it.
 //   profile --mac --certificate <file.pem> --out <file>
 //     The same for the macOS app's Developer ID (MAC_APP_DIRECT) profile, "Journal CI Developer ID",
 //     which desktop-release.yml embeds for Associated Domains (#1342): <file.pem> is the Developer ID
 //     Application certificate the app signs with, and the profile is written to <file>.
 import { createSign, X509Certificate } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +43,8 @@ import { parseArgs } from 'node:util';
 const APP_ID = '6833436628';
 const BASE = 'https://api.appstoreconnect.apple.com';
 const BUNDLE_ID = 'com.biswa.journal';
+/** The iOS extension targets of the premium submodule. */
+const TARGETS = 'native/apple/targets.json';
 export const PROFILE_NAME = 'Journal CI App Store';
 export const MAC_PROFILE_NAME = 'Journal CI Developer ID';
 
@@ -371,16 +376,22 @@ async function submit({ version, build, notesFile }) {
 /** Serial numbers are hex: tools differ in case and leading zeros. */
 const sameSerial = (a, b) => a.replace(/^0+/, '').toUpperCase() === b.replace(/^0+/, '').toUpperCase();
 
-export async function profile({ mac = false, serial, home = homedir(), out }) {
+const bundleIdOf = async (identifier) =>
+  (await all(`/v1/bundleIds?filter[identifier]=${identifier}&limit=200`)).data.find(
+    (b) => b.attributes.identifier === identifier,
+  );
+
+/** `extension`: the bundle ID suffix of an extension in native/apple/targets.json (iOS only). */
+export async function profile({ mac = false, extension, serial, home = homedir(), out }) {
   const kind = PROFILES[mac ? 'mac' : 'ios'];
+  const profileName = extension ? `${kind.name} ${extension}` : kind.name;
+  const bundleId = extension ? `${BUNDLE_ID}.${extension}` : BUNDLE_ID;
   const certificate = (await all(kind.certificates)).data.find((c) => sameSerial(c.attributes.serialNumber, serial));
   if (!certificate) {
     throw new Error(`No ${kind.certificate} on App Store Connect has serial ${serial}: check ${kind.secret}`);
   }
-  const bundle = (await all(`/v1/bundleIds?filter[identifier]=${BUNDLE_ID}&limit=200`)).data.find(
-    (b) => b.attributes.identifier === BUNDLE_ID,
-  );
-  if (!bundle) throw new Error(`No bundle ID ${BUNDLE_ID} on App Store Connect`);
+  const bundle = await bundleIdOf(bundleId);
+  if (!bundle) throw new Error(`No bundle ID ${bundleId} on App Store Connect`);
 
   const profiles = (
     await all(`/v1/profiles?filter[profileType]=${kind.profileType}&include=bundleId,certificates&limit=200`)
@@ -392,16 +403,16 @@ export async function profile({ mac = false, serial, home = homedir(), out }) {
   if (found) log(`Reusing ${kind.label} profile ${found.attributes.name}`);
   else {
     // Profile names are unique, so an older one of ours goes too.
-    for (const p of profiles.filter((p) => p.attributes.profileState === 'INVALID' || p.attributes.name === kind.name)) {
+    for (const p of profiles.filter((p) => p.attributes.profileState === 'INVALID' || p.attributes.name === profileName)) {
       log(`Deleting ${kind.label} profile ${p.attributes.name} (${p.attributes.profileState})`);
       await api('DELETE', `/v1/profiles/${p.id}`);
     }
-    log(`Creating ${kind.label} profile ${kind.name}`);
+    log(`Creating ${kind.label} profile ${profileName}`);
     found = (
       await api('POST', '/v1/profiles', {
         data: {
           type: 'profiles',
-          attributes: { name: kind.name, profileType: kind.profileType },
+          attributes: { name: profileName, profileType: kind.profileType },
           relationships: {
             bundleId: { data: { type: 'bundleIds', id: bundle.id } },
             certificates: { data: [{ type: 'certificates', id: certificate.id }] },
@@ -421,6 +432,22 @@ export async function profile({ mac = false, serial, home = homedir(), out }) {
     }
   }
   return { name, uuid };
+}
+
+/** The App Store profile of each extension target, by bundle ID; one with no App ID is left out. */
+export async function extensionProfiles({ targets, serial, home }) {
+  const profiles = {};
+  for (const { name, bundleIdSuffix } of targets) {
+    const bundleId = `${BUNDLE_ID}.${bundleIdSuffix}`;
+    if (!(await bundleIdOf(bundleId))) {
+      log(
+        `::warning::No App ID ${bundleId}: this build ships without ${name}. Register it with the App Groups capability (src-tauri/README.md)`,
+      );
+      continue;
+    }
+    profiles[bundleId] = (await profile({ extension: bundleIdSuffix, serial, home })).uuid;
+  }
+  return profiles;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -455,6 +482,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const { name, uuid } = await profile({ mac: values.mac, serial, out: values.out });
       console.log(`profile_name=${name}`);
       console.log(`profile_uuid=${uuid}`);
+      if (!values.mac && existsSync(TARGETS)) {
+        const targets = JSON.parse(readFileSync(TARGETS, 'utf8'));
+        console.log(`extension_profiles=${JSON.stringify(await extensionProfiles({ targets, serial }))}`);
+      }
     } else {
       console.error('usage: asc-release.mjs versions|submit|profile [options] (see the header)');
       process.exit(2);

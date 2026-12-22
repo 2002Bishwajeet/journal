@@ -87,6 +87,7 @@ import { useAppLockGate, useLockWhenHidden } from "@/hooks/useAppLock";
 import { useUserActivity } from "@/hooks/useUserActivity";
 import { useDockMenu } from "@/hooks/useDockMenu";
 import { useMacServices } from "@/hooks/useMacServices";
+import { useShareExtension } from "@/hooks/useShareExtension";
 import { NO_LICENSE } from "@/lib/native/bridge";
 import { toast } from "sonner";
 import { prefetchEditorPage } from "@/pages/EditorPage.lazy";
@@ -108,6 +109,7 @@ export default function JournalLayout() {
   useNativeBridge(NO_LICENSE);
   useLockWhenHidden();
   useMacServices();
+  useShareExtension();
   const whatsNew = useAutoWhatsNew();
 
   // Warm the lazy editor chunk once the shell is idle. Desktop with restored

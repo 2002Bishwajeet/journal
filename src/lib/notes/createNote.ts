@@ -7,6 +7,7 @@ import {
     isFolderPublic,
 } from '@/lib/db';
 import { getNewId } from '@/lib/utils';
+import { queuePendingImage } from '@/lib/images/pendingImages';
 import { extractPreviewTextFromYjs } from '@/lib/yjs-utils';
 import { loadLocalYDoc } from '@/lib/yjs/loadDoc';
 import { DATE_TOKEN, pushContentBlocks, substituteDateTokens } from '@/lib/yjs/noteContent';
@@ -34,17 +35,18 @@ export interface CreateNoteWithContentParams {
  * queue it for sync.
  */
 async function persistNewNote({
+    docId = formatGuidId<string>(getNewId()),
     title,
     folderId,
     tags = [],
     updateBlob,
 }: {
+    docId?: string;
     title: string;
     folderId: string;
     tags?: string[];
     updateBlob: Uint8Array;
 }): Promise<CreateNoteResult> {
-    const docId = formatGuidId(getNewId());
     const now = new Date().toISOString();
 
     const metadata: DocumentMetadata = {
@@ -95,6 +97,35 @@ export async function createNoteWithContentInDb({
     const updateBlob = Y.encodeStateAsUpdate(ydoc);
     ydoc.destroy();
     return persistNewNote({ title, folderId, tags, updateBlob });
+}
+
+/**
+ * Create a note from something shared to the app (#1018): the content as above, then its
+ * images, each queued as an upload of the note. `images` are already ingested. The caller
+ * picks `docId`, so a retry writes the same note.
+ */
+export async function createNoteWithImagesInDb({
+    docId,
+    title,
+    content,
+    folderId,
+    images,
+}: CreateNoteWithContentParams & { docId: string; images: File[] }): Promise<CreateNoteResult> {
+    const ydoc = new Y.Doc();
+    const fragment = ydoc.getXmlFragment('prosemirror');
+    if (content || images.length === 0) pushContentBlocks(fragment, content);
+    for (const file of images) {
+        const { src, pendingId } = await queuePendingImage(file, docId);
+        const image = new Y.XmlElement('image');
+        image.setAttribute('src', src);
+        image.setAttribute('data-pending-id', pendingId);
+        const paragraph = new Y.XmlElement('paragraph');
+        paragraph.push([image]);
+        fragment.push([paragraph]);
+    }
+    const updateBlob = Y.encodeStateAsUpdate(ydoc);
+    ydoc.destroy();
+    return persistNewNote({ docId, title, folderId, updateBlob });
 }
 
 /**

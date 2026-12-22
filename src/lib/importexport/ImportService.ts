@@ -1,7 +1,8 @@
 import JSZip, { type JSZipObject } from 'jszip';
 import { getNewId } from '@/lib/utils';
-import { saveDocumentUpdate, upsertSearchIndex, createFolder, getAllFolders, savePendingImageUpload, upsertSyncRecord, checkpoint } from '@/lib/db/queries';
+import { saveDocumentUpdate, upsertSearchIndex, createFolder, getAllFolders, upsertSyncRecord, checkpoint } from '@/lib/db/queries';
 import { prepareImageForUpload } from '@/lib/images/imageIngest';
+import { MAX_IMAGE_BYTES, queuePendingImage } from '@/lib/images/pendingImages';
 import { formatGuidId } from '@homebase-id/js-lib/helpers';
 import { MAIN_FOLDER_ID } from '@/lib/homebase';
 import { newNoteShareFields } from '@/lib/share/sharedFolder';
@@ -183,9 +184,6 @@ const MD_IMAGE = /!\[([^\]]*)\]\(\s*(<[^>]*>|[^)]*?)(\s+"[^"]*")?\s*\)/g;
 const HTML_IMAGE = /<img\s[^>]*?\bsrc="([^"]*)"[^>]*>/g;
 const unescapeAttr = (v: string) => v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
-// FileHandler's paste/drop limit
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-
 /** Ingests and queues one image as the paste/drop path does; null if it can't be used. */
 async function queueImage(entry: JSZipObject | undefined, docId: string): Promise<{ src: string; pendingId: string } | null> {
     const type = entry && IMAGE_TYPES[entry.name.split('.').pop()!.toLowerCase()];
@@ -193,17 +191,7 @@ async function queueImage(entry: JSZipObject | undefined, docId: string): Promis
     try {
         const file = await prepareImageForUpload(new File([await entry.async('blob')], entry.name, { type }));
         if (file.size > MAX_IMAGE_BYTES) return null;
-        const pendingId = getNewId();
-        await savePendingImageUpload({
-            id: pendingId,
-            noteDocId: docId,
-            blobData: new Uint8Array(await file.arrayBuffer()),
-            contentType: file.type,
-            status: 'pending',
-            retryCount: 0,
-            createdAt: new Date().toISOString(),
-        });
-        return { src: URL.createObjectURL(file), pendingId };
+        return await queuePendingImage(file, docId);
     } catch (error) {
         console.warn(`Could not import image ${entry.name}:`, error);
         return null;
