@@ -83,6 +83,9 @@ npm run test:watch # vitest watch mode
 - Pages only compose components; logic goes in hooks (`src/hooks/`)
 - Dynamic `import()` for heavy modules (WebLLM, ImportService, ExportService)
 - No `useCallback`/`useMemo` without profiling evidence
+- Run the tests for what you changed, once. Run the full suite once at the end (in harness runs, CI does that).
+- Don't benchmark or re-run passing tests unless asked. For risky changes (migrations, sync, encryption) or bugs that are hard to reproduce, check as much as you need.
+- Think independently: check another agent's claim against the code before acting on it.
 - Run `/simplify` on every change before opening or merging its PR, including fix-agent and one-off PRs. It cuts code drastically. Commit first, then check the diff afterwards: simplify reviewers can re-commit.
 
 ## Agent harness (Ergane)

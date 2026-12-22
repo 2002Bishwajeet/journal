@@ -104,7 +104,7 @@ skills        = ["testing-strategy"]                              # installed pe
 # ui_notes      = ""                                                # how UI work is verified
 # default_area  = ""
 # models = { S = "sonnet", M = "opus", L = "opus", small = "sonnet", oracle = "opus" }   # small: cheap stages (repro check, ID matcher, brief, conflict resolver); oracle: rules on stalled blockers
-# effort = { S = "medium", M = "high", L = "xhigh" }
+effort = { S = "medium", M = "medium", L = "xhigh" }   # M was high (the default); compare fix rounds and tokens per merge with bin/metrics.mjs
 # skip_stages = { S = ["simplify"] }   # stages to skip: "brief", "simplify", "review"; a table by Size, or a list (["simplify"]) for every size (ablation: docs/ABLATION.md)
 [agent.area_skills]                                                # installed per machine (~/.claude/skills), never committed
 "^(src|site)" = ["web-design-guidelines", "accessibility"]
