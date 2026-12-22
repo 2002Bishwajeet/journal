@@ -52,6 +52,8 @@ tauri-plugin-export = { path = "plugins/export" }
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 # Auto-update from the GitHub release's latest.json (update_loop in lib.rs).
 tauri-plugin-updater = "2"
+# Compares the running version with latest.json's securityFloor (lib.rs). The updater's own.
+semver = "1"
 # Time limits on the update check and the license call (update in lib.rs, #1594). Already in the
 # tree through tauri.
 tokio = { version = "1", features = ["time"] }

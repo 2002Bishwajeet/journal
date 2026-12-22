@@ -760,9 +760,9 @@ async fn update(
         return Ok(Checked::UpToDate);
     };
     // A license key's updates cover the releases up to its updatesUntil (#1316), as the
-    // billing Worker confirms it, and every security release. A skipped one isn't
+    // billing Worker confirms it, and every security fix. A skipped one isn't
     // downloaded; the web view tells the user about it once.
-    let security = is_security_release(&update.raw_json);
+    let security = is_security_update(&update.raw_json, &app.package_info().version);
     let until = if security {
         None
     } else {
@@ -888,18 +888,24 @@ fn app_bundle(exe: &std::path::Path) -> Option<&std::path::Path> {
         .then_some(bundle)
 }
 
-/// Whether latest.json marks the release as a security release (`"security": true`, set by
-/// desktop-release.yml). The field isn't signed, which is fine: it can only make the updater
-/// install, and `download()` still checks the bundle's signature.
+/// Whether the update in latest.json carries a security fix the `running` version lacks: the
+/// release is one (`"security": true`), or `running` is below `"securityFloor"`, the newest
+/// security release's version (#1332). desktop-release.yml sets both. They aren't signed, which
+/// is fine: they can only make the updater install, and `download()` still checks the bundle's
+/// signature.
 #[cfg(desktop)]
-fn is_security_release(manifest: &serde_json::Value) -> bool {
+fn is_security_update(manifest: &serde_json::Value, running: &semver::Version) -> bool {
     manifest.get("security") == Some(&serde_json::Value::Bool(true))
+        || manifest
+            .get("securityFloor")
+            .and_then(|floor| semver::Version::parse(floor.as_str()?).ok())
+            .is_some_and(|floor| *running < floor)
 }
 
 /// Whether to install a release published at `pub_date` (latest.json) for a license key whose
 /// updates end at `updates_until` (#1316): on or before that date it is covered. A security
-/// release, no key (the trial, the read-only app, the public build) and an unknown date
-/// install, so a bad manifest or license never keeps anyone on an old build.
+/// update (`is_security_update`), no key (the trial, the read-only app, the public build) and
+/// an unknown date install, so a bad manifest or license never keeps anyone on an old build.
 #[cfg(desktop)]
 fn should_install(
     pub_date: Option<time::OffsetDateTime>,
@@ -1303,12 +1309,30 @@ mod tests {
         let manifest = |extra: serde_json::Value| {
             let mut m = serde_json::json!({ "version": "2.70.0", "pub_date": "2027-12-01T00:00:00Z", "platforms": {} });
             m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-            is_security_release(&m)
+            is_security_update(&m, &semver::Version::new(2, 69, 0))
         };
         assert!(manifest(serde_json::json!({ "security": true })));
         assert!(!manifest(serde_json::json!({})));
         assert!(!manifest(serde_json::json!({ "security": false })));
         assert!(!manifest(serde_json::json!({ "security": "true" })));
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn a_version_below_the_security_floor_installs_after_the_updates_end() {
+        let after = |running: &str, floor: serde_json::Value| {
+            let manifest = serde_json::json!({ "version": "2.101.0", "securityFloor": floor });
+            let security = is_security_update(&manifest, &running.parse().unwrap());
+            let at = |unix| time::OffsetDateTime::from_unix_timestamp(unix).ok();
+            should_install(at(1), at(0), security)
+        };
+        assert!(after("2.69.0", "2.70.0".into()), "below");
+        assert!(after("2.99.0", "2.100.0".into()), "compared as versions, not text");
+        assert!(!after("2.70.0", "2.70.0".into()), "the floor has the fix");
+        assert!(!after("2.71.0", "2.70.0".into()), "above");
+        assert!(!after("2.69.0", serde_json::Value::Null), "no floor");
+        assert!(!after("2.69.0", "soon".into()), "unreadable floor");
+        assert!(!after("2.69.0", 2.into()), "not a string");
     }
 
     #[cfg(desktop)]
