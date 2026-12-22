@@ -83,11 +83,20 @@ const openPage = async () => {
   await find(`label == 'Share text'`);
 };
 
-await step('page', async () => {
+const sharePage = async () => {
   await openPage();
   await tap(`name == 'ShareButton'`);
   await shareToJournal();
-});
+};
+const extensionRan = () => simctl('spawn', UDID, 'log', 'show', '--last', '3m', '--predicate', 'process == "ShareExtension"').includes('ShareExtension:');
+
+// A new Simulator can queue the extension's first launch and never start its process. Only then share
+// again: a failure of the extension itself still fails the step.
+await step('page', () => sharePage().catch((error: Error) => {
+  if (extensionRan()) throw error;
+  console.log(`::warning::page: iOS did not start the extension (${error.message}), sharing again`);
+  return sharePage();
+}));
 await step('text', async () => {
   await openPage();
   await tap(`label == 'Share text'`);
