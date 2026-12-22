@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { CONNECT_TOOL } from './createServer';
 import { firstSentence, serverTools } from './npmReadme';
 
 // The Claude Desktop extension (#1457): a .mcpb bundle (https://github.com/anthropics/mcpb, MANIFEST.md) of the built
@@ -44,7 +45,7 @@ export function mcpbManifest(version: string, tools: Tool[]) {
                 env: { JOURNAL_MCP_IDENTITY: '${user_config.identity}' },
             },
         },
-        tools: tools.map((t) => ({ name: t.name, description: firstSentence(t.description) })),
+        tools: [...tools, CONNECT_TOOL].map((t) => ({ name: t.name, description: firstSentence(t.description) })),
         user_config: {
             identity: {
                 type: 'string',

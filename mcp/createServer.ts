@@ -71,6 +71,13 @@ export const SERVER_INFO = { name: 'journal-mcp', version: '0.1.0' };
 /** What the server runs on: the drive half of WriteDeps, and the feed for publish_to_feed (absent in tests that don't publish). */
 export type McpDriveDeps = Omit<WriteDeps, 'clientName' | 'loadImage'> & { feed?: FeedDeps };
 
+/** The extension's sign-in tool (#1470), registered only with a first run (mcp/firstRun.ts); mcp/mcpb.ts lists it too. */
+export const CONNECT_TOOL = {
+    name: 'connect_journal',
+    description:
+        'Connect Journal: opens the Homebase sign-in page again and returns its link. Call it when the user says "Connect Journal" or can\'t find the sign-in page.',
+};
+
 /** The tools whose results hold note bodies. */
 const UNTRUSTED_CONTENT_TOOLS = new Set(['get_note', 'search_notes']);
 
@@ -94,12 +101,13 @@ function json(x: unknown, notes: string[] = [], untrusted = false) {
  * in-memory transport with fake deps — no SDK/drive access needed for the real server to
  * be exercised. `clientName` comes from this server's own initialize handshake.
  * `updateNotice` (mcp/updateCheck.ts) ends the instructions when a newer version is out.
- * `source` can be a getter, read on each call: the Desktop Extension's throws until its first login is done (mcp/firstRun.ts).
+ * `source` can be a getter, read on each call: the Desktop Extension's throws until its first login is done (mcp/firstRun.ts),
+ * and its `connect` adds the connect_journal tool.
  * `hosted` is the hosted server's (mcp/hosted/app.ts): an image loader that never reads its own files, create_image_upload
  * (#1506) with descriptions and instructions to match, and run_script's sandbox off its main thread with a lower CPU limit.
  */
 export function createJournalMcpServer(
-    source: McpDriveDeps | (() => McpDriveDeps),
+    source: McpDriveDeps | ((() => McpDriveDeps | Promise<McpDriveDeps>) & { connect?: () => Promise<string> }),
     updateNotice?: string,
     hosted?: {
         loadImage: WriteDeps['loadImage'];
@@ -112,8 +120,8 @@ export function createJournalMcpServer(
     const instructions = updateNotice ? `${modeInstructions}\n\n${updateNotice}` : modeInstructions;
     const server = new McpServer(SERVER_INFO, { instructions });
     const clientName = () => server.server.getClientVersion()?.name ?? '';
-    const bind = () => {
-        const { feed, ...driveDeps } = typeof source === 'function' ? source() : source;
+    const bind = async () => {
+        const { feed, ...driveDeps } = typeof source === 'function' ? await source() : source;
         const deps: WriteDeps = { ...driveDeps, loadImage: hosted?.loadImage ?? loadImage, clientName };
         return { deps, feed };
     };
@@ -128,7 +136,7 @@ export function createJournalMcpServer(
                 annotations: { readOnlyHint: tool.readOnly, destructiveHint: !!tool.destructive },
             },
             async (args: Record<string, unknown>) => {
-                const { data, text, notes } = await tool.execute(bind().deps, args);
+                const { data, text, notes } = await tool.execute((await bind()).deps, args);
                 return text ? { content: [{ type: 'text' as const, text: String(data) }] } : json(data, notes, UNTRUSTED_CONTENT_TOOLS.has(tool.name));
             }
         );
@@ -143,7 +151,7 @@ export function createJournalMcpServer(
             annotations: { readOnlyHint: false, destructiveHint: true },
         },
         async ({ code, dryRun }) => {
-            const { output, error, reads, writes } = await (hosted?.runScript ?? runScript)(bind().deps, code, dryRun);
+            const { output, error, reads, writes } = await (hosted?.runScript ?? runScript)((await bind()).deps, code, dryRun);
             const summary = `${error ? 'The script stopped early; its error ends the output.' : 'The script finished.'} ${reads} reads, ${writes} writes${dryRun ? ' (dry run: none applied)' : ''}.`;
             return { content: [{ type: 'text' as const, text: untrustedContent(output) }, { type: 'text' as const, text: summary }], isError: !!error };
         }
@@ -171,11 +179,24 @@ export function createJournalMcpServer(
             annotations: { readOnlyHint: false, destructiveHint: true },
         },
         async ({ id, summary }) => {
-            const { deps, feed } = bind();
+            const { deps, feed } = await bind();
             if (!feed) throw new Error('publish_to_feed: no feed to publish to');
             return json(await publishToFeed(deps, feed, { id, summary }));
         }
     );
+
+    const connect = typeof source === 'function' ? source.connect : undefined;
+    if (connect) {
+        server.registerTool(
+            CONNECT_TOOL.name,
+            {
+                title: 'Connect Journal',
+                description: CONNECT_TOOL.description,
+                annotations: { readOnlyHint: false, destructiveHint: false },
+            },
+            async () => ({ content: [{ type: 'text' as const, text: await connect() }] })
+        );
+    }
 
     return server;
 }

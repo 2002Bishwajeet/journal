@@ -46,8 +46,10 @@ browser tab that opens. The agents page's **Download for Claude Desktop** button
 Claude Desktop starts the server with that address in `JOURNAL_MCP_IDENTITY`. With a saved login for
 it (from `journal-mcp login` or an earlier run) the server runs as usual. Without one, the server
 connects at once and starts the same browser login as `journal-mcp login` (`mcp/firstRun.ts`),
-saving the credentials to the keychain; until you approve, each tool answers with what to do and the
-approval link. A tool call after a failed or timed-out login starts a new one.
+saving the credentials to the keychain; until you approve, each tool answers with the sign-in link.
+Ask Claude to "Connect Journal" (the extension's `connect_journal` tool) to open the sign-in page again.
+A tool call after a failed or timed-out login starts a new one. If the address doesn't answer or isn't a
+Homebase, fix it in Claude → Settings → Extensions → Journal → Homebase address.
 
 `npm run mcp:mcpb` builds it (`mcp/mcpb.ts`): it stages the server under `mcp/mcpb-build/`, writes the
 manifest (tools listed from the server), installs the keychain module's macOS and Windows builds, then
