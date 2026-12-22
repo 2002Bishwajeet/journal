@@ -1,6 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-22T09:12:11+01:00	start	new branch from origin/main	no earlier branch on origin	a8e8f456	ok
-2026-12-22T09:12:11+01:00	implement	STOP condition does not match	saving depends only on readOnly; an agent author only changes trusted (frame edge, link confirm)	src/components/editor/nodes/CodeBlockNodeView.tsx:88	block saves on agent-created notes
-2026-12-22T09:12:11+01:00	implement	trimmed INSTRUCTIONS while adding the default paragraph	Claude Code cuts server instructions at 4,096 characters; they were about 3,900, so the guide pointers at the end would be lost	https://code.claude.com/docs/en/mcp.md	length test in mcpServer.test.ts and mcpHosted.test.ts
-2026-12-22T09:12:11+01:00	implement	html block with native radios, one storage key 'answer' written on submit	no draft is saved, so a missing submittedAt always means not submitted or not synced	mcp/AUTHORING.md	round trip runs the recipe's own script
-2026-12-22T09:12:11+01:00	implement	unit finished	lint, build and related Vitest files pass locally	/tmp/ergane-journal-1626-build.log	pass
