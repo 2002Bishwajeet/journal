@@ -9,6 +9,7 @@ import type { AdvancedSearchResult, DocumentMetadata } from "@/types";
 import { followKeyboard } from "@/lib/keyboardViewport";
 import { proseOnly, CODE_SEPARATOR } from "@/lib/previewText";
 import { useOverlayHistory } from "@/hooks/useOverlayHistory";
+import { useSaveSearchOnce } from "@/hooks/useSaveSearchOnce";
 import { useSearchModal, isAdvancedResult, type SearchResult, type SearchEntry, type FilterEntry, type FilterButton } from "@/hooks/useSearchModal";
 
 // Phones, and touch screens below the desktop breakpoint, get the full-screen search; a mouse keeps
@@ -28,7 +29,7 @@ interface SearchModalProps {
   /** The query the search opens with (journal://search?q=). */
   initialQuery?: string;
   /** Saves the query for the sidebar (#1646); not set when read-only. */
-  onSaveSearch?: (query: string) => void;
+  onSaveSearch?: (query: string) => Promise<void>;
   savedQueries?: string[];
 }
 
@@ -331,6 +332,8 @@ export default function SearchModal({
   useOverlayHistory(isOpen, handleClose);
   const palette = !useSyncExternalStore(subscribeSheet, () => window.matchMedia(SHEET_QUERY).matches, () => false);
 
+  const saveSearch = useSaveSearchOnce(onSaveSearch, savedQueries);
+
   if (!isOpen) return null;
 
   // Entries are in display order, so a section is a run of equal `section`s.
@@ -347,7 +350,7 @@ export default function SearchModal({
   const saveProps = {
     type: "button",
     "aria-disabled": isSaved,
-    ...keepInputFocus(() => { if (!isSaved) onSaveSearch?.(queryToSave); }),
+    ...keepInputFocus(() => { if (!isSaved) void saveSearch(queryToSave); }),
   } as const;
   const saveLabel = <><Bookmark className={cn("h-3.5 w-3.5", isSaved && "fill-current")} aria-hidden="true" />{isSaved ? "Saved" : "Save search"}</>;
 
