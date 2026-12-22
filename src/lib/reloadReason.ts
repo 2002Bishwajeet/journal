@@ -1,3 +1,4 @@
+import { noteReloadReason } from '@/lib/bootProgress';
 import { LAST_RELOAD_KEY, readJson, writeJson } from '@/lib/storage';
 
 /**
@@ -60,6 +61,10 @@ export function installReloadLog(): void {
     if (last?.reason && typeof last.at === 'number' && !last.logged) {
         console.warn(`[reload] this page follows a reload: ${last.reason} at ${new Date(last.at).toISOString()}`);
         writeJson(LAST_RELOAD_KEY, { ...last, logged: true });
+        noteReloadReason(last.reason);
     }
-    window.__JOURNAL_RELOADED__ = (reason) => record(reason, true);
+    window.__JOURNAL_RELOADED__ = (reason) => {
+        record(reason, true);
+        noteReloadReason(reason);
+    };
 }

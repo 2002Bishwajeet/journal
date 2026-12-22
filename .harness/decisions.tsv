@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-12-22T16:51:39+01:00	start	new branch from origin/main	no earlier branch	05dc6fbc	ok
+2026-12-22T16:51:39+01:00	implement	persist each step to localStorage from markBoot	covers a start that hangs and adds no database write	src/lib/bootProgress.ts	ok
+2026-12-22T16:51:39+01:00	implement	skip share and non-app routes, drop signed-out loads	they never show the app and would read as failed starts	src/components/auth/AuthGuard.tsx	ok
+2026-12-22T16:51:39+01:00	implement	verify.sh, related tests, lint and tsc -b passed	local check before CI	/tmp/ergane-journal-1655-rel.log was red once on a test fixture, fixed	pass

@@ -30,6 +30,7 @@ import { ownerConsoleDriveUrl } from '@/lib/homebase/config';
 import { useDotYouClientContext } from '@/components/auth';
 import { getJournalDriveFixUrl } from '@/hooks/auth/useMissingPermissions';
 import { SHARE_DRIVE_FIX_ATTEMPT_KEY, readString, removeKey, writeString } from '@/lib/storage';
+import { readBootStarts } from '@/lib/bootProgress';
 import { appendLog, getLogSnapshot, subscribeLog } from '@/lib/diagnostics/logBuffer';
 import { buildReport, type StatusRow } from '@/lib/diagnostics/report';
 import { formatRelativeTime } from '@/lib/utils';
@@ -167,6 +168,8 @@ export function useDiagnostics() {
         },
     ];
 
+    const starts = readBootStarts();
+
     const reload = () => setReloadCount((count) => count + 1);
 
     const retryAll = async () => {
@@ -205,7 +208,7 @@ export function useDiagnostics() {
         await refreshPendingCount();
     };
 
-    const reportText = () => buildReport({ status, items: items ?? [], log, includeTitles });
+    const reportText = () => buildReport({ status, items: items ?? [], log, includeTitles, starts });
 
     const copyReport = async () => {
         try {
@@ -246,6 +249,7 @@ export function useDiagnostics() {
             driveOwnerFix && driveOwnedByNoApp(driveFacts) ? getJournalDriveFixUrl(client.getRoot(), window.location.href) : null,
         items,
         log,
+        starts,
         isSyncing: syncStatus === 'syncing',
         isOnline,
         retrying,
