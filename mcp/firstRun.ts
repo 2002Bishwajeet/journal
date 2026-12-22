@@ -85,9 +85,9 @@ export function firstRunDeps(identityInput: string, d: FirstRunDeps) {
         const last = failure;
         const url = await signInLink();
         if (deps) return deps;
-        const why = last
-            ? ` The last sign-in didn't work: ${reason(last)}. If the address is wrong, change it in ${ADDRESS_SETTING}.`
-            : '';
+        let why = '';
+        if (last?.name === 'NotAHomebaseError') why = ` ${explain(last)}`;
+        else if (last) why = ` The last sign-in didn't work: ${reason(last)}. If the address is wrong, change it in ${ADDRESS_SETTING}.`;
         // The space before the full stop keeps it out of the link.
         throw new Error(
             `Journal isn't connected yet. Open this link to sign in: ${url} . Then ask me again.${why} If the sign-in page doesn't show, ask me: "Connect Journal".`

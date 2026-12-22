@@ -201,6 +201,18 @@ describe('Claude Desktop extension first run, the rough spots (#1470)', () => {
         await expect(deps()).rejects.toThrow(message);
         await expect(deps.connect()).rejects.toThrow(message);
     });
+
+    it('a retry after the network returns explains the earlier failure in plain words', async () => {
+        const { d, finishLogin } = fakes(null);
+        const deps = firstRunDeps(IDENTITY, d);
+        finishLogin(Object.assign(new Error(`Not a valid Homebase identity: ${IDENTITY}`), { name: 'NotAHomebaseError' }));
+        await settle();
+
+        await expect(deps()).rejects.toThrow(
+            `Then ask me again. Journal couldn't find a Homebase at ${IDENTITY}: the address doesn't answer, or it isn't a Homebase. ` +
+                'Check it in Claude → Settings → Extensions → Journal → Homebase address. If the sign-in page'
+        );
+    });
 });
 
 describe('Claude Desktop extension manifest (#1457)', () => {
