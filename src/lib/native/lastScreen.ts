@@ -1,7 +1,7 @@
 import { STORAGE_KEY_SHARED_SECRET } from '@/lib/homebase/config';
 import { getBootError, subscribeBootProgress } from '@/lib/bootProgress';
 import { anyNoteOpen, subscribeNoteLocks } from '@/lib/noteLock';
-import { RESTORED_EVENT } from '@/lib/resumeRestore';
+import { RESTORED_EVENT, launchedElsewhere } from '@/lib/resumeRestore';
 import { appLockOn, notesVisibleOutsideApp, subscribeNotesVisibility } from './bridge';
 
 /**
@@ -18,10 +18,13 @@ export interface ScreenFacts {
     /** A locked note or folder was unlocked, so its text may be on the screen or in a list. */
     lockedNoteOpen: boolean;
     bootFailed: boolean;
+    /** `launchedElsewhere()`: the picture on the screen no longer fits. */
+    elsewhere: boolean;
 }
 
 export function mayKeepScreen(facts: ScreenFacts): boolean {
-    return facts.signedIn && !facts.appLockOn && facts.notesVisible && !facts.lockedNoteOpen && !facts.bootFailed;
+    return facts.signedIn && !facts.appLockOn && facts.notesVisible && !facts.lockedNoteOpen && !facts.bootFailed
+        && !facts.elsewhere;
 }
 
 /** Set by a sign-out or a crash, for the rest of this page. */
@@ -35,6 +38,7 @@ function tell(): void {
         notesVisible: notesVisibleOutsideApp(),
         lockedNoteOpen: anyNoteOpen(),
         bootFailed: getBootError() !== null,
+        elsewhere: launchedElsewhere(),
     });
     // Until the page is back, a new picture would show the loading screen.
     if (keep === told || (keep && window.__JOURNAL_RESTORED__ !== true)) return;

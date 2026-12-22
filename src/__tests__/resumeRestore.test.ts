@@ -5,7 +5,7 @@
  * only then tells the native app (window.__JOURNAL_RESTORED__) to take its snapshot away (#1187).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { RESTORED_EVENT, installResumeRestore, saveResumeState, sessionRestoreDone } from '@/lib/resumeRestore';
+import { RESTORED_EVENT, installResumeRestore, launchedElsewhere, saveResumeState, sessionRestoreDone } from '@/lib/resumeRestore';
 import { RESUME_STATE_KEY } from '@/lib/storage';
 
 let frames: FrameRequestCallback[] = [];
@@ -240,6 +240,40 @@ describe('on a launch (#1654), the page counts as restored only once the last no
         expect(window.__JOURNAL_RESTORED__).toBeUndefined();
         pass(2000);
         expect(window.__JOURNAL_RESTORED__).toBe(false);
+    });
+
+    it.each([
+        ['a link or a notification', '/share/frodo.dotyou.cloud/note-9'],
+        ['another note', '/folder-1/note-2'],
+    ])('says at once that it goes to another screen than the last one: %s', (_, path) => {
+        const told = vi.fn();
+        saveState('/folder-1/note-1', 1200);
+        installResumeRestore();
+        window.addEventListener(RESTORED_EVENT, told);
+        flushFrames();
+        expect(launchedElsewhere()).toBe(false);
+
+        // Still the splash: the database opens.
+        history.replaceState(null, '', path);
+        flushFrames();
+        flushFrames();
+        expect(launchedElsewhere()).toBe(true);
+        expect(told).toHaveBeenCalledOnce();
+        expect(window.__JOURNAL_RESTORED__).toBeUndefined();
+
+        render();
+        flushFrames();
+        expect(window.__JOURNAL_RESTORED__).toBe(true);
+        expect(launchedElsewhere()).toBe(false);
+        window.removeEventListener(RESTORED_EVENT, told);
+    });
+
+    it('goes back to the last screen, not elsewhere, when session restore moves to it', () => {
+        saveState('/folder-1/note-1', 1200);
+        installResumeRestore();
+        history.replaceState(null, '', '/folder-1/note-1');
+        flushFrames();
+        expect(launchedElsewhere()).toBe(false);
     });
 
     it('tells the page itself too', () => {

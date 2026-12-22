@@ -41,6 +41,8 @@ mod app_lock;
 mod db_key;
 mod diagnostics;
 mod ios_keyboard;
+#[cfg(any(target_os = "ios", test))]
+mod last_screen;
 #[cfg(desktop)]
 mod window_geometry;
 #[cfg(any(target_os = "ios", target_os = "macos", target_os = "linux", test))]

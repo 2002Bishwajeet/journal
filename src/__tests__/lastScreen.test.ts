@@ -55,7 +55,7 @@ afterEach(async () => {
 });
 
 describe('the rules for keeping the last screen', () => {
-    const FINE = { signedIn: true, appLockOn: false, notesVisible: true, lockedNoteOpen: false, bootFailed: false };
+    const FINE = { signedIn: true, appLockOn: false, notesVisible: true, lockedNoteOpen: false, bootFailed: false, elsewhere: false };
 
     it('keeps it when nothing forbids it', async () => {
         const { mayKeepScreen } = await import('@/lib/native/lastScreen');
@@ -68,6 +68,7 @@ describe('the rules for keeping the last screen', () => {
         ['notes are hidden outside the app', { notesVisible: false }],
         ['a locked note is open', { lockedNoteOpen: true }],
         ['the boot failed', { bootFailed: true }],
+        ['the launch goes to another screen', { elsewhere: true }],
     ])('never when %s', async (_, fact) => {
         const { mayKeepScreen } = await import('@/lib/native/lastScreen');
         expect(mayKeepScreen({ ...FINE, ...fact })).toBe(false);
@@ -83,6 +84,28 @@ describe('what the page tells iOS', () => {
         window.__JOURNAL_RESTORED__ = true;
         window.dispatchEvent(new Event(RESTORED_EVENT));
         expect(told()).toEqual([true]);
+    });
+
+    it('takes it away while a launch goes to another screen, and allows a new one once that is shown', async () => {
+        const frames: FrameRequestCallback[] = [];
+        vi.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+        const nextFrame = () => frames.splice(0).forEach((frame) => frame(0));
+        document.body.innerHTML = '<div id="root"><div data-splash></div></div>';
+        history.replaceState(null, '', '/');
+        await watch({ restored: false });
+        (await import('@/lib/resumeRestore')).installResumeRestore();
+        nextFrame();
+        expect(told()).toEqual([]);
+
+        history.replaceState(null, '', '/today');
+        nextFrame();
+        expect(told()).toEqual([false]);
+
+        document.querySelector('[data-splash]')!.replaceWith(document.createElement('main'));
+        nextFrame();
+        expect(told()).toEqual([false, true]);
+        history.replaceState(null, '', '/');
+        document.body.innerHTML = '';
     });
 
     it('forbids it at once on a signed-out launch', async () => {

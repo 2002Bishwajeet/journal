@@ -5,3 +5,9 @@ ts	phase	decision	why	evidence	result
 2026-12-22T16:38:18+01:00	implement	__JOURNAL_RESTORED__ is false on a launch past 8 s, true only once the note is shown	the resume check must keep a page that is up but slow, as before; the cover waits for true	src/lib/resumeRestore.ts	ok
 2026-12-22T16:38:18+01:00	implement	a launch gives up only 8 s after its screen rendered	a note locked, deleted or shortened elsewhere never reaches the saved offset	src/__tests__/resumeRestore.test.ts	ok
 2026-12-22T16:38:18+01:00	unit	page side	tests first	src/__tests__/lastScreen.test.ts src/__tests__/resumeRestore.test.ts	vitest related: 113 pass
+2026-12-22T16:54:39+01:00	start	picked up at the native side; the page side was done	the branch had the contract and the page side only	a426fe9e	ok
+2026-12-22T16:54:39+01:00	implement	the page also says when a launch goes to another screen	a notification or a queued action has no URL that iOS shows the shell	src/lib/resumeRestore.ts launchedElsewhere	ok
+2026-12-22T16:54:39+01:00	implement	only a folder or a note is saved	a launch returns only there, so a picture of / or a query never fits	src-tauri/src/last_screen.rs launch_returns_to	ok
+2026-12-22T16:54:39+01:00	implement	ring encrypts the file	already in the tree through rustls: no new crate	src-tauri/Cargo.lock	ok
+2026-12-22T16:54:39+01:00	implement	STOP condition checked: not met	with the lock off the key is read with no prompt; with it on the keychain is not read	src-tauri/src/db_key.rs key_without_asking	cargo test db_key: 20 pass
+2026-12-22T16:54:39+01:00	unit	rules, encrypted file and key	tests first	src-tauri/src/last_screen.rs	cargo test last_screen: 13 pass; vitest related: 59 pass

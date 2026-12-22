@@ -113,6 +113,12 @@ block2 = "0.6"
 # The database key (db_key.rs, #1364) in the data protection keychain, which has the
 # "this device only, after first unlock" access policy.
 apple-native-keyring-store = { version = "1", features = ["protected"] }
+# The picture of the last screen (last_screen.rs, #1654): encrypted with the ring that rustls brings
+# in, and shown and saved through UIKit. All in the tree already, through wry and rustls.
+ring = "0.17"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "objc2", "CFCGTypes"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "NSData", "NSError", "NSNotification", "NSObject", "NSOperation", "NSString"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "UIAccessibility", "UIApplication", "UIColor", "UIGeometry", "UIImage", "UIImageView", "UIInterface", "UIResponder", "UITraitCollection", "UIView", "UIWindow"] }
 
 # WebKitGTK's web-process-terminated signal (webview_recovery.rs, #1368). Already in the tree
 # through wry, which turns on a later version than v2_20.
@@ -125,6 +131,8 @@ webkit2gtk = { version = "3", features = ["v2_20"] }
 tauri = { version = "2", features = ["test"] }
 # Builds the Android license client's TLS config in the desktop tests (native/rust/license.rs).
 webpki-roots = "1"
+# The picture's encryption in the desktop tests (last_screen.rs).
+ring = "0.17"
 
 [features]
 # Enabled by the Tauri CLI for production builds. Turning it on flips

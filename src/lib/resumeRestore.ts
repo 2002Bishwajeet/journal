@@ -17,7 +17,7 @@ import { RESUME_STATE_KEY, readJson, removeKey, writeJson } from '@/lib/storage'
  */
 const RESTORE_TIMEOUT_MS = 8000;
 
-/** Sent on `window` when `__JOURNAL_RESTORED__` turns true. */
+/** Sent on `window` when `__JOURNAL_RESTORED__` turns true or `launchedElsewhere()` changes. */
 export const RESTORED_EVENT = 'journal:restored';
 
 interface ResumeState {
@@ -74,6 +74,13 @@ export function sessionRestoreDone(): void {
     sessionRestored = true;
 }
 
+let elsewhere = false;
+
+/** This launch goes to another screen than the last one (a link, a notification), and isn't there yet. */
+export function launchedElsewhere(): boolean {
+    return elsewhere;
+}
+
 /** The app has replaced the splash (index.html's first frame, then SplashScreen). */
 function appRendered(): boolean {
     const root = document.getElementById('root');
@@ -101,6 +108,7 @@ export function installResumeRestore(): void {
     const savedTop = typeof saved?.scrollTop === 'number' ? saved.scrollTop : null;
     const launch = isLaunch();
     sessionRestored = false;
+    elsewhere = false;
     // macOS loads the page again behind a hidden window, where no frame runs: the time
     // starts once the page is shown.
     let shownAt: number | null = null;
@@ -111,6 +119,10 @@ export function installResumeRestore(): void {
         // Session restore's first move off `/` decides; a later navigation never scrolls.
         const waiting = launch && !sessionRestored && path === '/';
         const target = !waiting && path === saved?.path ? savedTop : null;
+        if (!elsewhere && launch && path !== '/' && path !== saved?.path) {
+            elsewhere = true;
+            window.dispatchEvent(new Event(RESTORED_EVENT));
+        }
         const scroller = visibleNoteScroller();
         const rendered = appRendered() && !waiting && !scroller?.querySelector('[data-note-loading]');
         const ready = rendered
@@ -123,6 +135,7 @@ export function installResumeRestore(): void {
             return;
         }
         if (scroller && target !== null) scroller.scrollTop = target;
+        elsewhere = false;
         window.__JOURNAL_RESTORED__ = true;
         window.dispatchEvent(new Event(RESTORED_EVENT));
     };
