@@ -7,3 +7,4 @@ ts	phase	decision	why	evidence	result
 2026-12-22T19:14:04+01:00	implement	Header shows the query; the name is the document title and Back label	Issue asks for the query in the header	src/components/layout/NoteListPane.tsx	unit tests pass
 2026-12-22T19:14:04+01:00	implement	Row options button also shows on hover and focus with a mouse	Folders' button is touch only, and a Mac keyboard has no context menu key	src/components/layout/Sidebar.tsx	unit tests pass
 2026-12-22T19:14:04+01:00	verify	Lint, build, verify.sh and related tests	Local checks before CI	.harness/verify.sh	pass
+2026-12-23T00:07:12+05:30	verify	Dispatched e2e.yml on the branch	The gate workflow tests.yml has no e2e job, so the new spec had not run	actions run 51134418586 @ 63b1d27	e2e pass, both new tests
