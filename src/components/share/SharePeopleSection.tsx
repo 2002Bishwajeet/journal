@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { AuthorImage } from '@/components/author/AuthorImage';
 import { useContact } from '@/hooks/useContact';
 import { useDotYouClientContext } from '@/components/auth';
-import { type AccessEntry, type ShareCandidate, type ShareRole } from '@/lib/share/shareAccess';
+import type { AccessEntry, ShareCandidate, ShareRole } from '@/lib/share/shareAccess';
 import type { ShareAccess } from '@/hooks/useShareAccess';
 import { cn } from '@/lib/utils';
 

@@ -102,7 +102,6 @@ export function useShareAccess(noteId: string, enabled: boolean) {
         if (!candidate || candidate.disabledReason) return;
         const role = roleFor(candidate.kind);
         setDraft([...entries, { kind: candidate.kind, id: candidate.id, role }]);
-        // The next person starts as a Viewer again (#1656)
         if (role === 'editor') setPickedRole(undefined);
         setQuery('');
         setActiveIndex(null);
