@@ -14,11 +14,12 @@ const NOTE_ID = '15541554-1554-4155-8155-000000000001';
 const OWNER = 'frodo.dotyou.cloud';
 const CIPHERTEXT = '/gDjGDs/pap5Z6ue9xIuZKeQJ3TfgEQcSaZd05OqrMmLZkTZLtGJWegnJ5ubd0JJptqu==';
 
-function ownerServer(): DotYouClient {
+function ownerServer(answer = {}): DotYouClient {
     const header = {
         fileId: 'file-1',
         sharedSecretEncryptedKeyHeader: { encryptionVersion: 1, type: 14, iv: 'aXY=', encryptedAesKey: 'aXY=' },
         fileMetadata: { versionTag: 'v1', isEncrypted: true, updated: 1, appData: { uniqueId: NOTE_ID, content: CIPHERTEXT } },
+        ...answer,
     };
     return {
         getHostIdentity: () => 'sam.dotyou.cloud',
@@ -32,5 +33,13 @@ describe('a note read over peer without decrypting (#1554)', () => {
 
         expect(note?.fileMetadata.appData.content).toBe(CIPHERTEXT);
         expect(note?.fileId).toBe('file-1');
+    });
+});
+
+describe('a note whose Private Share ended (#1656)', () => {
+    it.each([true, false])('is gone when the server answers with its empty deleted file (decrypt: %s)', async (decrypt) => {
+        const ended = ownerServer({ fileState: 'deleted', fileMetadata: { isEncrypted: false, updated: 1, appData: { content: '' } } });
+
+        expect(await new NotesDriveProvider(ended, JOURNAL_PRIVATE_DRIVE).getNote(NOTE_ID, OWNER, { decrypt })).toBeNull();
     });
 });

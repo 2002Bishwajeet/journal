@@ -334,7 +334,8 @@ test('a person named as Editor on a private note edits it; the server refuses ev
         await page.waitForTimeout(60_000);
         expect((await header(id))?.versionTag, 'a patch went through').toBe(versionTag);
     };
-    const REFUSED_READ = /^notfound$|refused 40[34]/;
+    // `gone`: the server answers a share that ended with an empty deleted file, and refuses the body
+    const REFUSED_READ = /^(notfound|gone)$|refused 40[34]/;
 
     const ids = { named: '', control: '' };
     await test.step('the owner names the peer as Editor, and the outsider as Editor of another note', async () => {
@@ -393,11 +394,13 @@ test('a person named as Editor on a private note edits it; the server refuses ev
         await expectNotWritten(ids.named, result.versionTag);
     });
 
-    await test.step('removed, the peer is refused the read too', async () => {
+    await test.step('removed, the peer is refused a read and a write', async () => {
         await openShareDialog(page, named.title);
         await shareRole(page, peer.identity).selectOption('remove');
         await saveShare(page);
 
-        expect((await probe(peer.page, ids.named)).read).toMatch(REFUSED_READ);
+        const result = await probe(peer.page, ids.named);
+        expect(result.read).toMatch(REFUSED_READ);
+        await expectNotWritten(ids.named, result.versionTag);
     });
 });

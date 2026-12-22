@@ -237,17 +237,18 @@ export class NotesDriveProvider {
             try {
                 // Undecrypted, the content stays the ciphertext dsrToContent opens: js-lib's
                 // getFileHeaderOverPeerByUniqueId parses it anyway, which turns it into {} (#1554)
-                if (options?.decrypt === false) {
-                    return await getFileHeaderBytesOverPeerByUniqueId(
+                const note = options?.decrypt === false
+                    ? await getFileHeaderBytesOverPeerByUniqueId(
                         this.#dotYouClient, authorOdinId, this.#drive, uniqueId, { decrypt: false },
-                    ) as unknown as HomebaseFile<NoteFileContent> | null;
-                }
-                return await getFileHeaderOverPeerByUniqueId<NoteFileContent>(
-                    this.#dotYouClient,
-                    authorOdinId,
-                    this.#drive,
-                    uniqueId,
-                );
+                    ) as unknown as HomebaseFile<NoteFileContent> | null
+                    : await getFileHeaderOverPeerByUniqueId<NoteFileContent>(
+                        this.#dotYouClient,
+                        authorOdinId,
+                        this.#drive,
+                        uniqueId,
+                    );
+                // A Private Share that ended reads as an empty deleted file, not as a 404 (#1656)
+                return note?.fileState === 'deleted' ? null : note;
             } catch (err) {
                 console.error('[NotesDriveProvider.getNote] peer fetch failed:', err);
                 throw err;
