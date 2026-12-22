@@ -11,3 +11,8 @@ ts	phase	decision	why	evidence	result
 2026-12-22T16:54:39+01:00	implement	ring encrypts the file	already in the tree through rustls: no new crate	src-tauri/Cargo.lock	ok
 2026-12-22T16:54:39+01:00	implement	STOP condition checked: not met	with the lock off the key is read with no prompt; with it on the keychain is not read	src-tauri/src/db_key.rs key_without_asking	cargo test db_key: 20 pass
 2026-12-22T16:54:39+01:00	unit	rules, encrypted file and key	tests first	src-tauri/src/last_screen.rs	cargo test last_screen: 13 pass; vitest related: 59 pass
+2026-12-22T17:01:41+01:00	implement	the file exists only while the app is away	becoming active deletes it, so a crash later never shows an old screen	src-tauri/src/last_screen.rs delete_once_active	ok
+2026-12-22T17:01:41+01:00	implement	the launch has its own cover, apart from the reload's	a page that iOS kills during a launch still gets its own recovery	src-tauri/src/last_screen.rs COVER	ok
+2026-12-22T17:01:41+01:00	implement	the cover goes after 15 s at the latest	same limit as a reload; the loading screen then tells more	src-tauri/src/webview_recovery.rs wait_until_restored	ok
+2026-12-22T17:01:41+01:00	implement	the cover takes the taps	else a tap reaches a page that the person can't see	src-tauri/src/last_screen.rs cover	ok
+2026-12-22T17:01:41+01:00	unit	native side	typed UIKit calls, so the iOS part is type-checked on Linux too	src-tauri/src/last_screen.rs	cargo test: 75 pass; cargo check for iOS and macOS ok; lint, build and verify.sh ok; not run on a device or Simulator

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/mobile-schema.json",
   "identifier": "mobile",
-  "description": "External links and the sign-in open in an in-app browser.",
+  "description": "External links and the sign-in open in an in-app browser. iOS shows the last screen on a launch.",
   "windows": ["main"],
   "platforms": ["iOS", "android"],
   "remote": {
@@ -9,6 +9,7 @@
   },
   "permissions": [
     "browser:default",
+    "journal-last-screen:default",
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "itms-apps://**" }, { "url": "market://**" }] }
   ]
 }

@@ -116,6 +116,345 @@ fn delete(path: &Path) -> io::Result<()> {
     }
 }
 
+#[cfg(target_os = "ios")]
+pub use sys::*;
+
+#[cfg(target_os = "ios")]
+mod sys {
+    use std::cell::{Cell, RefCell};
+    use std::path::PathBuf;
+    use std::ptr::NonNull;
+    use std::rc::Rc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_foundation::{
+        NSData, NSDataWritingOptions, NSNotification, NSNotificationCenter, NSString,
+    };
+    use objc2_ui_kit::{
+        UIAccessibilityIsReduceMotionEnabled, UIApplication,
+        UIApplicationDidBecomeActiveNotification, UIApplicationState, UIBackgroundTaskIdentifier,
+        UIBackgroundTaskInvalid, UIColor, UIImage, UIImageView, UITraitEnvironment,
+        UIUserInterfaceStyle, UIView, UIViewAnimationOptions,
+    };
+    use tauri::plugin::{Builder, TauriPlugin};
+    use tauri::webview::{PageLoadEvent, PlatformWebview};
+    use tauri::{AppHandle, Manager, RunEvent, Runtime, WebviewWindow, WindowEvent};
+
+    use super::{delete, may_save, picture_key, read, seal, Look};
+    use crate::{db_key, webview_recovery};
+
+    const JPEG_QUALITY: f64 = 0.8;
+    const FADE_SECS: f64 = 0.2;
+    /// A launch that takes longer shows the progress line.
+    const PROGRESS_AFTER: Duration = Duration::from_secs(1);
+    const PROGRESS_HEIGHT: f64 = 2.0;
+    const PROGRESS_SECS: f64 = 1.2;
+
+    /// What the page last said (`keep`). A new page has to say it again.
+    static PAGE_ALLOWS: AtomicBool = AtomicBool::new(false);
+
+    thread_local! {
+        /// Main thread only: the picture over the web view during a launch.
+        static COVER: RefCell<Option<Retained<UIImageView>>> = const { RefCell::new(None) };
+    }
+
+    #[tauri::command]
+    fn keep<R: Runtime>(window: WebviewWindow<R>, keep: bool) -> Result<(), String> {
+        PAGE_ALLOWS.store(keep, Ordering::SeqCst);
+        if keep {
+            return Ok(());
+        }
+        let _ = window.with_webview(|_| uncover(false));
+        delete(&path(window.app_handle())?).map_err(|e| e.to_string())
+    }
+
+    pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
+        Builder::new("journal-last-screen")
+            .invoke_handler(tauri::generate_handler![keep])
+            .on_page_load(|webview, payload| {
+                if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
+                    PAGE_ALLOWS.store(false, Ordering::SeqCst);
+                }
+            })
+            .on_event(|_, event| match event {
+                // A link opens another screen than the one in the picture.
+                RunEvent::Opened { .. } => uncover(false),
+                RunEvent::WindowEvent {
+                    event: WindowEvent::Resized(_),
+                    ..
+                } if cover_was_resized() => uncover(false),
+                _ => {}
+            })
+            .build()
+    }
+
+    fn path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+        let caches = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+        Ok(caches.join("last-screen"))
+    }
+
+    /// # Safety
+    /// Runs on the main thread, as `with_webview`'s callbacks do.
+    unsafe fn web_view(platform: &PlatformWebview) -> &UIView {
+        // `inner()` is the WKWebView.
+        &*platform.inner().cast::<UIView>()
+    }
+
+    fn look<R: Runtime>(app: &AppHandle<R>, web_view: &UIView) -> Look {
+        let size = web_view.bounds().size;
+        // SAFETY: a plain property, read on the main thread.
+        let style = unsafe { web_view.traitCollection().userInterfaceStyle() };
+        Look {
+            version: app.package_info().version.to_string(),
+            size: (size.width.round() as u32, size.height.round() as u32),
+            dark: style == UIUserInterfaceStyle::Dark,
+            // `set_style` in lib.rs overrides it for the light and dark themes.
+            follows_os: web_view.window().map_or(true, |window| {
+                window.overrideUserInterfaceStyle() == UIUserInterfaceStyle::Unspecified
+            }),
+            at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |time| time.as_secs()),
+        }
+    }
+
+    /// Time in the background until this is dropped: iOS suspends the app soon after it leaves the
+    /// foreground, and the picture comes from the page's process.
+    struct BackgroundTime {
+        task: Rc<Cell<UIBackgroundTaskIdentifier>>,
+        mtm: MainThreadMarker,
+    }
+
+    impl BackgroundTime {
+        fn begin(mtm: MainThreadMarker) -> Self {
+            // SAFETY: a constant of UIKit's.
+            let task = Rc::new(Cell::new(unsafe { UIBackgroundTaskInvalid }));
+            // iOS ends an app that still holds the task when the time is over.
+            let expired = RcBlock::new({
+                let task = task.clone();
+                move || end_task(&task, mtm)
+            });
+            let app = UIApplication::sharedApplication(mtm);
+            task.set(app.beginBackgroundTaskWithExpirationHandler(Some(&expired)));
+            BackgroundTime { task, mtm }
+        }
+    }
+
+    impl Drop for BackgroundTime {
+        fn drop(&mut self) {
+            end_task(&self.task, self.mtm);
+        }
+    }
+
+    fn end_task(task: &Cell<UIBackgroundTaskIdentifier>, mtm: MainThreadMarker) {
+        // SAFETY: a constant of UIKit's.
+        let none = unsafe { UIBackgroundTaskInvalid };
+        let id = task.replace(none);
+        if id != none {
+            UIApplication::sharedApplication(mtm).endBackgroundTask(id);
+        }
+    }
+
+    /// Saves the picture that webview_recovery.rs is about to take, if the rules allow it.
+    ///
+    /// # Safety
+    /// Runs on the main thread, and so does the function it returns.
+    pub unsafe fn saver<R: Runtime>(
+        app: AppHandle<R>,
+        platform: &PlatformWebview,
+    ) -> impl Fn(&AnyObject) + 'static {
+        let web_view = web_view(platform);
+        let mtm = web_view.mtm();
+        let look = look(&app, web_view);
+        let screen = webview_recovery::platform_url(platform);
+        let background_time = BackgroundTime::begin(mtm);
+        move |image| {
+            let _until_saved = &background_time;
+            let active = UIApplication::sharedApplication(mtm).applicationState()
+                == UIApplicationState::Active;
+            if !may_save(PAGE_ALLOWS.load(Ordering::SeqCst), active, screen.as_ref()) {
+                return;
+            }
+            if let Some(Err(e)) = image
+                .downcast_ref::<UIImage>()
+                .map(|image| save(&app, &look, image))
+            {
+                eprintln!("can't save the picture of the last screen: {e}");
+            }
+        }
+    }
+
+    fn save<R: Runtime>(app: &AppHandle<R>, look: &Look, image: &UIImage) -> Result<(), String> {
+        let Some(key) = db_key::last_screen_key(app) else {
+            return Ok(());
+        };
+        let jpeg = image
+            .jpeg_representation(JPEG_QUALITY)
+            .ok_or("it has no pixels")?;
+        let sealed = seal(&picture_key(&key), look, &jpeg.to_vec())?;
+        let path = path(app)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        NSData::with_bytes(&sealed)
+            .writeToFile_options_error(
+                &NSString::from_str(&path.to_string_lossy()),
+                NSDataWritingOptions::Atomic | NSDataWritingOptions::FileProtectionComplete,
+            )
+            .map_err(|e| e.localizedDescription().to_string())
+    }
+
+    /// Covers a launch with the saved picture, if it still fits. Before the first frame, and before
+    /// the app becomes active, which deletes the file.
+    pub fn show<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+        let window_ = window.clone();
+        window.with_webview(move |platform| {
+            // SAFETY: on the main thread.
+            let covered = cover(window_.app_handle(), unsafe { web_view(&platform) });
+            delete_once_active(window_.app_handle().clone());
+            if covered.is_none() {
+                return;
+            }
+            let waiting = window_.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(PROGRESS_AFTER);
+                let _ = waiting.with_webview(|_| show_progress());
+            });
+            std::thread::spawn(move || {
+                let restored = webview_recovery::wait_until_restored(&window_);
+                let _ = window_.with_webview(move |_| uncover(restored));
+            });
+        })
+    }
+
+    fn delete_once_active<R: Runtime>(app: AppHandle<R>) {
+        let active = RcBlock::new(move |_: NonNull<NSNotification>| {
+            if let Err(e) = path(&app).and_then(|path| delete(&path).map_err(|e| e.to_string())) {
+                eprintln!("can't delete the picture of the last screen: {e}");
+            }
+        });
+        // SAFETY: UIKit posts it on the main thread, where the block then runs. The center keeps
+        // the observer for as long as the app runs.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(UIApplicationDidBecomeActiveNotification),
+                None,
+                None,
+                &active,
+            );
+        }
+    }
+
+    fn cover<R: Runtime>(app: &AppHandle<R>, web_view: &UIView) -> Option<()> {
+        let key = picture_key(&db_key::last_screen_key(app)?);
+        let (then, jpeg) = read(&path(app).ok()?, &key)?;
+        if !then.fits(&look(app, web_view)) {
+            return None;
+        }
+        let image = UIImage::imageWithData(&NSData::with_bytes(&jpeg))?;
+        let view =
+            UIImageView::initWithImage(UIImageView::alloc(web_view.mtm()), Some(&image));
+        view.setFrame(web_view.bounds());
+        // Takes the taps, which would otherwise reach the page behind it.
+        view.setUserInteractionEnabled(true);
+        if let (false, Some(window)) = (then.follows_os, web_view.window()) {
+            // The status bar and the progress line, until the page sets it (`set_style`).
+            window.setOverrideUserInterfaceStyle(if then.dark {
+                UIUserInterfaceStyle::Dark
+            } else {
+                UIUserInterfaceStyle::Light
+            });
+        }
+        web_view.addSubview(&view);
+        COVER.with(|cover| cover.replace(Some(view)));
+        Some(())
+    }
+
+    fn cover_was_resized() -> bool {
+        COVER.with(|cover| {
+            let cover = cover.borrow();
+            cover.as_ref().is_some_and(|view| {
+                view.superview()
+                    .is_some_and(|web_view| web_view.bounds().size != view.bounds().size)
+            })
+        })
+    }
+
+    fn uncover(fade: bool) {
+        let Some(view) = COVER.with(|cover| cover.take()) else {
+            return;
+        };
+        if !fade {
+            view.removeFromSuperview();
+            return;
+        }
+        view.setUserInteractionEnabled(false);
+        let mtm = view.mtm();
+        let fading = view.clone();
+        UIView::animateWithDuration_animations_completion(
+            FADE_SECS,
+            &RcBlock::new(move || fading.setAlpha(0.0)),
+            Some(&RcBlock::new(move |_: Bool| view.removeFromSuperview())),
+            mtm,
+        );
+    }
+
+    /// A thin line under the status bar with a bar that runs along it. With Reduce Motion the bar
+    /// fills the line and fades in and out.
+    fn show_progress() {
+        COVER.with(|cover| {
+            let cover = cover.borrow();
+            let Some(cover) = cover.as_ref() else {
+                return;
+            };
+            let mtm = cover.mtm();
+            let width = cover.bounds().size.width;
+            let part = |x: f64, y: f64, width: f64| {
+                CGRect::new(CGPoint::new(x, y), CGSize::new(width, PROGRESS_HEIGHT))
+            };
+            let line = UIView::initWithFrame(
+                UIView::alloc(mtm),
+                part(0.0, cover.safeAreaInsets().top, width),
+            );
+            line.setClipsToBounds(true);
+            let still = UIAccessibilityIsReduceMotionEnabled();
+            let (start, options) = if still {
+                (part(0.0, 0.0, width), UIViewAnimationOptions::Autoreverse)
+            } else {
+                (
+                    part(-width / 3.0, 0.0, width / 3.0),
+                    UIViewAnimationOptions::CurveEaseInOut,
+                )
+            };
+            let bar = UIView::initWithFrame(UIView::alloc(mtm), start);
+            bar.setBackgroundColor(Some(&UIColor::labelColor()));
+            line.addSubview(&bar);
+            cover.addSubview(&line);
+            let end = part(width, 0.0, width / 3.0);
+            UIView::animateWithDuration_delay_options_animations_completion(
+                PROGRESS_SECS,
+                0.0,
+                options | UIViewAnimationOptions::Repeat,
+                &RcBlock::new(move || {
+                    if still {
+                        bar.setAlpha(0.2);
+                    } else {
+                        bar.setFrame(end);
+                    }
+                }),
+                None,
+                mtm,
+            );
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

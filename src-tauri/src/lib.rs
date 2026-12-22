@@ -1038,6 +1038,8 @@ pub fn run() {
     // Face ID / Touch ID and BiometricPrompt for the app lock (app_lock.rs, #1364).
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_biometric::init());
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(last_screen::plugin());
     #[cfg(target_os = "macos")]
     let builder = builder.menu(|app| app_menu(app, None)).on_menu_event(|app, event| {
         if event.id() == CHECK_FOR_UPDATES_MENU_ID {
@@ -1162,6 +1164,9 @@ pub fn run() {
 
             #[cfg(target_os = "linux")]
             webview_recovery::watch(&window)?;
+
+            #[cfg(target_os = "ios")]
+            last_screen::show(&window)?;
 
             #[cfg(target_os = "ios")]
             hide_form_accessory_bar();
