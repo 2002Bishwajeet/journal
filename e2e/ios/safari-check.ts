@@ -353,6 +353,8 @@ try {
 
   await browser.url(`${BASE}/welcome`);
   assertTestOrigin(await browser.execute(() => location.origin));
+  await tap('button=I have an identity');
+  await browser.pause(500); // the form's 300 ms slide in
   await tap('#identity');
   await checkZoom('the sign-in field');
   await browser.execute((items) => {
@@ -595,7 +597,7 @@ try {
       page: document.querySelector('[role="dialog"] [role="region"]')?.getAttribute('aria-label') ?? null,
       open: !!document.querySelector('[role="dialog"]'),
     }));
-  for (const i of [1, 2, 7]) {
+  for (const i of [1, 2, sections.length - 1]) {
     await tap(settingsRow, i);
     await waitFor('a section page entry', () => ((history.state as { usr?: { overlays?: string[] } } | null)?.usr?.overlays?.length ?? 0) === 2);
     await browser.pause(800);

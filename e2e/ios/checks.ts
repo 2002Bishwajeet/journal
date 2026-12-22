@@ -24,7 +24,7 @@ export type Layout = {
   searchSheet: Rect | null;
   /** An open bottom or full sheet (#823). */
   sheet: Rect | null;
-  /** The sidebar's last button (Trash on a phone, #830), the bottom of the shell at the root. */
+  /** The bottom of the shell at the root: the sidebar's last button (Trash on a phone, #830), or its scroll area when that scrolls. */
   sidebarFooter: Rect | null;
   /** The large title on show (#830): it starts below the status bar. */
   largeTitle: Rect | null;
@@ -61,7 +61,10 @@ export function measureLayout(): Layout {
   const selection = getSelection();
   const range = field?.isContentEditable && selection?.rangeCount ? selection.getRangeAt(0) : null;
   const toolbar = document.querySelector('[data-mobile-toolbar]');
-  const sidebarFooter = [...document.querySelectorAll('[aria-label="Sidebar"] button')].pop();
+  // A phone scrolls Trash with the list (#1289): on a short screen it is below the fold, not clipped.
+  const lastButton = [...document.querySelectorAll('[aria-label="Sidebar"] button')].pop();
+  const scroller = lastButton?.closest('[data-slot="scroll-area-viewport"]');
+  const sidebarFooter = scroller && scroller.scrollHeight > scroller.clientHeight ? scroller : lastButton;
   const largeTitle = [...document.querySelectorAll('[data-large-title]')].find((el) => el.getClientRects().length);
   const lastTab = [...document.querySelectorAll('nav[aria-label="Tabs"] button')].pop();
   const vv = window.visualViewport;
