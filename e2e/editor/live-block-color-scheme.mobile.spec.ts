@@ -12,7 +12,6 @@ test("html block: a block's own color-scheme does not turn the frame white", asy
   await withMobilePage(
     browser,
     async (page) => {
-      // App dark, OS light.
       await page.evaluate(() => localStorage.setItem('journal-theme-preference', 'dark'));
       await page.reload();
       await waitForAppReady(page);

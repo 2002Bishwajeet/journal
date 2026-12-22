@@ -211,7 +211,6 @@ describe('buildSrcdoc', () => {
 
   it("should keep the frame's color scheme over a block's own, in light and dark (#1527)", () => {
     for (const colorScheme of ['light', 'dark'] as const) {
-      // The frame's rule comes first, so it needs `!important` to beat the block's later `:root`.
       const srcdoc = head('<style>:root{color-scheme:light dark}</style>', { ...THEME, colorScheme });
       expect(srcdoc).toMatch(new RegExp(`<style>:root\\{[^}]*;color-scheme:${colorScheme}!important\\}`));
     }
