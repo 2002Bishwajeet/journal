@@ -2,6 +2,9 @@ import { getDomainFromUrl } from '@homebase-id/js-lib/helpers';
 import type { McpDriveDeps } from './createServer';
 import type { McpCredentials } from './credentials';
 
+const ADDRESS_SETTING = 'Claude → Settings → Extensions → Journal → Homebase address';
+const reason = (err: Error) => err.message.replace(/\.$/, '');
+
 export interface FirstRunDeps {
     loadCredentials(): McpCredentials | null;
     /** `journal-mcp login <identity>`: opens the approval page in the browser, then saves the credentials. */
@@ -66,8 +69,8 @@ export function firstRunDeps(identityInput: string, d: FirstRunDeps) {
     const explain = (err: Error) =>
         err.name === 'NotAHomebaseError'
             ? `Journal couldn't find a Homebase at ${identity}: the address doesn't answer, or it isn't a Homebase. ` +
-              'Check it in Claude → Settings → Extensions → Journal → Homebase address.'
-            : `Signing in to Journal as ${identity} failed: ${err.message.replace(/\.$/, '')}. Ask me again to retry.`;
+              `Check it in ${ADDRESS_SETTING}.`
+            : `Signing in to Journal as ${identity} failed: ${reason(err)}. Ask me again to retry.`;
 
     /** The pending login's link, starting a new login if none is pending. Throws when there is no link to give. */
     const signInLink = async () => {
@@ -83,7 +86,7 @@ export function firstRunDeps(identityInput: string, d: FirstRunDeps) {
         const url = await signInLink();
         if (deps) return deps;
         const why = last
-            ? ` The last sign-in didn't work: ${last.message.replace(/\.$/, '')}. If the address is wrong, change it in Claude → Settings → Extensions → Journal → Homebase address.`
+            ? ` The last sign-in didn't work: ${reason(last)}. If the address is wrong, change it in ${ADDRESS_SETTING}.`
             : '';
         // The space before the full stop keeps it out of the link.
         throw new Error(
@@ -94,11 +97,10 @@ export function firstRunDeps(identityInput: string, d: FirstRunDeps) {
     const connect = async () => {
         const connected = `Journal is already connected as ${identity}.`;
         if (deps) return connected;
-        // A pending login has opened its page once; a new one opens it itself.
-        const again = pending && authUrl !== '';
+        const pageAlreadyOpened = pending && authUrl !== '';
         const url = await signInLink();
         if (deps) return connected;
-        if (again) await d.openBrowser(url);
+        if (pageAlreadyOpened) await d.openBrowser(url);
         return `Open this link to sign in: ${url} . Then ask me again.`;
     };
 

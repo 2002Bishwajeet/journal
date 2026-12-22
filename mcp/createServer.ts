@@ -71,7 +71,7 @@ export const SERVER_INFO = { name: 'journal-mcp', version: '0.1.0' };
 /** What the server runs on: the drive half of WriteDeps, and the feed for publish_to_feed (absent in tests that don't publish). */
 export type McpDriveDeps = Omit<WriteDeps, 'clientName' | 'loadImage'> & { feed?: FeedDeps };
 
-/** The extension's sign-in tool (#1470), registered only with a first run (mcp/firstRun.ts); mcp/mcpb.ts lists it too. */
+/** The extension's sign-in tool (#1470), registered only with a first run (mcp/firstRun.ts). */
 export const CONNECT_TOOL = {
     name: 'connect_journal',
     description:

@@ -101,7 +101,6 @@ export async function login(
     const identity = getDomainFromUrl(identityArg || (await promptForIdentity())) ?? '';
 
     if (!(await checkIdentity(identity))) {
-        // The name tells the extension's first run (mcp/firstRun.ts) to say where to fix the address.
         throw Object.assign(new Error(`Not a valid Homebase identity: ${identity}`), { name: 'NotAHomebaseError' });
     }
 
