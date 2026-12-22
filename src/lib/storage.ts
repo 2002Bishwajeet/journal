@@ -14,6 +14,8 @@ export const RESUME_STATE_KEY = 'journal-resume-state';
 export const LAST_RELOAD_KEY = 'journal-last-reload';
 /** The diagnostic line of the last time the database stopped responding (#1467, db/dbHealth.ts). */
 export const DB_HANG_KEY = 'journal-db-hang';
+/** The signed-in identity's last public photo, for the next launch and offline (#1653, useOwnerPhoto.ts). */
+export const OWNER_PHOTO_KEY = 'journal-owner-photo';
 export const RECENT_EMOJIS_KEY = 'journal-recent-emojis';
 export const RECENT_NOTES_KEY = 'journal-recent-notes';
 export const RECENT_SEARCHES_KEY = 'journal-recent-searches';

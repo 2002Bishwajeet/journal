@@ -218,7 +218,7 @@ src/
 │   ├── search/                 # findReplace.ts, searchPlan.ts (search box query → advancedSearch stages)
 │   ├── share/                  # articleMeta, cardImage, markdownPipeline, publicCard (share page + card)
 │   ├── sync/                   # WebSocketProcessQueue
-│   ├── utils/                  # attachmentSrc, chunkReload, hash, imageProxy, initLogging, markdownTableParser,
+│   ├── utils/                  # attachmentSrc, chunkReload, hash, initLogging, markdownTableParser,
 │   │                           # memoryMonitor, shareSanitizeSchema, sw-safety
 │   ├── webllm/
 │   │   ├── engine.ts           # Grammar, autocomplete, rewrite, chat
