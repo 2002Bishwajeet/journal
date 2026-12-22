@@ -183,6 +183,10 @@ describe('createJournalMcpServer', () => {
         expect(client.getInstructions()).toContain('Before writing a new note or a long rewrite, read get_authoring_guide section writing.');
     });
 
+    it('tells an html block not to set color-scheme (#1527)', () => {
+        expect(guideSection('html')).toContain('Do not set `color-scheme`');
+    });
+
     it('ends the html and react sections with the design checklist (#1004)', () => {
         for (const id of ['html', 'react'] as const) {
             const text = guideSection(id);

@@ -487,6 +487,9 @@ It **cannot**:
   (below) to keep state.
 - Open popups, submit forms to a URL, navigate the app, or start downloads.
 
+Do not set `color-scheme` in the block's CSS or in a `<meta>` tag: the frame takes it from
+the app, so the block follows the app's light or dark theme without it.
+
 The frame is as tall as its content, up to 1600px (taller content scrolls inside it), and
 the reader can drag it to another height. It is as wide as the note column, so design for
 roughly 650px and let the layout stretch.
