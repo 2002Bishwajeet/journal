@@ -31,15 +31,16 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
 vi.mock('@homebase-id/js-lib/auth', () => ({ retrieveIdentity: () => 'frodo.dotyou.cloud' }));
 
 import { useNativeBridge, SNAPSHOT_DEBOUNCE_MS } from '@/hooks/useNativeBridge';
-import { NO_LICENSE, setShowNotesOutsideApp } from '@/lib/native/bridge';
+import { emitBridgePurge, NO_LICENSE, setShowNotesOutsideApp } from '@/lib/native/bridge';
+import { getActiveNoteByTitle } from '@/lib/db';
 
 const TRIAL: BridgeLicense = { state: 'trial' };
-let license: BridgeLicense = TRIAL;
+let license: BridgeLicense | undefined = TRIAL;
 let queue: BridgeAction[] = [];
 
 function Probe() {
     // A fresh object each render, as a licence hook may return.
-    useNativeBridge({ ...license });
+    useNativeBridge(license && { ...license });
     return null;
 }
 
@@ -120,15 +121,55 @@ describe('useNativeBridge', () => {
         expect(snapshots()).toHaveLength(1);
     });
 
-    it('writes a redacted snapshot when notes are hidden outside the app', async () => {
+    it('purges at once when notes turn hidden, then writes a redacted snapshot', async () => {
         await render();
         await advance(SNAPSHOT_DEBOUNCE_MS);
         await act(async () => setShowNotesOutsideApp(false));
-        await advance(SNAPSHOT_DEBOUNCE_MS);
+        await advance(0);
         expect(calls('bridge_wipe')).toEqual([['plugin:journal-bridge|bridge_wipe', { reason: 'hidden' }]]);
+        expect(snapshots()).toHaveLength(1);
+        await advance(SNAPSHOT_DEBOUNCE_MS);
         const last = snapshots().at(-1)!;
         expect(last.redacted).toBe(true);
         expect(JSON.stringify(last)).not.toContain('Note 1');
+    });
+
+    it('writes no titles when notes turn hidden during a write', async () => {
+        let found: (note: null) => void = () => {};
+        vi.mocked(getActiveNoteByTitle).mockReturnValueOnce(new Promise((resolve) => { found = resolve; }));
+        await render();
+        await advance(SNAPSHOT_DEBOUNCE_MS);
+        await act(async () => setShowNotesOutsideApp(false));
+        await act(async () => found(null));
+        await advance(0);
+        expect(snapshots()).toHaveLength(1);
+        expect(JSON.stringify(snapshots())).not.toContain('Note 1');
+    });
+
+    it('writes nothing after sign-out', async () => {
+        await render();
+        await advance(SNAPSHOT_DEBOUNCE_MS);
+        mocks.rows = [row(3)];
+        await render();
+        await act(async () => emitBridgePurge('sign-out'));
+        // The wiped database empties the list before the page reloads.
+        mocks.rows = [];
+        await render();
+        await advance(SNAPSHOT_DEBOUNCE_MS * 2);
+        expect(calls('bridge_wipe')).toEqual([['plugin:journal-bridge|bridge_wipe', { reason: 'sign-out' }]]);
+        expect(snapshots()).toHaveLength(1);
+    });
+
+    it('writes and drains only once the licence is known', async () => {
+        license = undefined;
+        await render();
+        await advance(SNAPSHOT_DEBOUNCE_MS * 2);
+        expect(mocks.invoke).not.toHaveBeenCalled();
+        license = TRIAL;
+        await render();
+        await advance(SNAPSHOT_DEBOUNCE_MS);
+        expect(calls('bridge_take_actions')).toHaveLength(1);
+        expect(snapshots()).toHaveLength(1);
     });
 
     it('rewrites the snapshot when the app comes back', async () => {
@@ -163,6 +204,44 @@ describe('useNativeBridge', () => {
         expect(calls('bridge_take_actions')).toHaveLength(2);
     });
 
+    it('drains when the plugin says an action was queued', async () => {
+        await render();
+        await advance(0);
+        queue = [{ id: 'a1', type: 'new_note', text: 'x', createdAt: '2026-06-10T11:00:00.000Z', source: 'intent' }];
+        await act(async () => { window.dispatchEvent(new Event('journal-bridge-actions')); });
+        await advance(0);
+        expect(mocks.importBridgeActions).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'a1' })], { state: 'trial' });
+    });
+
+    it('acks an action only after its note is saved', async () => {
+        let saved: (result: { ack: string[]; open: null }) => void = () => {};
+        mocks.importBridgeActions.mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }));
+        await render();
+        await advance(1000);
+        expect(mocks.importBridgeActions).toHaveBeenCalledOnce();
+        expect(calls('bridge_ack')).toHaveLength(0);
+        await act(async () => saved({ ack: ['a1'], open: null }));
+        await advance(0);
+        expect(calls('bridge_ack')).toEqual([['plugin:journal-bridge|bridge_ack', { ids: ['a1'] }]]);
+    });
+
+    it('never imports twice at once', async () => {
+        let saved: (result: { ack: string[]; open: null }) => void = () => {};
+        mocks.importBridgeActions.mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }));
+        await render();
+        await advance(0);
+        license = { state: 'licensed' };
+        await render();
+        await act(async () => setVisibility('visible'));
+        await advance(0);
+        expect(calls('bridge_take_actions')).toHaveLength(1);
+        await act(async () => saved({ ack: ['a1'], open: null }));
+        await advance(0);
+        // The two waiting drains start after the first one's ack.
+        const order = mocks.invoke.mock.calls.map(([cmd]) => cmd.split('|')[1]).filter((c) => c !== 'bridge_write_snapshot');
+        expect(order).toEqual(['bridge_take_actions', 'bridge_ack', 'bridge_take_actions', 'bridge_take_actions']);
+    });
+
     it('acks nothing the importer rejected', async () => {
         license = NO_LICENSE;
         queue = [{ id: 'a1', type: 'new_note', text: 'x', createdAt: '2026-06-10T11:00:00.000Z', source: 'widget' }];
@@ -185,10 +264,15 @@ describe('useNativeBridge', () => {
         expect(mocks.liveEnabled.every((enabled) => !enabled)).toBe(true);
     });
 
-    it('does nothing in a native app without the bridge plugin', async () => {
-        window.__JOURNAL_NATIVE__ = { platform: 'android', plugins: [] };
+    it.each([
+        ['a native app without the bridge plugin', { platform: 'ios', plugins: [] }],
+        ['an app that only lists the plugin', { platform: 'macos', plugins: ['journal-bridge'] }],
+    ] as const)('does nothing in %s', async (_name, native) => {
+        window.__JOURNAL_NATIVE__ = { platform: native.platform, plugins: [...native.plugins] };
         await render();
         await advance(SNAPSHOT_DEBOUNCE_MS * 2);
+        await act(async () => setShowNotesOutsideApp(false));
+        await advance(0);
         expect(mocks.invoke).not.toHaveBeenCalled();
     });
 });

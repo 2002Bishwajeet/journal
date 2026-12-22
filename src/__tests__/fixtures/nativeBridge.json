@@ -1,0 +1,27 @@
+{
+  "visible": {
+    "schemaVersion": 1,
+    "updatedAt": "2026-06-10T12:00:00.000Z",
+    "localDate": "2026-06-10",
+    "timeZone": "Europe/Berlin",
+    "redacted": false,
+    "license": { "state": "licensed", "updatesUntil": "2027-06-10T00:00:00.000Z" },
+    "today": { "id": null, "title": "2026-06-10", "exists": false },
+    "recent": [{ "id": "a", "title": "Groceries", "snippet": "Milk, eggs", "modified": "2026-06-10T11:00:00.000Z" }]
+  },
+  "redacted": {
+    "schemaVersion": 1,
+    "updatedAt": "2026-06-10T12:00:00.000Z",
+    "localDate": "2026-06-10",
+    "timeZone": "Europe/Berlin",
+    "redacted": true,
+    "license": { "state": "licensed", "updatesUntil": "2027-06-10T00:00:00.000Z" },
+    "today": { "id": null, "exists": false },
+    "recent": [{ "id": "a", "modified": "2026-06-10T11:00:00.000Z" }]
+  },
+  "actions": [
+    { "id": "1", "type": "new_note", "text": "Idea\nmore", "createdAt": "2026-06-10T11:00:00.000Z", "source": "widget" },
+    { "id": "2", "type": "append_today", "text": "Ran 5k", "createdAt": "2026-06-10T11:01:00.000Z", "source": "watch" },
+    { "id": "3", "type": "open", "noteId": "a", "createdAt": "2026-06-10T11:02:00.000Z", "source": "spotlight" }
+  ]
+}

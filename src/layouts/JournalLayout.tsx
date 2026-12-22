@@ -32,6 +32,7 @@ import { useQuitShortcut } from "@/hooks/useQuitShortcut";
 import { useAISupported } from "@/hooks/useAISupported";
 import { LicenseGate } from "@/components/license/License";
 import { VoiceDraftOffer } from "@/components/voice/VoiceNotes";
+import { NativeBridge } from "@/components/native/NativeBridge";
 import { ReadOnlyBanner } from "@/components/license/ReadOnlyBanner";
 import { useCanEditAnswer } from "@/hooks/useCanEdit";
 import { cn } from "@/lib/utils";
@@ -81,14 +82,12 @@ import { useSearchReindex } from "@/hooks/useSearchReindex";
 import { useNotesMirror } from "@/hooks/useNotesMirror";
 import { useAgentConnector } from "@/hooks/useAgentConnector";
 import { useDailyReminder } from "@/hooks/useDailyReminder";
-import { useNativeBridge } from "@/hooks/useNativeBridge";
 import { useReviewPrompt } from "@/hooks/useReviewPrompt";
 import { useAppLockGate, useLockWhenHidden } from "@/hooks/useAppLock";
 import { useUserActivity } from "@/hooks/useUserActivity";
 import { useDockMenu } from "@/hooks/useDockMenu";
 import { useMacServices } from "@/hooks/useMacServices";
 import { useShareExtension } from "@/hooks/useShareExtension";
-import { NO_LICENSE } from "@/lib/native/bridge";
 import { toast } from "sonner";
 import { prefetchEditorPage } from "@/pages/EditorPage.lazy";
 import { syncThemeColor } from "@/lib/themeColor";
@@ -105,8 +104,6 @@ export default function JournalLayout() {
   useNotesMirror();
   useAgentConnector();
   useDailyReminder();
-  // #301's licence state replaces NO_LICENSE.
-  useNativeBridge(NO_LICENSE);
   useLockWhenHidden();
   useMacServices();
   useShareExtension();
@@ -637,6 +634,9 @@ export default function JournalLayout() {
 
       {/* Native app: a voice note cut off by a crash or kill is offered again (#1250). */}
       <VoiceDraftOffer />
+
+      {/* iOS app: the notes snapshot and action queue for widgets and intents (#1097). */}
+      <NativeBridge />
 
       {/* Desktop app: the plain database an older build left couldn't sync its changes (#1362). */}
       <LeftoverResetDialog />

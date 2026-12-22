@@ -1,0 +1,8 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T01:52:09+05:30	start	new branch from origin/main	no earlier branch	e3435419	ok
+2026-12-23T01:52:09+05:30	implement	the web gates the bridge on iOS, not on the plugin name alone	plugins.txt is one list on every platform, so macOS and Android would call a plugin that is not there	src/lib/native/bridge.ts hasNativeBridge	ok
+2026-12-23T01:52:09+05:30	implement	NativeBridge mounts the hook with useEntitlement instead of NO_LICENSE	with none the importer rejects every action; #301 and #1173 have landed	src/components/native/NativeBridge.tsx	ok
+2026-12-23T01:52:09+05:30	implement	nothing is written after a sign-out, and a write reads the visibility as it starts building	a debounced write still to come would bring the files or titles back after the purge	src/hooks/useNativeBridge.ts	vitest pass
+2026-12-23T01:52:09+05:30	implement	two Swift packages: JournalBridge (iOS, macOS) and JournalBridgePlugin (Tauri, iOS), sources shared by a symlink	Tauri Swift API builds only for iOS, and swift-rs builds with the host triple, so a conditional dependency would be left out	swift-rs 1.0.9 build.rs	ok
+2026-12-23T01:52:09+05:30	implement	the Share Extension files get complete protection and no backup too	the criterion covers every App Group file but snapshot.json	native ShareStore.swift	pending on macOS
+2026-12-23T01:52:09+05:30	unit	web glue, Swift store, plugin, docs	tests first on the web; the Swift logic ran in a Linux container without the Darwin parts	src/__tests__/useNativeBridge.test.ts	vitest, build and lint pass; Swift protection, backup and Darwin tests need the Mac runner

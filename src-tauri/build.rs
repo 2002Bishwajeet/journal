@@ -71,12 +71,13 @@ fn main() {
             }
         }
         // The store purchase's StoreKit 2 plugin (native/rust/iap.rs), Apple's on-device model
-        // (native/rust/apple_ai.rs, #1266) and the shares from the Share Extension
-        // (native/rust/shares.rs, #1018) are Swift packages native/apple/<name>, built and
+        // (native/rust/apple_ai.rs, #1266), the shares from the Share Extension
+        // (native/rust/shares.rs, #1018) and the bridge to widgets and intents
+        // (native/rust/bridge.rs, #1097) are Swift packages native/apple/<name>, built and
         // linked for iOS as tauri-plugin builds a plugin's ios/ folder: a crate can't be a
         // dependency only when native/ is there.
         #[cfg(target_os = "macos")]
-        for name in ["JournalIap", "JournalAppleAi", "JournalShares"] {
+        for name in ["JournalIap", "JournalAppleAi", "JournalShares", "JournalBridgePlugin"] {
             if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") && Path::new(&format!("../native/apple/{name}/Package.swift")).exists() {
                 link_premium_swift(name);
             }
