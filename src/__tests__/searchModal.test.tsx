@@ -254,7 +254,6 @@ describe('SearchModal', () => {
     const show = (savedQueries: string[], isOpen = true) =>
       act(() => root.render(createElement(SearchModal, { isOpen, onClose: () => {}, onSelectNote: () => {}, onSaveSearch, savedQueries })));
     show([]);
-    // A double click, then a press after the save resolved and after closing and reopening.
     act(() => { button('Save search').click(); button('Save search').click(); });
     await act(async () => {});
     show([], false);
@@ -262,7 +261,6 @@ describe('SearchModal', () => {
     act(() => button('Save search').click());
     expect(onSaveSearch).toHaveBeenCalledTimes(1);
 
-    // Once the list has had it and the saved search is deleted, the query can be saved again.
     show(['ze']);
     show([]);
     act(() => button('Save search').click());
