@@ -1,5 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-22T10:15:18+01:00	implement	!important on the frame root color-scheme; WebKit case as a new *.mobile.spec.ts, no playwright.config change	mobile-webkit is the only WebKit project	packages/live-blocks/src/liveBlocks.ts; .harness/verify.sh	unit, lint and build pass; e2e on CI
-2026-12-22T10:24:06+01:00	implement	updated the old color-scheme assertions in liveBlockStateBridge.test.tsx	CI test job failed on them	/tmp/ergane-journal-1527-gate.log	vitest related rerun
-2026-12-22T11:13:53+01:00	fix	key the webkit job apt cache by runner image version, on this branch	stale .debs break dpkg and apt on image 20261214, so WebKit has no working libraries; criterion 2 needs a WebKit pass	CI job 157539380868; .github/workflows/e2e.yml	pending CI
-2026-12-22T11:26:01+01:00	fix	criterion 2 proven: colour-scheme case passes first try in mobile-webkit	fresh .debs installed; WebKit launches again	E2E run 51031317785, job 157555791720	pass; 3 untouched webkit specs still fail
