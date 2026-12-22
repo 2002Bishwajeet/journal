@@ -11,13 +11,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The hermetic suite split four ways, and the mobile suite two ways on the two
-  # lightest hermetic shards; `e2e` below is the required check. Playwright splits
-  # by test count, not time, and three shards put 15+ min of slow specs on one
-  # (#1347). Step caps are about 1.5x the measured p90 (#868); they sum to 44 min,
-  # plus 2 min for the uncapped steps that take a second each. The edge suite (the
-  # landing site and the Pages Functions, with the site's screenshot baselines, #1477)
-  # runs on shard 2, which has no mobile half, so its cap stays under the mobile one.
+  # The hermetic suite split six ways, and the mobile suite two ways on shards 1 and 3;
+  # `e2e` below is the required check. Playwright splits by test count, not time, so
+  # equal counts put the slow specs together and shards ran into their cap (#1347,
+  # #1642). PWTEST_SHARD_WEIGHTS below evens the shards out by measured time. Step
+  # caps were set at about 1.5x the measured p90 (#868); they sum to 44 min, plus 2 min
+  # for the uncapped steps that take a second each. The edge suite (the landing site
+  # and the Pages Functions, with the site's screenshot baselines, #1477) runs on shard
+  # 2, which has no mobile half, so its cap stays under the mobile one.
   e2e-shard:
     runs-on: ubuntu-latest
     timeout-minutes: 46
@@ -31,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
         include:
           - shard: 1
             mobile: 1
@@ -94,13 +95,20 @@ jobs:
         timeout-minutes: 3
         run: .github/scripts/playwright-deps.sh chromium
 
+      # Each weight is the number of tests (skipped ones left out) in one shard's run of consecutive spec
+      # files, chosen from per-test times in CI logs so the shards take about as long as
+      # each other (about 7 min of tests). They scale as specs are added. Every spec runs
+      # once whatever they are; retune them, with one weight per shard, when one shard
+      # drifts well past the rest. The variable is Playwright-internal: should an upgrade
+      # drop it, the split falls back to equal counts.
       - name: Run E2E (hermetic)
         timeout-minutes: 16
-        run: npm run e2e -- --shard=${{ matrix.shard }}/4
+        run: npm run e2e -- --shard=${{ matrix.shard }}/6
         env:
           CI: true
+          PWTEST_SHARD_WEIGHTS: '77:89:60:117:56:40'
 
-      # Half on shard 1 and half on shard 3, the shortest hermetic shards.
+      # Half on shard 1 and half on shard 3.
       - name: Run mobile E2E (chromium)
         if: matrix.mobile
         # Hit 8 minutes on PRs #955 and #956 on 2026-11-02, with every test passing so far.
