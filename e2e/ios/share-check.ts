@@ -104,8 +104,13 @@ await step('photo', async () => {
   await start().catch(start);
   // It asks to send notifications, though not always.
   await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Don'`, 20_000).catch(() => {});
-  await tap(`type == 'XCUIElementTypeImage' AND label BEGINSWITH 'Photo'`, 60_000);
-  await tap(`label == 'Share'`);
+  // The Library grid is one element: its last cell is the photo added above. A tap there opens the
+  // photo, or first the whole grid, which has an element for each photo.
+  await find(`label == 'Library'`);
+  await browser.execute('mobile: tap', { x: 353, y: 533 });
+  const share = `type == 'XCUIElementTypeButton' AND label == 'Share'`;
+  await find(share, 15_000).catch(() => tap(`type == 'XCUIElementTypeImage' AND label BEGINSWITH 'Photo,'`));
+  await tap(share);
   await shareToJournal();
 });
 await step('journal', async () => {
