@@ -4,7 +4,11 @@ on:
     branches: [ 'agent/2002Bishwajeet/1624-follow-up-to-1525-review-notes' ]
 jobs:
   probe:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -19,14 +23,14 @@ jobs:
           echo "@homebase-id:registry=https://npm.pkg.github.com" > .npmrc
           echo "//npm.pkg.github.com/:_authToken=${{ github.token }}" >> .npmrc
       - run: npm ci --include=optional
-      - run: npx playwright install webkit
+      - run: npx playwright install --with-deps webkit
       - run: npx playwright test --project=mobile-webkit e2e/editor/mermaid-webkit-probe.mobile.spec.ts --retries=0 --workers=1
         env:
           CI: true
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: probe
+          name: probe-${{ matrix.os }}
           path: |
             probe/
             test-results/
