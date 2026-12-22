@@ -39,11 +39,11 @@ async function openRowMenuItem(page: Page, name: string) {
 
 // The sheet slides in over 300 ms. A full sheet: wait until its top edge reaches 0 (its
 // animations can be cancelled when the dialog turns back into a sheet, so their
-// `finished` promises reject). A bottom sheet: wait for its animations to finish.
+// `finished` promises reject). A bottom sheet: wait until none of its animations runs.
 async function settle(page: Page, name: string, full: boolean) {
   const sheet = page.getByRole('dialog', { name });
   if (full) await expect.poll(async () => (await sheet.boundingBox())?.y).toBe(0);
-  else await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  else await expect.poll(() => sheet.evaluate((el) => el.getAnimations().every((a) => a.playState !== 'running'))).toBe(true);
 }
 
 async function expectSheet(page: Page, name: string, primary?: string, full = true) {
