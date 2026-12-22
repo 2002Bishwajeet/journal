@@ -7,7 +7,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, ubuntu-24.04]
+        os: [macos-15, ubuntu-24.04]
+        mermaid: ['12.2.0', '12.4.1']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -22,7 +23,7 @@ jobs:
       - run: |
           mkdir -p "$RUNNER_TEMP/probe/shots" && cp .github/probe-1624* "$RUNNER_TEMP/probe/" && cd "$RUNNER_TEMP/probe"
           npm init -y >/dev/null
-          npm install --no-audit --no-fund mermaid@12.2.0
+          npm install --no-audit --no-fund mermaid@${{ matrix.mermaid }}
           node probe-1624-page.mjs
           if [ "$RUNNER_OS" = macOS ]; then
             swiftc probe-1624.swift -o probe && ./probe
@@ -32,5 +33,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: probe-${{ matrix.os }}
+          name: probe-${{ matrix.os }}-${{ matrix.mermaid }}
           path: ${{ runner.temp }}/probe/shots/
