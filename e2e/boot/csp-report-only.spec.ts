@@ -59,7 +59,7 @@ test('the shell carries the Report-Only policy, also when the service worker ser
   });
 });
 
-test("the sidebar's owner photo loads through the service worker on a first visit, violating nothing", async ({ browser }) => {
+test("the sidebar's owner photo loads on a first visit with the service worker, violating nothing", async ({ browser }) => {
   test.skip(process.env.E2E_SERVER === 'dev', 'needs the preview build');
   await withFencedPage(browser, { storageState: 'e2e/fixtures/hermetic-auth.json', serviceWorkers: 'allow' }, async (page) => {
     await page.context().route('https://e2e-owner.homebase.test/pub/image', (route) =>
@@ -74,7 +74,7 @@ test("the sidebar's owner photo loads through the service worker on a first visi
     await assertTestOrigin(page);
     await waitForAppReady(page);
 
-    const photo = page.locator('img[src^="/proxy-image/"]').first();
+    const photo = page.locator('img[src^="data:image/png"]').first();
     await expect.poll(() => photo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
     await expectNoViolations(collector);
   });

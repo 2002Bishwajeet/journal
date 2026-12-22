@@ -46,6 +46,7 @@ function setDiagnostics(items: PendingSyncItem[] | null, extra: Record<string, u
     diagnostics.current = {
         status: [{ label: 'Identity', value: 'frodo.dotyou.cloud' }],
         items,
+        starts: [],
         log: [
             { at: 1, level: 'info', message: 'sync started' },
             { at: 2, level: 'error', message: 'push exploded' },

@@ -12,8 +12,12 @@ export const SESSION_STORAGE_KEY = 'journal-session-state';
 export const RESUME_STATE_KEY = 'journal-resume-state';
 /** Why the page last reloaded by itself, for the boot after it (#1368, reloadReason.ts). */
 export const LAST_RELOAD_KEY = 'journal-last-reload';
+/** The last starts and the time of each boot step, for Diagnostics (#1655, bootProgress.ts). */
+export const BOOT_STARTS_KEY = 'journal-boot-starts';
 /** The diagnostic line of the last time the database stopped responding (#1467, db/dbHealth.ts). */
 export const DB_HANG_KEY = 'journal-db-hang';
+/** The signed-in identity's last public photo, for the next launch and offline (#1653, useOwnerPhoto.ts). */
+export const OWNER_PHOTO_KEY = 'journal-owner-photo';
 export const RECENT_EMOJIS_KEY = 'journal-recent-emojis';
 export const RECENT_NOTES_KEY = 'journal-recent-notes';
 export const RECENT_SEARCHES_KEY = 'journal-recent-searches';

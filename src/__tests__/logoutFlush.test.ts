@@ -30,6 +30,7 @@ vi.mock('idb-keyval', () => ({ del: vi.fn(async (key: string) => { mocks.calls.p
 vi.mock('@/lib/homebase/zk', () => ({ forgetZkKeys: vi.fn(async () => { mocks.calls.push('zk-forget'); }) }));
 
 import { useAuth } from '@/hooks/auth/useAuth';
+import { OWNER_PHOTO_KEY, BOOT_STARTS_KEY } from '@/lib/storage';
 
 async function renderLogout() {
     let logout: (() => Promise<void>) | undefined;
@@ -71,6 +72,16 @@ describe('logout', () => {
         await unmount();
     });
 
+    it('clears the recorded starts', async () => {
+        mocks.flush.mockResolvedValue();
+        localStorage.setItem(BOOT_STARTS_KEY, '[{"at":1,"why":"open","steps":[]}]');
+        const { logout, unmount } = await renderLogout();
+
+        await logout();
+        expect(localStorage.getItem(BOOT_STARTS_KEY)).toBeNull();
+        await unmount();
+    });
+
     it('still navigates, and logs, when the flush fails', async () => {
         mocks.flush.mockRejectedValue(new Error('flush failed'));
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -79,6 +90,16 @@ describe('logout', () => {
         await logout();
         expect(mocks.calls).toEqual(['zk-forget', 'clear', 'idb-delete:journal-query-cache', 'navigate']);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('[logout]'), expect.any(Error));
+        await unmount();
+    });
+
+    it('deletes the saved owner photo (#1653)', async () => {
+        mocks.flush.mockResolvedValue();
+        localStorage.setItem(OWNER_PHOTO_KEY, '{}');
+        const { logout, unmount } = await renderLogout();
+
+        await logout();
+        expect(localStorage.getItem(OWNER_PHOTO_KEY)).toBeNull();
         await unmount();
     });
 

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL, matchPrecache } from 'workbox-precaching';
-import { registerRoute, NavigationRoute, Route } from 'workbox-routing';
+import { registerRoute, NavigationRoute } from 'workbox-routing';
 import { CacheFirst, NetworkFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
@@ -92,10 +92,9 @@ registerRoute(
     })
 );
 
-// Cache images. Not /proxy-image/: Workbox's first matching route wins, and the proxy route
-// below would never run; this one would fetch and cache the SPA's index.html instead.
+// Cache images
 registerRoute(
-    ({ request, url }) => request.destination === 'image' && !url.pathname.startsWith('/proxy-image/'),
+    ({ request }) => request.destination === 'image',
     new CacheFirst({
         cacheName: 'images',
         plugins: [
@@ -132,91 +131,6 @@ registerRoute(
     })
 );
 
-// Image proxy handler with proper offline support
-// Uses Workbox's CacheFirst with custom handler for COEP compliance
-registerRoute(
-    ({ url }) => url.pathname.startsWith('/proxy-image/'),
-    new Route(
-        ({ url }) => url.pathname.startsWith('/proxy-image/'),
-        async ({ request }) => {
-            const url = new URL(request.url);
-            const encodedUrl = url.pathname.replace('/proxy-image/', '');
-
-            let externalUrl: string;
-            try {
-                externalUrl = decodeURIComponent(encodedUrl);
-            } catch {
-                return new Response('Invalid URL encoding', { status: 400 });
-            }
-
-            try {
-                new URL(externalUrl);
-            } catch {
-                return new Response('Invalid URL', { status: 400 });
-            }
-
-            // Check cache first (critical for offline support)
-            try {
-                const cache = await caches.open('proxied-images');
-                const cachedResponse = await cache.match(externalUrl);
-                if (cachedResponse) {
-                    return cachedResponse;
-                }
-            } catch {
-                // Cache access failed, continue to network
-            }
-
-            // If offline, return a placeholder response instead of throwing
-            if (!navigator.onLine) {
-                return new Response('Image unavailable offline', {
-                    status: 503,
-                    headers: { 'Content-Type': 'text/plain' }
-                });
-            }
-
-            try {
-                const response = await fetch(externalUrl, {
-                    mode: 'cors',
-                    credentials: 'omit',
-                });
-
-                if (!response.ok) {
-                    return new Response(`Failed to fetch image: ${response.status}`, {
-                        status: response.status
-                    });
-                }
-
-                const headers = new Headers(response.headers);
-                headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
-                headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
-
-                const modifiedResponse = new Response(response.body, {
-                    status: response.status,
-                    statusText: response.statusText,
-                    headers,
-                });
-
-                // Cache the response
-                try {
-                    const cache = await caches.open('proxied-images');
-                    await cache.put(externalUrl, modifiedResponse.clone());
-                } catch {
-                    // Caching failed, but we can still return the response
-                }
-
-                return modifiedResponse;
-            } catch (error) {
-                // Network error - return a graceful offline response
-                console.warn('[SW] Image proxy failed:', error);
-                return new Response('Image unavailable', {
-                    status: 503,
-                    headers: { 'Content-Type': 'text/plain' }
-                });
-            }
-        }
-    ).handler
-);
-
 // SPA Navigation Fallback: Serve index.html for all navigation requests
 // This is essential for the PWA to work offline on non-root paths
 registerRoute(
@@ -229,7 +143,6 @@ registerRoute(
         denylist: [
             /^\/api\//, // Exclude API calls
             /^\/img\//, // Exclude images if needed
-            /^\/proxy-image\//, // Exclude proxy image calls
             // An author's public index and sitemap (#515) and a shared folder's
             // page (#619) are rendered by the share Pages Function; the SPA has
             // no route for them. Note pages (/share/<identity>/<noteId>) still
@@ -250,7 +163,7 @@ self.addEventListener('activate', (event) => {
             const cacheNames = await caches.keys();
             await Promise.all(
                 cacheNames
-                    .filter((name) => !['static-resources', 'images', 'api-cache', 'proxied-images'].includes(name) && !name.startsWith('webllm') && name !== 'react-block' && !name.startsWith('workbox-'))
+                    .filter((name) => !['static-resources', 'images', 'api-cache'].includes(name) && !name.startsWith('webllm') && name !== 'react-block' && !name.startsWith('workbox-'))
                     .map((name) => caches.delete(name))
             );
 
