@@ -19,6 +19,7 @@ import {
     SecurityGroupType,
     type AccessControlList,
     type DotYouClient,
+    type DeletedHomebaseFile,
     type HomebaseFile,
     type UploadFileMetadata,
     type UploadInstructionSet,
@@ -248,7 +249,7 @@ export class NotesDriveProvider {
                         uniqueId,
                     );
                 // A Private Share that ended reads as an empty deleted file, not as a 404 (#1656)
-                return note?.fileState === 'deleted' ? null : note;
+                return (note as HomebaseFile | DeletedHomebaseFile | null)?.fileState === 'deleted' ? null : note;
             } catch (err) {
                 console.error('[NotesDriveProvider.getNote] peer fetch failed:', err);
                 throw err;

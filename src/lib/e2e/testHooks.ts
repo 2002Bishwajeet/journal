@@ -549,15 +549,6 @@ async function noteHeader(docId: string, drive: 'journal' | 'private' = 'journal
 }
 
 /**
- * As this identity, reads and then patches another identity's note over peer with the
- * requests a collaborator's app sends (NotesDriveProvider.getNote and updateNote), and
- * reports what each got. The read reports PeerNoteFallback's status names. A patch that
- * goes through retitles the note to "Security probe". This identity may not hold the
- * note's key, so the patch is encrypted with a key of its own: a well-formed update,
- * which only the owner's access checks can refuse. On the private drive (#1656) the patch goes
- * through the note's share, with its real key when this identity can open it.
- */
-/**
  * A note the provider reads as gone: `notfound` when the server has nothing for this identity, `gone`
  * when it answers with an ended share's deleted file, holding nothing of the note, and refuses the
  * note's body. Anything else is `leaked`.
@@ -580,6 +571,15 @@ async function probeEndedShare(client: DotYouClient, authorOdinId: string, targe
     return empty && body === 'refused' ? 'gone' : `leaked ${JSON.stringify({ ...held, body })}`;
 }
 
+/**
+ * As this identity, reads and then patches another identity's note over peer with the
+ * requests a collaborator's app sends (NotesDriveProvider.getNote and updateNote), and
+ * reports what each got. The read reports PeerNoteFallback's status names. A patch that
+ * goes through retitles the note to "Security probe". This identity may not hold the
+ * note's key, so the patch is encrypted with a key of its own: a well-formed update,
+ * which only the owner's access checks can refuse. On the private drive (#1656) the patch goes
+ * through the note's share, with its real key when this identity can open it.
+ */
 async function probePeerNote(
     ...[authorOdinId, docId, globalTransitId, versionTag, drive = 'journal']: Parameters<JournalE2EHooks['probePeerNote']>
 ): Promise<{ read: string; patch: string }> {
