@@ -12,13 +12,24 @@ const APP = 'com.biswa.journal';
 const UDID = process.env.IOS_UDID!;
 mkdirSync(OUT, { recursive: true });
 setTimeout(() => {
-  note('gave up after 22 minutes');
-  process.exit(1);
-}, 22 * 60_000).unref();
+  expect('the run ended in time', false);
+  finish();
+}, 21.5 * 60_000).unref();
 
 const run = (cmd: string, args: string[], env = {}) => execFileSync(cmd, args, { stdio: 'inherit', env: { ...process.env, ...env } });
 const simctl = (...args: string[]) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8' });
 const started = Date.now();
+const failures: string[] = [];
+let data = '';
+/** Saves the logs, and stops Appium: the next step would wait for this Simulator until the job times out. */
+function finish(): never {
+  if (existsSync(`${data}/Documents/trace.log`)) copyFileSync(`${data}/Documents/trace.log`, `${OUT}/trace.log`);
+  const crashes = `${homedir()}/Library/Logs/DiagnosticReports`;
+  for (const file of existsSync(crashes) ? readdirSync(crashes).filter((name) => /journal/i.test(name)) : []) copyFileSync(`${crashes}/${file}`, `${OUT}/${file}`);
+  for (const pid of execFileSync('sh', ['-c', 'lsof -ti tcp:4723 -sTCP:LISTEN || true'], { encoding: 'utf8' }).split('\n').filter(Boolean)) process.kill(Number(pid));
+  note(failures.length ? `failed:\n${failures.join('\n')}` : 'all ok');
+  process.exit(failures.length ? 1 : 0);
+}
 const stamp = () => ((Date.now() - started) / 1000).toFixed(2);
 function note(text: string) {
   console.log(`[${stamp()}] ${text}`);
@@ -39,6 +50,10 @@ if (!localStorage.getItem('proof')) for (const { name, value } of ${JSON.stringi
     if (restored && scroller && localStorage.getItem('proof') === 'seeded' && scroller.scrollHeight > 3000) {
       localStorage.setItem('proof', 'scrolled');
       scroller.scrollTop = 1200;
+    }
+    if (localStorage.getItem('proof') === 'seeded' && document.body?.innerText.includes('Note not found')) {
+      localStorage.removeItem('proof');
+      location.assign('/');
     }
     const state = JSON.stringify({ path: location.pathname, splash: !!document.querySelector('[data-splash]'), restored, top: scroller ? Math.round(scroller.scrollTop) : null });
     if (state === last) return;
@@ -74,6 +89,8 @@ void (async () => {
   const content = Array.from({ length: 60 }, (_, i) => \`## Day \${i + 1}\\n\\nWalked along the river to stop \${i + 1} and wrote this down before lunch.\`).join('\\n\\n');
   const { docId, folderId } = await createNoteFromMarkdownInDb({ title: 'Travel diary', content, folderId: MAIN_FOLDER_ID });
   await flushToIndexedDb();
+  await new Promise((r) => setTimeout(r, 3000));
+  await flushToIndexedDb();
   localStorage.setItem('proof', 'seeded');
   location.assign(\`/\${folderId}/\${docId}\`);
 })();
@@ -92,40 +109,25 @@ function patch(file: string, changes: [string, string][]) {
 }
 patch('src-tauri/src/last_screen.rs', [
   [
-    '    const JPEG_QUALITY',
-    `    pub fn trace(text: String) {
+    '        std::thread::spawn(move || {\n            let _ = window.with_webview(|_| {\n                if cover_was_resized() {',
+    `        trace("resized", sizes());
+        std::thread::spawn(move || {
+            let _ = window.with_webview(|_| {
+                trace("after a turn", sizes());
+                if cover_was_resized() {`,
+  ],
+  [
+    '    fn cover_was_resized() -> bool {',
+    `    fn trace(what: &str, text: String) {
         use std::io::Write;
         let path = std::path::Path::new(&std::env::var("HOME").unwrap_or_default()).join("Documents/trace.log");
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_millis());
-            let _ = writeln!(file, "{at} {text}");
+            let _ = writeln!(file, "{at} {what}: {text}");
         }
     }
 
-    const JPEG_QUALITY`,
-  ],
-  ['        PAGE_ALLOWS.store(keep, Ordering::SeqCst);\n', '        trace(format!("keep {keep}"));\n        PAGE_ALLOWS.store(keep, Ordering::SeqCst);\n'],
-  ['RunEvent::Opened { .. } => uncover(false)', 'RunEvent::Opened { .. } => { trace("opened".into()); uncover(false) }'],
-  [
-    '        let Some(window) = app.get_webview_window("main") else {\n            return;\n        };\n        std::thread::spawn(move || {\n',
-    `        let Some(window) = app.get_webview_window("main") else {
-            return;
-        };
-        trace(format!("resized: {}", sizes()));
-        let sampled = window.clone();
-        std::thread::spawn(move || {
-            for _ in 0..60 {
-                let _ = sampled.with_webview(|_| trace(format!("sample: {}", sizes())));
-                std::thread::sleep(Duration::from_millis(20));
-            }
-        });
-        std::thread::spawn(move || {
-`,
-  ],
-  ['                if cover_was_resized() {', '                trace(format!("after a turn: {}", sizes()));\n                if cover_was_resized() {'],
-  [
-    '    fn cover_was_resized() -> bool {',
-    `    fn sizes() -> String {
+    fn sizes() -> String {
         COVER.with(|cover| {
             let cover = cover.borrow();
             let Some(view) = cover.as_ref() else { return "no cover".into() };
@@ -143,38 +145,6 @@ patch('src-tauri/src/last_screen.rs', [
 
     fn cover_was_resized() -> bool {`,
   ],
-  ['        let sealed = seal(&picture_key(&key), look, &jpeg', '        trace(format!("save {look:?} image {:?}", unsafe { image.size() }));\n        let sealed = seal(&picture_key(&key), look, &jpeg'],
-  ['            let covered = cover(', '            trace("show".into());\n            let covered = cover('],
-  ['            if let Err(e) = path(&app)', '            trace("active".into());\n            if let Err(e) = path(&app)'],
-  [
-    '        let key = picture_key(&db_key::last_screen_key(app)?);\n        let (then, jpeg) = read(&path(app).ok()?, &key)?;\n',
-    `        let raw = db_key::last_screen_key(app);
-        trace(format!("cover: key {:?} file {:?}", raw.as_ref().map(Vec::len), path(app).map(|p| p.exists())));
-        let key = picture_key(&raw?);
-        let picture = read(&path(app).ok()?, &key);
-        trace(format!("cover: then {:?} now {:?}", picture.as_ref().map(|p| &p.0), look(app, web_view)));
-        let (then, jpeg) = picture?;
-`,
-  ],
-  ['        COVER.with(|cover| cover.replace(Some(view)));', '        trace(format!("covered: frame {:?} window {}", view.frame(), web_view.window().is_some()));\n        COVER.with(|cover| cover.replace(Some(view)));'],
-  ['    fn uncover(fade: bool) {\n', '    fn uncover(fade: bool) {\n        trace(format!("uncover fade {fade}, covered {}", COVER.with(|cover| cover.borrow().is_some())));\n'],
-]);
-patch('src-tauri/src/db_key.rs', [
-  [
-    '    match read_secrets(state.secrets.lock().unwrap().as_ref()) {\n        Ok(AuthSecrets::Secrets(secrets)) if',
-    `    #[cfg(target_os = "ios")]
-    crate::last_screen::trace(format!(
-        "key: lock {} secrets {:?} key {:?}",
-        state.files.lock.exists(),
-        read_secrets(state.secrets.lock().unwrap().as_ref()).map(|s| match s {
-            AuthSecrets::Secrets(s) => s.into_keys().collect::<Vec<_>>(),
-            _ => vec!["unavailable".into()],
-        }),
-        state.keychain.get().map(|k| k.map(|k| k.len())).map_err(|_| "error"),
-    ));
-    match read_secrets(state.secrets.lock().unwrap().as_ref()) {
-        Ok(AuthSecrets::Secrets(secrets)) if`,
-  ],
 ]);
 
 note('build the page');
@@ -189,10 +159,9 @@ run('npx', ['tauri', 'ios', 'build', '--debug', '--target', 'aarch64-sim', '--co
 const app = execFileSync('find', ['src-tauri/gen/apple/build', '-name', '*.app', '-not', '-path', '*.xcarchive/*', '-prune'], { encoding: 'utf8' }).split('\n')[0];
 note(`install ${app}`);
 simctl('install', UDID, app);
-const data = simctl('get_app_container', UDID, APP, 'data').trim();
+data = simctl('get_app_container', UDID, APP, 'data').trim();
 const picture = `${data}/Library/Caches/${APP}/last-screen`;
 
-const failures: string[] = [];
 function expect(what: string, ok: boolean) {
   note(`${ok ? 'ok' : 'FAILED'}: ${what}`);
   if (!ok) failures.push(what);
@@ -250,7 +219,8 @@ async function end(name: string) {
 
 try {
   launch('first');
-  await until('the note is open and scrolled', back, 180);
+  await until('the note is open and scrolled', back, 150);
+  if (failures.length) throw new Error('no note to come back to');
   await sleep(2000);
   await shot('01-before-leaving');
   expect('no picture while the app is active', !existsSync(picture));
@@ -300,11 +270,4 @@ try {
   expect(String(error), false);
 }
 await shot('99-last').catch(() => {});
-if (existsSync(`${data}/Documents/trace.log`)) copyFileSync(`${data}/Documents/trace.log`, `${OUT}/trace.log`);
-// The next step's own Appium check would wait for this Simulator until the job times out.
-for (const pid of execFileSync('sh', ['-c', 'lsof -ti tcp:4723 -sTCP:LISTEN || true'], { encoding: 'utf8' }).split('\n').filter(Boolean)) process.kill(Number(pid));
-writeFileSync(`${OUT}/files.log`, execFileSync('find', [data, '-not', '-path', '*WebKit*'], { encoding: 'utf8' }));
-const crashes = `${homedir()}/Library/Logs/DiagnosticReports`;
-for (const file of existsSync(crashes) ? readdirSync(crashes).filter((name) => /journal/i.test(name)) : []) copyFileSync(`${crashes}/${file}`, `${OUT}/${file}`);
-note(failures.length ? `failed:\n${failures.join('\n')}` : 'all ok');
-process.exit(failures.length ? 1 : 0);
+finish();
