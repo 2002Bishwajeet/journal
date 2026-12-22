@@ -143,3 +143,26 @@ describe('desktopOS', () => {
         expect(desktopOS(ua)).toBe(os);
     });
 });
+
+// #1332: security releases.
+describe('the security release', () => {
+    const workflow = read('.github/workflows/desktop-release.yml');
+
+    it('tells whoever is finishing a draft to set security again', () => {
+        expect(workflow).toContain('set `security` on again');
+    });
+
+    it('lets inputs reach scripts through env only', () => {
+        // Every `run:` block: its own line and the more deeply indented ones after it.
+        const scripts = [...workflow.matchAll(/^( *)(?:- )?run:(.*(?:\n(?:\1 .*| *$))*)/gm)].map((m) => m[2]);
+        expect(scripts.length).toBeGreaterThan(5);
+        expect(scripts.filter((s) => s.includes('inputs.'))).toEqual([]);
+    });
+
+    it('carries the security floor from the published releases that have a latest.json', () => {
+        expect(workflow).toContain('(.draft | not) and any(.assets[]; .name == "latest.json")');
+        expect(workflow).toContain('node scripts/security-floor.mjs "$RUNNER_TEMP/latest.json" "${files[@]}"');
+        // Every publish, not only a security release's.
+        expect(workflow).not.toMatch(/if: inputs\.security\b/);
+    });
+});
