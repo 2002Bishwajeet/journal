@@ -4,3 +4,4 @@ ts	phase	decision	why	evidence	result
 2026-12-22T15:09:19+01:00	implement	the share's id is the note's id	a save cut short or a lost delete never makes a second note	src/lib/native/shareExtension.ts	ok
 2026-12-22T15:18:42+01:00	unit	web import, native plugin, extension, signing	TDD on the web side; Swift store and Ruby targets tested in containers (no Mac here)	src/__tests__/shareExtension.test.ts	vitest, cargo test, swift test, apple-targets_test.rb pass
 2026-12-22T15:18:42+01:00	implement	no App ID for the extension: the release ships without it and warns	the App Group can only be set in Apple's portal; a merge must not stop TestFlight builds	scripts/asc-release.mjs extensionProfiles	ok
+2026-12-22T15:35:06+01:00	unit	iOS dry run builds and embeds the extension	no Mac here; ios-release.yml dry_run compiles native/	actions run 51082273309	ShareExtension 2.75.3 3270 is in the app
