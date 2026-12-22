@@ -317,7 +317,6 @@ describe('get_note with includeState (#1625)', () => {
         if (withState) {
             setBlockState(doc, 'aaaa1111', JSON.stringify({ answer: 'yes' }));
             setBlockState(doc, 'bbbb2222', JSON.stringify([1, 2]));
-            // Left behind by a block that was since deleted.
             setBlockState(doc, 'cccc3333', '"gone"');
         }
         const { deps } = makeDeps();
