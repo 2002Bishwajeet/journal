@@ -4,7 +4,7 @@
  * one command, the "Your Homebase address" field writes the address into every command, Claude Desktop
  * is the first tab, the config snippets are only the journal entry, and the reference lists every tool.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from '../../site/vite.config';
@@ -268,6 +268,7 @@ describe('connecting online (#1512)', () => {
         expect(market.plugins.map((p: { name: string; source: string }) => [p.name, p.source])).toEqual([
             ['journal', './plugins/journal'],
             ['journal-online', './plugins/journal-online'],
+            ['journal-default', './plugins/journal-default'],
         ]);
         expect(JSON.parse(read('plugins/journal-online/.mcp.json'))).toEqual({ mcpServers: { journal: { type: 'http', url: URL } } });
         expect(JSON.parse(read('plugins/journal-online/.claude-plugin/plugin.json')).name).toBe('journal-online');
@@ -281,18 +282,23 @@ describe('connecting online (#1512)', () => {
         expect(skill).toContain('get_authoring_guide');
     });
 
-    it('triggers the skill on reports and decisions without naming Journal, and points to the decision recipe (#1626)', () => {
-        const skill = read('plugins/journal/skills/journal-notes/SKILL.md');
-        const description = /^description: (.+)$/m.exec(skill)![1];
-        for (const trigger of ['even when Journal is not named', 'report', 'plan', 'explainer', 'dashboard', 'ask your user to decide']) {
-            expect(description).toContain(trigger);
+    it('makes Journal the default only through the journal-default skill, which has no server of its own (#1626)', () => {
+        const descriptionOf = (skill: string) => /^description: (.+)$/m.exec(skill)![1];
+        const byDefault = read('plugins/journal-default/skills/journal-default/SKILL.md');
+        expect(byDefault).toMatch(/^---\nname: journal-default\ndescription: .+\n---\n/);
+        for (const trigger of ["even when they don't name Journal", 'report', 'plan', 'explainer', 'dashboard', 'decide between options']) {
+            expect(descriptionOf(byDefault)).toContain(trigger);
         }
+        expect(byDefault).toContain('Their choice always wins');
+        expect(byDefault).toContain('Never share or publish a note unless your user asks.');
+        expect(existsSync(resolve(import.meta.dirname, '../../plugins/journal-default/.mcp.json'))).toBe(false);
+
+        const notes = read('plugins/journal/skills/journal-notes/SKILL.md');
+        expect(descriptionOf(notes)).toMatch(/in Journal with the journal MCP tools \([\w, ]+\)\.$/);
         expect(read('mcp/AUTHORING.md')).toContain('\n#### A decision\n');
-        expect(skill).toMatch(/"A decision" in the guide's `writing` section/);
-        for (const copied of ['submittedAt', 'includeState', '```']) expect(skill).not.toContain(copied);
-        for (const [plugin, before] of [['journal', '1.13.0'], ['journal-online', '1.1.0']]) {
-            const { version } = JSON.parse(read(`plugins/${plugin}/.claude-plugin/plugin.json`));
-            expect(version.localeCompare(before, undefined, { numeric: true })).toBe(1);
+        for (const skill of [byDefault, notes]) {
+            expect(skill).toMatch(/"A decision" in the\s+guide's `writing` section/);
+            for (const copied of ['submittedAt', 'includeState', '```']) expect(skill).not.toContain(copied);
         }
     });
 });

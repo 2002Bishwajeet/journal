@@ -20,6 +20,20 @@ in what agents write there.
 Then run `/mcp` to reconnect `journal`, and grant folders in **Journal → Settings → Agent access**.
 The plugin runs `npx -y journal-mcp@latest`, so restarting the client picks up each new release; no checkout needed.
 
+### Journal by default (optional skill)
+
+Connecting Journal doesn't change where an agent writes. If you want reports, plans, explainers,
+dashboards and decisions to go to Journal without asking each time, also install the
+`journal-default` skill. It needs a connected Journal server, and removing it turns this off.
+
+- Claude Code: `/plugin install journal-default@journal`
+- Other agents that read skills: `npx skills add 2002Bishwajeet/journal --skill journal-default`
+- claude.ai and Claude Desktop: zip [`plugins/journal-default/skills/journal-default`](../plugins/journal-default/skills/journal-default)
+  and upload it as a skill.
+
+For a decision, the agent writes a note with a block to answer in, and reads your answer once you
+say in chat that you gave it. Tell the agent to use another place, and it does.
+
 To release a new server version, run the **Release MCP package** workflow and pick patch,
 minor or major. It bumps `mcp/package/package.json`,
 builds and smoke-tests the package, publishes it to npm as
@@ -290,12 +304,9 @@ same file from `get_authoring_guide`, one section at a time, and its `initialize
 instructions give agents a short summary that sends them there for a new note, a live block
 or an image.
 
-The instructions also make Journal the default place for reports, plans, explainers,
-comparisons, dashboards and decisions with real tradeoffs, so you don't have to ask for a note
-each time. For a decision, the agent writes a note with a block to answer in, and reads your
-answer once you say in chat that you gave it. Tell the agent to use another place, and it does.
-It never shares or publishes a note unless you ask. Claude Code cuts a server's instructions
-off at 4,096 characters, so the tests hold them under that.
+An agent writes to Journal only when you ask. To make Journal its default place for reports
+and decisions, install the `journal-default` skill (below). Claude Code cuts a server's
+instructions off at 4,096 characters, so the tests hold them under that.
 
 In the app itself, pasting bare markup or a fenced block into an empty line of a note
 creates the same live block.

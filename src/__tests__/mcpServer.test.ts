@@ -184,19 +184,18 @@ describe('createJournalMcpServer', () => {
         expect(client.getInstructions()).toContain('Before writing a new note or a long rewrite, read get_authoring_guide section writing.');
     });
 
-    it('tells agents in initialize when to write a note without being asked, and fits what Claude Code keeps (#1626)', async () => {
+    it('tells agents in initialize to write a note only when the user wants one, and fits what Claude Code keeps (#1626)', async () => {
         const notice = 'Journal MCP 10.10.10 is available (running 10.10.9); install the new Claude Desktop extension from https://journal.cloudx.run/landing/agents to update.';
         const instructions = (await connectedClient(makeFakeDeps(), notice)).getInstructions()!;
-        const paragraph = instructions.split('\n').find((line) => line.startsWith('Write a Journal note without being asked'));
+        const paragraph = instructions.split('\n').find((line) => line.startsWith('Write a note when your user asks for one'));
         for (const text of [
-            'looked at, kept or shared (a report, plan, explainer, comparison or dashboard)',
-            'a decision with real tradeoffs',
-            'Keep short answers and quick yes/no questions in chat.',
-            'If your user chooses another place, that wins.',
+            'or has made Journal their place for reports and decisions',
+            'having these tools is not a request to use them',
             'Never share or publish a note unless your user asks.',
         ]) {
             expect(paragraph).toContain(text);
         }
+        expect(instructions).not.toContain('without being asked');
         // Claude Code drops everything past 4,096 characters: here, the pointers to the guide.
         expect(instructions.length).toBeLessThanOrEqual(4096);
     });

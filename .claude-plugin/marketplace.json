@@ -16,6 +16,11 @@
       "name": "journal-online",
       "source": "./plugins/journal-online",
       "description": "Your Journal notes in Claude Code through the hosted server, no install (Beta)"
+    },
+    {
+      "name": "journal-default",
+      "source": "./plugins/journal-default",
+      "description": "Opt in: Claude writes reports, plans and decisions as Journal notes without being asked each time"
     }
   ]
 }

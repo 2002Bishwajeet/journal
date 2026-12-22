@@ -1,0 +1,7 @@
+{
+  "name": "journal-default",
+  "version": "1.0.0",
+  "description": "Opt in: Claude writes reports, plans and decisions as Journal notes without being asked each time. Needs a connected Journal MCP server",
+  "author": { "name": "Bishwajeet Parhi" },
+  "homepage": "https://github.com/2002Bishwajeet/journal/tree/main/mcp"
+}

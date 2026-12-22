@@ -20,7 +20,7 @@ const HOSTED_COVER_IMAGE_SOURCES =
  */
 const INSTRUCTIONS = `Journal is a notes app. A note has a title, tags, an optional cover image and a markdown body. Everything below also renders on the note's public share page.
 
-Write a Journal note without being asked for anything meant to be looked at, kept or shared (a report, plan, explainer, comparison or dashboard) and for a decision with real tradeoffs (recipe in get_authoring_guide section writing), then say in chat which note it is. Keep short answers and quick yes/no questions in chat. If your user chooses another place, that wins. Never share or publish a note unless your user asks.
+Write a note when your user asks for one, or has made Journal their place for reports and decisions; having these tools is not a request to use them. To ask for a decision in a note, use the recipe in get_authoring_guide section writing. Never share or publish a note unless your user asks.
 
 A note can hold:
 - Headings (# to ######), **bold**, *italic*, ~~strike~~, links, \`code\`, and fenced code with a language.
