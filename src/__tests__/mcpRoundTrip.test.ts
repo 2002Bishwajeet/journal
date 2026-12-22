@@ -192,7 +192,6 @@ describe('MCP round trip of the decision recipe (#1626)', () => {
         await submit();
         expect($('#result').textContent).toMatch(/^Answered: Both, /);
 
-        // The app keeps the state in the note's Yjs doc.
         const note = store.get(id)!;
         const doc = docOf(note);
         setBlockState(doc, blockId, JSON.stringify(state));
