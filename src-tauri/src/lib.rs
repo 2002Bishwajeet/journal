@@ -904,8 +904,8 @@ fn is_security_update(manifest: &serde_json::Value, running: &semver::Version) -
 
 /// Whether to install a release published at `pub_date` (latest.json) for a license key whose
 /// updates end at `updates_until` (#1316): on or before that date it is covered. A security
-/// update (`is_security_update`), no key (the trial, the read-only app, the public build) and an unknown date
-/// install, so a bad manifest or license never keeps anyone on an old build.
+/// update (`is_security_update`), no key (the trial, the read-only app, the public build) and
+/// an unknown date install, so a bad manifest or license never keeps anyone on an old build.
 #[cfg(desktop)]
 fn should_install(
     pub_date: Option<time::OffsetDateTime>,

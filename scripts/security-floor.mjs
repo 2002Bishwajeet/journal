@@ -10,7 +10,6 @@ export function withSecurityFloor(manifest, { security, previous }) {
     if (security || manifest.security === true) {
         return { ...manifest, security: true, securityFloor: manifest.version };
     }
-    // A missing floor is left out of the JSON.
     return { ...manifest, securityFloor: previous?.securityFloor };
 }
 
