@@ -12,7 +12,6 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const { isAuthenticated, authenticationState } = useAuth();
   const location = useLocation();
 
-  // A signed-out page load ends on the sign-in page, so Diagnostics does not list it (#1655).
   useEffect(() => {
     if (authenticationState === "anonymous") dropBootStart();
   }, [authenticationState]);
