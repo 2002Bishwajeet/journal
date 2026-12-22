@@ -4,3 +4,4 @@ ts	phase	decision	why	evidence	result
 2026-12-22T07:58:20+01:00	design	outline ignores includeState	issue names markdown and blocks only; the description says so	src/lib/agent/tools/registry.ts	ok
 2026-12-22T07:58:20+01:00	stop-check	state reaches the connector copy	mirror uploads the merged whole doc and drive.ts applies it	src/lib/agent/connectorMirror.ts:501, src/__tests__/mcpReadLog.test.ts	not triggered
 2026-12-22T07:58:20+01:00	unit	includeState implemented	related vitest, tsc -b (main node_modules path) and lint pass	/tmp/ergane-journal-1625-verify.log	pass
+2026-12-22T08:05:34+01:00	fix	document includeState on site/agents.html	CI agentsPage.test requires every tool input listed	/tmp/ergane-journal-1625-gate.log	fixed

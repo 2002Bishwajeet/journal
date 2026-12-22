@@ -604,6 +604,7 @@ Logged in as <span class="identity">type.your.identity.here</span>. Credentials 
                 <div><dt><code>blockIds</code> <span>string[], optional</span></dt><dd>With <code>blocks</code>: only these blocks.</dd></div>
                 <div><dt><code>section</code> <span>string, optional</span></dt><dd>With <code>blocks</code>: a heading's text. Only that heading's section.</dd></div>
                 <div><dt><code>includeRows</code> <span>boolean, optional</span></dt><dd>With <code>blocks</code>: a table's cells as rows.</dd></div>
+                <div><dt><code>includeState</code> <span>boolean, optional</span></dt><dd>With <code>markdown</code> or <code>blocks</code>: what you saved in the note’s html and react blocks.</dd></div>
               </dl>
               <h5 class="spec-head">Returns</h5>
               <p><code>{ id, title, folderId, modified, tags, access }</code> with <code>markdown</code>, or with <code>blocks</code>: a list of <code>{ id, type, markdown, attrs }</code>, plus <code>rows</code> of cell markdown for a table. Block ids stay the same while the block exists.</p>
