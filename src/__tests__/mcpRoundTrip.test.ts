@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { Window } from 'happy-dom';
 import * as Y from 'yjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -9,6 +10,8 @@ import type { WriteDeps } from '@/lib/agent/tools/write';
 import type { AgentGrants } from '@/lib/agent/grants';
 import type { DocumentMetadata } from '@/types';
 import { createDoc, toMarkdown } from '@/lib/agent/editEngine';
+import { getBlockStates, setBlockState } from '@/lib/liveBlockState';
+import { decisionRecipes } from './fixtures/decisionRecipe';
 import { FEATURES } from './fixtures/markdownFeatures';
 
 /**
@@ -51,7 +54,7 @@ function makeDeps(): {
         listNotes: async () => [...store].map(([id, note]) => summaryOf(id, note)),
         getNote: async (id, targets) => {
             const note = store.get(id);
-            return note ? { summary: summaryOf(id, note), markdown: toMarkdown(docOf(note), targets) } : null;
+            return note ? { summary: summaryOf(id, note), markdown: toMarkdown(docOf(note), targets), blockStates: getBlockStates(docOf(note)) } : null;
         },
         fetchNoteForEdit: async (id) => {
             const note = store.get(id);
@@ -131,6 +134,78 @@ describe('MCP round trip of every documented feature (#519)', () => {
         await call(client, 'update_note', { id, markdown });
         expect(await getMarkdown(client, id)).toBe(markdown);
         expect(uploadedImages()).toBe(1);
+    });
+});
+
+describe('MCP round trip of the decision recipe (#1626)', () => {
+    /** Opens the recipe's block as its frame does, on the state in `saved`, which `journal.storage` reads and writes. */
+    async function openBlock(html: string, saved: Record<string, unknown>) {
+        const window = new Window();
+        const [body, script] = html.split(/<script>|<\/script>/);
+        window.document.body.innerHTML = body;
+        const storage = {
+            get: async (key: string) => saved[key],
+            set: async (key: string, value: unknown) => void (saved[key] = JSON.parse(JSON.stringify(value))),
+        };
+        new Function('document', 'journal', script)(window.document, { storage });
+        const settle = () => new Promise((resolve) => setTimeout(resolve));
+        await settle();
+        const $ = (selector: string) => window.document.querySelector(selector) as unknown as HTMLInputElement;
+        return {
+            $,
+            submit: async () => {
+                $('#submit').click();
+                await settle();
+            },
+        };
+    }
+
+    it('reads both example notes back unchanged', async () => {
+        const recipes = decisionRecipes();
+        expect(recipes).toHaveLength(2);
+        for (const markdown of recipes) {
+            const client = await connect(makeDeps().deps);
+            const { id } = await call<{ id: string }>(client, 'create_note', { title: 'Decision', markdown, folderId: 'F1' });
+            expect(await getMarkdown(client, id)).toBe(markdown);
+            await call(client, 'update_note', { id, markdown });
+            expect(await getMarkdown(client, id)).toBe(markdown);
+        }
+    });
+
+    it("saves the user's answer on a note an agent made, shows it when reopened, and gives it to get_note includeState", async () => {
+        const { deps, store, docOf } = makeDeps();
+        const client = await connect(deps);
+        const [markdown] = decisionRecipes();
+        const { id } = await call<{ id: string }>(client, 'create_note', { title: 'Decision', markdown, folderId: 'F1' });
+        const [, blockId, html] = /```html id=(\w+)\n([\s\S]*?)\n```/.exec(markdown)!;
+        const readState = async () => (await call<{ blockStates: Record<string, unknown> }>(client, 'get_note', { id, includeState: true })).blockStates;
+
+        const state: Record<string, unknown> = {};
+        const { $, submit } = await openBlock(html, state);
+        await submit();
+        expect($('#result').textContent).toBe('Pick an option first.');
+        expect(state).toEqual({});
+        expect(await readState()).toEqual({});
+
+        $('[value="Both"]').checked = true;
+        $('#comment').value = 'Start with the drive.';
+        await submit();
+        expect($('#result').textContent).toMatch(/^Answered: Both, /);
+
+        // The app keeps the state in the note's Yjs doc.
+        const note = store.get(id)!;
+        const doc = docOf(note);
+        setBlockState(doc, blockId, JSON.stringify(state));
+        store.set(id, { ...note, blob: Y.encodeStateAsUpdate(doc) });
+        const states = await readState();
+        expect(states).toEqual({
+            [blockId]: { answer: { choice: 'Both', comment: 'Start with the drive.', submittedAt: expect.stringMatching(/^\d{4}-.*Z$/) } },
+        });
+
+        const reopened = await openBlock(html, states[blockId] as Record<string, unknown>);
+        expect(reopened.$('[value="Both"]').checked).toBe(true);
+        expect(reopened.$('#comment').value).toBe('Start with the drive.');
+        expect(reopened.$('#result').textContent).toMatch(/^Answered: Both, /);
     });
 });
 

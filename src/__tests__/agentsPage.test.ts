@@ -280,6 +280,21 @@ describe('connecting online (#1512)', () => {
         expect(skill).toMatch(/^---\nname: journal-notes\ndescription: .+\n---\n/);
         expect(skill).toContain('get_authoring_guide');
     });
+
+    it('triggers the skill on reports and decisions without naming Journal, and points to the decision recipe (#1626)', () => {
+        const skill = read('plugins/journal/skills/journal-notes/SKILL.md');
+        const description = /^description: (.+)$/m.exec(skill)![1];
+        for (const trigger of ['even when Journal is not named', 'report', 'plan', 'explainer', 'dashboard', 'ask your user to decide']) {
+            expect(description).toContain(trigger);
+        }
+        expect(read('mcp/AUTHORING.md')).toContain('\n#### A decision\n');
+        expect(skill).toMatch(/"A decision" in the guide's `writing` section/);
+        for (const copied of ['submittedAt', 'includeState', '```']) expect(skill).not.toContain(copied);
+        for (const [plugin, before] of [['journal', '1.13.0'], ['journal-online', '1.1.0']]) {
+            const { version } = JSON.parse(read(`plugins/${plugin}/.claude-plugin/plugin.json`));
+            expect(version.localeCompare(before, undefined, { numeric: true })).toBe(1);
+        }
+    });
 });
 
 describe('the page copy', () => {

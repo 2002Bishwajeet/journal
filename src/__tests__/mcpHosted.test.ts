@@ -1332,6 +1332,23 @@ describe('hosted MCP: images (#1506)', () => {
         await new Promise<void>((resolve) => server.close(() => resolve()));
     });
 
+    it('tells agents in both modes to use Journal by default, within what Claude Code keeps of the instructions (#1626)', async () => {
+        const instructionsOf = async (hosted?: Parameters<typeof createJournalMcpServer>[2]) => {
+            const server = createJournalMcpServer({} as McpDriveDeps, undefined, hosted);
+            const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+            const client = new Client({ name: 't', version: '0' });
+            await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+            const instructions = client.getInstructions()!;
+            await client.close();
+            return instructions;
+        };
+        const hosted = await instructionsOf({ loadImage: vi.fn(), createImageUpload: vi.fn(), runScript: vi.fn(), scriptCpuMs: 1000 });
+        const byDefault = /^Write a Journal note without being asked .*Never share or publish a note unless your user asks\.$/m;
+        expect(hosted).toContain('create_image_upload');
+        expect(hosted.match(byDefault)?.[0]).toBe((await instructionsOf()).match(byDefault)![0]);
+        expect(hosted.length).toBeLessThanOrEqual(4096);
+    });
+
     it('builds tools, descriptions and instructions per mode: stdio keeps paths, hosted names create_image_upload', async () => {
         const s = setup();
         const { tokens } = await connectCimd(s);

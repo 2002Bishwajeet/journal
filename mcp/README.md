@@ -287,8 +287,15 @@ task lists, tables, math, footnotes, images, a cover, links to other notes
 [`AUTHORING.md`](AUTHORING.md) is the full reference: the syntax of every block, what a
 live block can load and do, the design rules and complete examples. The server returns the
 same file from `get_authoring_guide`, one section at a time, and its `initialize`
-instructions give agents a short summary that sends them there only for live blocks and
-images.
+instructions give agents a short summary that sends them there for a new note, a live block
+or an image.
+
+The instructions also make Journal the default place for reports, plans, explainers,
+comparisons, dashboards and decisions with real tradeoffs, so you don't have to ask for a note
+each time. For a decision, the agent writes a note with a block to answer in, and reads your
+answer once you say in chat that you gave it. Tell the agent to use another place, and it does.
+It never shares or publishes a note unless you ask. Claude Code cuts a server's instructions
+off at 4,096 characters, so the tests hold them under that.
 
 In the app itself, pasting bare markup or a fenced block into an empty line of a note
 creates the same live block.
