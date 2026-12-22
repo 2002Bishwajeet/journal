@@ -1,6 +1,6 @@
 // The App Group bridge in the iOS Simulator (#1097): edits a note, queues actions by hand, hides the
 // notes and signs out, and checks the files widgets and intents would read. Runs after share-check.ts,
-// whose notes it needs. CI only (the ios-share job in .github/workflows/ios-safari.yml).
+// which leaves a note to edit. CI only (the ios-share job in .github/workflows/ios-safari.yml).
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { BridgeAction, BridgeSnapshot } from '../../src/lib/native/bridge.ts';
 import { APP, APP_GROUP, OUT, UDID, browser, failures, find, screenshot, simctl, step, tap } from './app.ts';
@@ -29,11 +29,8 @@ const returnToApp = () => browser.execute('mobile: backgroundApp', { seconds: 3 
 
 await step('edit', async () => {
   await browser.execute('mobile: launchApp', { bundleId: APP });
-  await waitFor('the first snapshot', () => existsSync(`${BRIDGE}/snapshot.json`), 120_000);
-  const first = snapshot();
-  const note = first.redacted ? undefined : first.recent.find(({ title }) => title === 'Lisbon trip plan');
-  if (!note) throw new Error(`the shared page is not in the snapshot: ${snapshotText()}`);
-  await browser.execute('mobile: deepLink', { url: `journal://note/${note.id}`, bundleId: APP });
+  await waitFor('a note in snapshot.json', () => existsSync(`${BRIDGE}/snapshot.json`) && snapshot().recent.length > 0, 120_000);
+  await browser.execute('mobile: deepLink', { url: `journal://note/${snapshot().recent[0].id}`, bundleId: APP });
   await (await find(`label == 'Note title'`)).addValue('zebra');
   const typed = Date.now();
   await waitFor('the edit in snapshot.json', () => titled('zebra') === 1, 10_000);

@@ -224,7 +224,9 @@ jobs:
           xcrun simctl install "$IOS_UDID" "$IOS_APP"
           node e2e/ios/share-check.ts
 
+      # Also after a failed share step: the two checks fail apart.
       - name: Edit, queue, hide and sign out, and check the App Group files
+        if: ${{ !cancelled() && env.IOS_APP }}
         run: node e2e/ios/bridge-check.ts
 
       - name: Upload screenshots
