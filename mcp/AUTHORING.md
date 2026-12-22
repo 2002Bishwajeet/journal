@@ -354,8 +354,10 @@ Goal: replace an expired API key.
 #### A decision
 
 When your user has to choose between options with real tradeoffs: the question, the options
-in a table, your recommendation, and a block to answer in. Keep the block's `id` and script;
-change the options, with each `value` the option's name.
+in a table, your recommendation, and a block to answer in. Keep the block's script; change
+the options, with each `value` the option's name. Give every question a new `id` of its own,
+also when its block replaces an earlier question's: the answer is saved under the id, so a
+reused one shows the old answer as the answer to the new question.
 
 ````markdown
 ## Where should the photo backups go?
@@ -418,8 +420,8 @@ To finish:
 1. Tell your user in chat which note holds the question, and wait for them to say they
    answered it.
 2. Read the note with `get_note` and `includeState: true`. The answer is
-   `blockStates.p1ck.answer`: `{ choice, comment, submittedAt }`. In a task list it is the
-   one ticked box.
+   `blockStates.<id>.answer`, under the id you gave this question's block:
+   `{ choice, comment, submittedAt }`. In a task list it is the one ticked box.
 3. If `submittedAt` is missing (or no box or several are ticked), the answer was not
    submitted or has not synced yet. Say so and ask; never guess.
 

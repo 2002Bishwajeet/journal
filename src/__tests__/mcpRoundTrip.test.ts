@@ -205,6 +205,14 @@ describe('MCP round trip of the decision recipe (#1626)', () => {
         expect(reopened.$('[value="Both"]').checked).toBe(true);
         expect(reopened.$('#comment').value).toBe('Start with the drive.');
         expect(reopened.$('#result').textContent).toMatch(/^Answered: Both, /);
+
+        // A second question in the same note, under a new id as the recipe says: the first answer isn't its answer.
+        await call(client, 'update_note', { id, markdown: markdown.replace(`id=${blockId}`, 'id=n3xt') });
+        const after = await readState();
+        expect(after).not.toHaveProperty('n3xt');
+        const second = await openBlock(html, (after.n3xt ?? {}) as Record<string, unknown>);
+        expect(second.$('[value="Both"]').checked).toBe(false);
+        expect(second.$('#result').textContent).toBe('');
     });
 });
 

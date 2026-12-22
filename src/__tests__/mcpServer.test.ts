@@ -209,6 +209,8 @@ describe('createJournalMcpServer', () => {
         expect(block).toMatch(/\n```html id=[a-z0-9]{4,12}\n/);
         expect(tasks).toMatch(/\?[\s\S]*\n- \[ \] /);
         expect(DECISION).toContain('`{ choice, comment, submittedAt }`');
+        expect(DECISION).toContain('Give every question a new `id` of its own');
+        expect(DECISION).toContain('`blockStates.<id>.answer`');
     });
 
     it('says how to finish a decision: name the note, wait, read the state, ask when there is no answer (#1626)', () => {
