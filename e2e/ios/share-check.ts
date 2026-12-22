@@ -48,26 +48,21 @@ async function find(predicate: string, timeout = 30_000) {
 }
 const tap = async (predicate: string, timeout?: number) => (await find(predicate, timeout)).click();
 
+const simctl = (...args: string[]) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+const SHARES = `${simctl('get_app_container', UDID, 'com.biswa.journal', 'group.id.biswa.journal').trim()}/Shares`;
 /** The shares waiting in the App Group. */
-function pendingShares() {
-  const group = execFileSync('xcrun', ['simctl', 'get_app_container', UDID, 'com.biswa.journal', 'group.id.biswa.journal'], { encoding: 'utf8' }).trim();
-  return existsSync(`${group}/Shares`) ? readdirSync(`${group}/Shares`).filter((file) => file.endsWith('.json')).length : 0;
-}
+const pendingShares = () => (existsSync(SHARES) ? readdirSync(SHARES).filter((file) => file.endsWith('.json')).length : 0);
 
-/**
- * Picks Journal in the open share sheet and waits for the extension to save the share. WebDriverAgent
- * doesn't see the extension's own view, so its confirmation is only in the screenshot.
- */
+/** Picks Journal in the open share sheet and waits for the extension to save the share. */
 async function shareToJournal(name: string) {
-  const journal = `type == 'XCUIElementTypeCell' AND label == 'Journal Dev'`;
-  await find(journal);
-  // A tap while the sheet still slides up misses the cell.
-  await browser.pause(1500);
   const before = pendingShares();
-  await tap(journal);
-  await browser.waitUntil(() => pendingShares() > before, { timeout: 30_000, interval: 100, timeoutMsg: 'the extension saved no share' });
-  await browser.pause(200);
-  await screenshot(`${name}-saved`);
+  const journal = await find(`type == 'XCUIElementTypeCell' AND label == 'Journal Dev'`);
+  const saved = async () => {
+    await browser.waitUntil(() => pendingShares() > before, { timeout: 30_000, interval: 50, timeoutMsg: 'the extension saved no share' });
+    simctl('io', UDID, 'screenshot', `${OUT}/${String(++shots).padStart(2, '0')}-${name}-saved.png`);
+  };
+  // Together: the tap can return after the confirmation is gone.
+  await Promise.all([journal.click(), saved()]);
   await browser.pause(2000);
 }
 
@@ -100,9 +95,11 @@ await step('text', async () => {
   await shareToJournal('text');
 });
 await step('photo', async () => {
+  simctl('addmedia', UDID, 'src/__tests__/fixtures/images/cover-2400.jpg');
   await browser.execute('mobile: launchApp', { bundleId: 'com.apple.mobileslideshow' });
-  await tap(`label == 'Continue'`, 10_000).catch(() => {});
-  await tap(`type == 'XCUIElementTypeImage' AND label BEGINSWITH 'Photo'`);
+  // The first launch on a new Simulator is slow and shows "What's New".
+  await tap(`type == 'XCUIElementTypeButton' AND label == 'Continue'`, 90_000);
+  await tap(`type == 'XCUIElementTypeImage' AND label BEGINSWITH 'Photo'`, 60_000);
   await tap(`label == 'Share'`);
   await shareToJournal('photo');
 });
@@ -110,18 +107,20 @@ await step('journal', async () => {
   await browser.execute('mobile: launchApp', { bundleId: 'com.biswa.journal' });
   await tap(`label BEGINSWITH 'Main'`, 120_000);
   await find(`label CONTAINS 'Lisbon trip plan'`);
-  await browser.waitUntil(async () => (await browser.$$(`-ios predicate string:label CONTAINS 'Shared Note'`).length) >= 2, {
+  await browser.waitUntil(async () => (await browser.$$(`-ios predicate string:type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note'`).length) >= 2, {
     timeout: 30_000,
     timeoutMsg: 'the text and the photo are not two notes',
   });
   await screenshot('journal-three-notes');
-  await tap(`label CONTAINS 'Shared Note'`);
+  await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note'`);
   await browser.pause(3000);
   await screenshot('journal-photo-note');
 });
 
-const log = execFileSync('xcrun', ['simctl', 'spawn', UDID, 'log', 'show', '--last', '15m', '--predicate', 'process == "ShareExtension" OR eventMessage CONTAINS "com.biswa.journal"'], { encoding: 'utf8', maxBuffer: 1 << 28 });
-writeFileSync(`${OUT}/extension.log`, log);
+if (failures.length) {
+  const log = simctl('spawn', UDID, 'log', 'show', '--last', '15m', '--predicate', 'process == "ShareExtension" OR eventMessage CONTAINS "com.biswa.journal"');
+  writeFileSync(`${OUT}/extension.log`, log);
+}
 await browser.deleteSession().catch(() => {});
 server.close();
 if (failures.length) process.exit(1);
