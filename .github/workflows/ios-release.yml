@@ -54,6 +54,10 @@ name: iOS Release
 # and the profile takes its capabilities from the App ID. If a signed build fails its entitlements check,
 # turn the capability on for the App ID (Certificates, Identifiers & Profiles → Identifiers →
 # com.biswa.journal → Associated Domains): that invalidates the profile, and the next run replaces it.
+#
+# Extensions (#1018): each target in native/apple/targets.json needs its own App ID with the App Group
+# (src-tauri/README.md, "iOS extensions"). Until that App ID exists the build ships without the
+# extension, with a warning.
 on:
   push:
     branches: [main]
@@ -277,6 +281,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           JOURNAL_IOS_PROFILE: ${{ steps.profile.outputs.profile_uuid }}
+          JOURNAL_IOS_EXTENSION_PROFILES: ${{ steps.profile.outputs.extension_profiles }}
           JOURNAL_IOS_BUILD_NUMBER: ${{ steps.versions.outputs.build_number }}
           JOURNAL_IOS_VERSION: ${{ steps.versions.outputs.version }}
         run: npm run tauri:ios:release

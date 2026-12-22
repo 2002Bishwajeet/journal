@@ -12,7 +12,7 @@ npx vitest run src/__tests__/shareExtension.test.ts -t "deletes a share only aft
 # CI runs lint, typecheck and every test without the submodule. Here: the public build ignores the
 # plugin, the release signs the extension, and the submodule (when checked out) registers it.
 npx vitest run src/__tests__/shareExtension.test.ts -t "public build"
-npx vitest run src/__tests__/iosExtensionSigning.test.ts
+npx vitest run src/__tests__/iosExtensionSigning.test.ts src/__tests__/ascProfile.test.ts
 if [ -f native/apple/targets.json ]; then
   node -e '
     const t = JSON.parse(require("fs").readFileSync("native/apple/targets.json", "utf8"));

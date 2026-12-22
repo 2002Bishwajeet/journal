@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error -- plain .mjs release script, no types
-import { MAC_PROFILE_NAME, PROFILE_NAME, profile } from '../../scripts/asc-release.mjs';
+import { extensionProfiles, MAC_PROFILE_NAME, PROFILE_NAME, profile } from '../../scripts/asc-release.mjs';
 
 type Call = { method: string; path: string; body?: Record<string, unknown> };
 
@@ -132,6 +132,27 @@ describe('the App Store provisioning profile (#1336)', () => {
     mockAppStoreConnect([]);
     await expect(profile({ serial: 'FFFF', home })).rejects.toThrow(/No Apple Distribution certificate .* serial FFFF/);
     expect(calls.some((c) => c.method !== 'GET')).toBe(false);
+  });
+});
+
+describe('the App Store profiles of the premium extensions (#1018)', () => {
+  it("makes one for the extension's own App ID and leaves out an extension with no App ID", async () => {
+    mockAppStoreConnect([appStoreProfile('P-app', 'ACTIVE', 'C1')]);
+    const targets = [
+      { name: 'JournalWidgets', bundleIdSuffix: 'widgets' },
+      { name: 'ShareExtension', bundleIdSuffix: 'share' },
+    ];
+    await expect(extensionProfiles({ targets, serial: '6A7B', home })).resolves.toEqual({ 'com.biswa.journal.widgets': 'uuid-NEW' });
+    const posts = calls.filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toMatchObject({
+      data: {
+        attributes: { name: `${PROFILE_NAME} widgets` },
+        relationships: { bundleId: { data: { id: 'B2' } } },
+      },
+    });
+    expect(installed('uuid-NEW')).toEqual(['profile NEW', 'profile NEW']);
+    expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain('::warning::No App ID com.biswa.journal.share');
   });
 });
 
