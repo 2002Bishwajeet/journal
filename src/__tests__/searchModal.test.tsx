@@ -228,6 +228,24 @@ describe('SearchModal', () => {
     expect(isPalette()).toBe(false);
   });
 
+  it.each([[390, true], [1280, false]])('saves the query as a saved search and says so (#1646), %i px', (width, coarse) => {
+    renderAt(width, coarse);
+    expect(button('Save search')).toBeUndefined();
+    const onSaveSearch = vi.fn();
+    const show = (savedQueries: string[]) =>
+      act(() => root.render(createElement(SearchModal, { isOpen: true, onClose: () => {}, onSelectNote: () => {}, onSaveSearch, savedQueries })));
+    show(['soup']);
+    act(() => button('Save search').click());
+    expect(onSaveSearch).toHaveBeenCalledWith('ze');
+
+    // The live list of saved searches has it now: a second press saves no copy.
+    show(['soup', 'ze']);
+    expect(button('Save search')).toBeUndefined();
+    expect(document.querySelector('[role="status"]')!.textContent).toBe('3 results. Search saved');
+    act(() => button('Saved').click());
+    expect(onSaveSearch).toHaveBeenCalledTimes(1);
+  });
+
   it('hover selects a result for a mouse but not for touch', () => {
     const beta = document.querySelector<HTMLElement>('#search-result-1')!;
     const enter = (pointerType: string) =>

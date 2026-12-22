@@ -14,6 +14,10 @@ describe('getMobilePane', () => {
         expect(getMobilePane({ tag: 'a' })).toBe('list');
     });
 
+    it('shows the note list for a saved search', () => {
+        expect(getMobilePane({ savedSearchId: 's' })).toBe('list');
+    });
+
     it('shows the note list for a folder', () => {
         expect(getMobilePane({ folderId: 'f' })).toBe('list');
     });

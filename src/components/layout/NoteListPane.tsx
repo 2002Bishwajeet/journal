@@ -2,11 +2,11 @@ import { useBackTo } from "@/hooks/useBackTo";
 import { useCanEdit } from "@/hooks/useCanEdit";
 import { ReadOnlyBanner } from "@/components/license/ReadOnlyBanner";
 import { PrivateNotesBanner } from "@/components/auth/PrivateNotesBanner";
-import { ArchiveRestore, Trash2, Archive, RefreshCw, FileText, Hash, Mic, Plus, Users } from "lucide-react";
+import { ArchiveRestore, Trash2, Archive, RefreshCw, FileText, Hash, Mic, Plus, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PSEUDO_FOLDERS } from "@/lib/homebase/config";
-import type { NoteListEntry } from "@/types";
+import type { NoteListEntry, SavedSearch } from "@/types";
 import type { useNoteActions } from "@/hooks";
 import type { useSharedPull } from "@/hooks/useSharedPull";
 import NoteList from "./NoteList";
@@ -29,6 +29,8 @@ interface NoteListPaneProps {
   folderId?: string;
   noteId?: string;
   selectedTag: string | null;
+  /** The list is this saved search's notes (#1646). */
+  savedSearch?: SavedSearch;
   viewLabel?: string;
   listNotes: NoteListEntry[];
   isListLoading: boolean;
@@ -54,6 +56,7 @@ export function NoteListPane({
   folderId,
   noteId,
   selectedTag,
+  savedSearch,
   viewLabel,
   listNotes,
   isListLoading,
@@ -73,7 +76,9 @@ export function NoteListPane({
   const backLabel = isTablet ? "Show folders" : undefined;
   const createNote = () => noteActions.createAndOpen(folderId);
   // Phone and tablet (#830): each list says what it holds. Only a folder offers New note.
-  const emptyState = isDesktop ? undefined : selectedTag ? (
+  const emptyState = savedSearch ? (
+    <EmptyState icon={Search} title="No notes found" description="Notes that match this search appear here." />
+  ) : isDesktop ? undefined : selectedTag ? (
     <EmptyState icon={Hash} title={`No notes tagged ${viewLabel}`} description={`Add ${viewLabel} to a note to see it here.`} />
   ) : folderId === PSEUDO_FOLDERS.shared ? (
     <EmptyState icon={Users} title="Nothing shared yet" description="Notes others share with you appear here." />
@@ -109,7 +114,7 @@ export function NoteListPane({
             : // A small tablet (640-767 px) keeps the 256px column, so the note stays wider than a phone.
               cn("flex static shrink-0", isTablet ? "w-64 md:w-80" : "w-64")
           : "hidden",
-        // Mobile: Visible for a folder or tag with no note selected (Absolute covering screen)
+        // Mobile: Visible for a folder, tag or saved search with no note selected (Absolute covering screen)
         !split &&
           isListVisibleOnMobile &&
           "flex absolute inset-0 z-20 w-full",
@@ -175,7 +180,7 @@ export function NoteListPane({
         ) : (
         <NoteList
           notes={listNotes}
-          viewKey={selectedTag ? `tag:${selectedTag}` : folderId}
+          viewKey={savedSearch ? `search:${savedSearch.id}` : selectedTag ? `tag:${selectedTag}` : folderId}
           selectedNoteId={noteId || null}
           onSelectNote={noteActions.selectNote}
           onCreateNote={createNote}
@@ -188,11 +193,12 @@ export function NoteListPane({
           onRemoveFromList={onRemoveFromList}
           onArchive={noteActions.archive}
           isLoading={isListLoading}
-          title={isDesktop ? undefined : viewLabel || "Notes"}
+          title={isDesktop ? undefined : savedSearch?.query ?? (viewLabel || "Notes")}
+          heading={savedSearch?.query}
           onBack={onBack}
           backLabel={backLabel}
           barStatus={isPhone && <MobileSyncPill />}
-          notice={!selectedTag && <LockedFolderNotice folderId={folderId} />}
+          notice={!selectedTag && !savedSearch && <LockedFolderNotice folderId={folderId} />}
           trailing={
             split ? undefined : (
               <>

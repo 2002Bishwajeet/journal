@@ -26,13 +26,13 @@ describe('useSidebarCollapse', () => {
     });
 
     it('defaults to everything expanded', () => {
-        expect(mount().current.collapsed).toEqual({ sidebar: false, folders: false, tags: false });
+        expect(mount().current.collapsed).toEqual({ sidebar: false, folders: false, searches: false, tags: false });
     });
 
     it('toggles one part without touching the others', () => {
         const r = mount();
         act(() => r.current.toggle('tags'));
-        expect(r.current.collapsed).toEqual({ sidebar: false, folders: false, tags: true });
+        expect(r.current.collapsed).toEqual({ sidebar: false, folders: false, searches: false, tags: true });
         act(() => r.current.toggle('tags'));
         expect(r.current.collapsed.tags).toBe(false);
     });
@@ -41,12 +41,12 @@ describe('useSidebarCollapse', () => {
         const r = mount();
         act(() => r.current.toggle('folders'));
         act(() => r.current.toggle('sidebar'));
-        expect(mount().current.collapsed).toEqual({ sidebar: true, folders: true, tags: false });
+        expect(mount().current.collapsed).toEqual({ sidebar: true, folders: true, searches: false, tags: false });
     });
 
     it('treats malformed stored data as expanded', () => {
         localStorage.setItem(SIDEBAR_COLLAPSE_KEY, '{"tags":"yes"');
-        expect(mount().current.collapsed).toEqual({ sidebar: false, folders: false, tags: false });
+        expect(mount().current.collapsed).toEqual({ sidebar: false, folders: false, searches: false, tags: false });
     });
 
     it('stays expanded and still toggles in memory when storage throws', () => {
@@ -54,7 +54,7 @@ describe('useSidebarCollapse', () => {
         vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
         vi.spyOn(console, 'error').mockImplementation(() => {});
         const r = mount();
-        expect(r.current.collapsed).toEqual({ sidebar: false, folders: false, tags: false });
+        expect(r.current.collapsed).toEqual({ sidebar: false, folders: false, searches: false, tags: false });
         act(() => r.current.toggle('tags'));
         expect(r.current.collapsed.tags).toBe(true);
     });

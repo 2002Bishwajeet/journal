@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { SIDEBAR_COLLAPSE_KEY, readJson, writeJson } from '@/lib/storage';
 
-export type SidebarPart = 'sidebar' | 'folders' | 'tags';
+export type SidebarPart = 'sidebar' | 'folders' | 'searches' | 'tags';
 
 type CollapseState = Record<SidebarPart, boolean>;
 
-const PARTS: SidebarPart[] = ['sidebar', 'folders', 'tags'];
+const PARTS: SidebarPart[] = ['sidebar', 'folders', 'searches', 'tags'];
 
 /** Anything missing, malformed, or unreadable falls back to expanded. */
 function load(): CollapseState {
@@ -13,7 +13,7 @@ function load(): CollapseState {
     return Object.fromEntries(PARTS.map((p) => [p, stored?.[p] === true])) as CollapseState;
 }
 
-/** Collapsed state of the whole sidebar and its Folders/Tags sections, remembered across reloads. */
+/** Collapsed state of the whole sidebar and its Folders/Saved searches/Tags sections, remembered across reloads. */
 export function useSidebarCollapse() {
     const [state, setState] = useState<CollapseState>(load);
 

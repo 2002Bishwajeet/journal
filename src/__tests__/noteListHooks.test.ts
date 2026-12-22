@@ -50,6 +50,11 @@ vi.mock('@/hooks/useTags', () => ({
     useNotesByTag: (tag: string | null) => list(tag ? `tag:${tag}` : 'off'),
 }));
 
+const refreshSearch = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/useSavedSearchNotes', () => ({
+    useSavedSearchNotes: (search?: { id: string }) => ({ notes: search ? [{ docId: `found-by-${search.id}` }] : [], isLoading: false, refresh: refreshSearch }),
+}));
+
 import { useNoteListView } from '@/hooks/useNoteListView';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import type { NoteListEntry } from '@/types';
@@ -88,7 +93,7 @@ async function renderHook<T>(hook: () => T) {
 
 describe('useNoteListView', () => {
     const view = async (folderId: string | undefined, selectedTag: string | null = null) => {
-        const { api, unmount } = await renderHook(() => useNoteListView({ folderId, selectedTag }));
+        const { api, unmount } = await renderHook(() => useNoteListView({ folderId, selectedTag, folders: [] }));
         const value = api();
         await unmount();
         return { ids: value.notes.map((n) => n.docId), isManagementView: value.isManagementView, counts: value.counts };
@@ -104,6 +109,14 @@ describe('useNoteListView', () => {
 
     it('shows the tag list when a tag is selected', async () => {
         expect((await view(undefined, 'x')).ids).toEqual(['x']);
+    });
+
+    it('shows the notes of a saved search, also with one of them open', async () => {
+        const savedSearch = { id: 's1', name: 'Soup', query: 'soup' };
+        const { api, unmount } = await renderHook(() => useNoteListView({ folderId: 'f1', selectedTag: null, savedSearch, folders: [] }));
+        expect(api().notes.map((n) => n.docId)).toEqual(['found-by-s1']);
+        expect(api().refreshSearch).toBe(refreshSearch);
+        await unmount();
     });
 
     it('shows Trash and Archive as management views', async () => {
@@ -220,6 +233,20 @@ describe('useNoteActions', () => {
         await act(async () => api().createAndOpen(undefined));
 
         expect(mocks.createNote).toHaveBeenCalledWith({ folderId: 'main', tags: ['work'] });
+        await unmount();
+    });
+
+    it('keeps the saved search when a note is opened, moved or deleted', async () => {
+        const notes = [note('a', 'f1'), note('b', 'f9')];
+        const { api, unmount } = await actions({ savedSearchId: 's1', noteId: 'a', notes });
+        api().selectNote('b');
+        expect(mocks.navigate).toHaveBeenLastCalledWith('/f9/b?search=s1');
+        await act(async () => api().moveToFolder('a', 'f2'));
+        expect(mocks.navigate).toHaveBeenLastCalledWith('/f2/a?search=s1', { viewTransition: true });
+        await act(async () => api().deleteAndSelectNeighbour('a'));
+        expect(mocks.navigate).toHaveBeenLastCalledWith('/f9/b?search=s1', { replace: true, viewTransition: true });
+        await act(async () => api().deleteAndSelectNeighbour('a', { openNeighbour: false }));
+        expect(mocks.navigate).toHaveBeenLastCalledWith('/?search=s1', { replace: true });
         await unmount();
     });
 

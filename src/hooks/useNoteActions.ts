@@ -14,6 +14,7 @@ interface UseNoteActionsOptions {
     folderId: string | undefined;
     noteId: string | undefined;
     selectedTag: string | null;
+    savedSearchId?: string;
     /** The note list currently shown — used to pick a deleted note's neighbour. */
     notes: NoteListEntry[];
     folders: ReadonlyArray<{ id: string }>;
@@ -25,7 +26,7 @@ interface UseNoteActionsOptions {
 
 /**
  * Note actions for the layout's note list, Trash/Archive views and dialogs:
- * opening a note from the list (keeping a tag filter), trash/archive
+ * opening a note from the list (keeping a tag filter or saved search), trash/archive
  * transitions with user-visible error feedback, delete then open
  * the neighbour, and create then open.
  */
@@ -33,6 +34,7 @@ export function useNoteActions({
     folderId,
     noteId,
     selectedTag,
+    savedSearchId,
     notes,
     folders,
     closeTab,
@@ -93,16 +95,19 @@ export function useNoteActions({
         [archiveNote, handleTabClose],
     );
 
+    // A tag list or a saved search holds notes of any folder; opening one keeps the list.
+    const listParam = savedSearchId
+        ? `?search=${encodeURIComponent(savedSearchId)}`
+        : selectedTag
+          ? `?tag=${encodeURIComponent(selectedTag)}`
+          : '';
+    const notePath = (id: string) => {
+        const noteFolderId = listParam && notes.find((n) => n.docId === id)?.metadata.folderId;
+        return `/${noteFolderId || folderId}/${id}${listParam}`;
+    };
+
     const selectNote = (id: string) => {
-        const note = notes.find((n) => n.docId === id);
-        const targetFolder = note?.metadata.folderId || folderId;
-        if (selectedTag) {
-            slideNavigate("forward", () =>
-                navigate(`/${targetFolder}/${id}?tag=${encodeURIComponent(selectedTag)}`),
-            );
-        } else {
-            slideNavigate("forward", () => navigate(`/${folderId}/${id}`));
-        }
+        slideNavigate("forward", () => navigate(notePath(id)));
     };
 
     /** `openNeighbour` off (a phone): the open note goes to Trash and the list shows, not the next note. */
@@ -135,12 +140,12 @@ export function useNoteActions({
         // The next note takes its history entry; with no next note, leave as Back would.
         if (noteId === id) {
             if (nextNoteId) {
-                navigate(`/${folderId}/${nextNoteId}`, {
+                navigate(notePath(nextNoteId), {
                     replace: true,
                     viewTransition: true,
                 });
             } else {
-                backTo(`/${folderId}`);
+                backTo(listParam ? `/${listParam}` : `/${folderId}`);
             }
         }
     };
@@ -166,8 +171,7 @@ export function useNoteActions({
     /** Move a note to another folder; if it's the open note, the URL follows it there. */
     const moveToFolder = async (id: string, targetFolderId: string) => {
         if (!(await moveNote(id, targetFolderId)) || noteId !== id) return;
-        const tag = selectedTag ? `?tag=${encodeURIComponent(selectedTag)}` : '';
-        navigate(`/${targetFolderId}/${id}${tag}`, { viewTransition: true });
+        navigate(`/${targetFolderId}/${id}${listParam}`, { viewTransition: true });
     };
 
     return {
