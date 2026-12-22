@@ -2,7 +2,7 @@
 # Cross-origin isolation — required for SharedArrayBuffer, WebLLM (WASM threads)
 # and OPFS. Mirrors the dev/preview server headers in vite.config.ts.
 # NOTE: require-corp blocks cross-origin subresources that lack CORP/CORS.
-# External images are proxied via the service worker to satisfy this; if Google
+# The app fetches external images over CORS to satisfy this; if Google
 # Fonts ever break, switch require-corp -> credentialless (still enables SAB in Chrome).
 #
 # Content-Security-Policy, Report-Only for now (#671): violations show in the
@@ -23,7 +23,7 @@
 #   style-src 'unsafe-inline'   React style=, TipTap, framer-motion, and live blocks'
 #                               inline styles; CDN hosts for blocks
 #   font-src 'self' data:       @fontsource fonts; data: and CDN hosts for blocks
-#   img-src 'self' data: blob:  remote images come through the SW's /proxy-image/;
+#   img-src 'self' data: blob:  the owner photo, fetched over CORS, and
 #                               link previews and svg blocks are data:, share page
 #                               images blob:
 #   media-src 'self' data: blob: as img-src

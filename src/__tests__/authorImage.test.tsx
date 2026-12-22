@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-/** The sidebar and the Share pill's "People with access": our own photo from our public image through the service worker's proxy (fetched into a blob: URL without one), and initials while a contact loads. */
+/** The sidebar and the Share pill's "People with access": our own photo from our public image (fetched over CORS and kept on the device as a data: URL), and initials while a contact loads. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRoot, type Root } from 'react-dom/client';
 import { act, createElement } from 'react';
@@ -16,24 +16,34 @@ vi.mock('@/hooks/useContact', () => ({ useContact: mocks.useContact }));
 vi.mock('@/hooks/connections/useIsConnected', () => ({ useIsConnected: mocks.useIsConnected }));
 
 import { AuthorImage, OwnerImage } from '@/components/author/AuthorImage';
+import { OWNER_PHOTO_KEY } from '@/lib/storage';
 import { PersonLabel } from '@/components/share/SharePeopleSection';
 
 const PHOTO = 'https://me.example.com/pub/image';
-const PROXIED_PHOTO = `/proxy-image/${encodeURIComponent(PHOTO)}`;
-const BLOB_PHOTO = 'blob:photo';
+const jpeg = (body = 'jpeg') => new Response(new Blob([body], { type: 'image/jpeg' }));
+const dataUrl = (body = 'jpeg') => `data:image/jpeg;base64,${btoa(body)}`;
+const saveCopy = (identity: string, photo: string) => localStorage.setItem(OWNER_PHOTO_KEY, JSON.stringify({ identity, photo }));
+const savedPhoto = () => JSON.parse(localStorage.getItem(OWNER_PHOTO_KEY) ?? 'null')?.photo;
+
+const img = () => container.querySelector('img');
+const render = (element = createElement(OwnerImage, { size: 'xs' })) => act(async () => root.render(element));
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+// React holds updates until act() ends, so each poll is one act()
+const photoShows = (src: string) =>
+    vi.waitFor(async () => {
+        await settle();
+        expect(img()?.getAttribute('src')).toBe(src);
+    });
 
 let container: HTMLDivElement;
 let root: Root;
-let serviceWorker: EventTarget & { controller: object | null };
 const fetchMock = vi.fn();
 
 beforeEach(() => {
-    fetchMock.mockReset().mockResolvedValue(new Response(new Blob(['jpeg'], { type: 'image/jpeg' })));
+    fetchMock.mockReset().mockImplementation(async () => jpeg());
     vi.stubGlobal('fetch', fetchMock);
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue(BLOB_PHOTO);
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    serviceWorker = Object.assign(new EventTarget(), { controller: {} });
-    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: serviceWorker });
+    localStorage.clear();
+    localStorage.setItem('identity', 'me.example.com');
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -44,18 +54,18 @@ beforeEach(() => {
 afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    delete (navigator as { serviceWorker?: unknown }).serviceWorker;
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
 });
 
 describe('OwnerImage', () => {
-    it("shows the host identity's initials and public photo, not the app host's", () => {
+    it("shows the host identity's initials and public photo, not the app host's", async () => {
         expect(window.location.hostname).not.toBe('me.example.com');
-        act(() => root.render(createElement(OwnerImage, { size: 'xs' })));
+        fetchMock.mockImplementation(() => new Promise(() => {}));
+        await render();
 
         expect(container.textContent).toBe('ME');
-        expect(container.querySelector('img')!.getAttribute('src')).toBe(PROXIED_PHOTO);
+        expect(fetchMock).toHaveBeenCalledWith(PHOTO, { cache: 'no-cache' });
     });
 
     it('fits the initials to the circle instead of the 40px fallback default', () => {
@@ -66,77 +76,114 @@ describe('OwnerImage', () => {
         expect(fallback.className).not.toContain('h-10');
     });
 
-    it('fetches the photo into a blob: URL while no service worker controls the page, then uses the proxy', async () => {
-        serviceWorker.controller = null;
-        await act(async () => root.render(createElement(OwnerImage, { size: 'xs' })));
+    it('shows the fetched photo and saves a copy', async () => {
+        await render();
+        await photoShows(dataUrl());
 
-        expect(fetchMock).toHaveBeenCalledWith(PHOTO);
-        expect(container.querySelector('img')!.getAttribute('src')).toBe(BLOB_PHOTO);
-        expect(container.textContent).toBe('ME');
-
-        serviceWorker.controller = {};
-        act(() => serviceWorker.dispatchEvent(new Event('controllerchange')));
-        expect(container.querySelector('img')!.getAttribute('src')).toBe(PROXIED_PHOTO);
-        expect(URL.revokeObjectURL).toHaveBeenCalledWith(BLOB_PHOTO);
+        expect(container.textContent).toBe('');
+        expect(savedPhoto()).toBe(dataUrl());
     });
 
-    it('fetches the photo where service workers are unavailable (the iOS app)', async () => {
-        delete (navigator as { serviceWorker?: unknown }).serviceWorker;
-        await act(async () => root.render(createElement(OwnerImage, { size: 'xs' })));
+    it('shows the saved copy on the first render, offline too, never the initials', () => {
+        saveCopy('me.example.com', dataUrl('old'));
+        fetchMock.mockRejectedValue(new TypeError('offline'));
+        act(() => root.render(createElement(OwnerImage, { size: 'xs' })));
 
-        expect(fetchMock).toHaveBeenCalledWith(PHOTO);
-        const img = container.querySelector('img')!;
-        expect(img.getAttribute('src')).toBe(BLOB_PHOTO);
-
-        act(() => img.dispatchEvent(new Event('load')));
+        expect(img()!.getAttribute('src')).toBe(dataUrl('old'));
         expect(container.textContent).toBe('');
     });
 
-    it('keeps initials when the fetched photo is missing', async () => {
-        delete (navigator as { serviceWorker?: unknown }).serviceWorker;
-        fetchMock.mockResolvedValue(new Response(null, { status: 404 }));
-        await act(async () => root.render(createElement(OwnerImage, { size: 'xs' })));
-
-        expect(container.querySelector('img')).toBeNull();
+    it.each([
+        ['online', () => window.dispatchEvent(new Event('online'))],
+        ['the foreground', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ])('loads the photo after a failed download when the app comes back: %s', async (_, comeBack) => {
+        fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+        await render();
         expect(container.textContent).toBe('ME');
+
+        act(comeBack);
+        await photoShows(dataUrl());
     });
 
-    it('does not fetch when a service worker controls the page', () => {
-        act(() => root.render(createElement(OwnerImage, { size: 'xs' })));
+    it('replaces the copy when the photo changed', async () => {
+        saveCopy('me.example.com', dataUrl('old'));
+        fetchMock.mockImplementation(async () => jpeg('new'));
+        await render();
+        await photoShows(dataUrl('new'));
 
-        expect(fetchMock).not.toHaveBeenCalled();
+        expect(savedPhoto()).toBe(dataUrl('new'));
+    });
+
+    it('goes back to initials and drops the copy for a removed photo (404)', async () => {
+        saveCopy('me.example.com', dataUrl('old'));
+        fetchMock.mockResolvedValue(new Response(null, { status: 404 }));
+        await render();
+        await settle();
+
+        expect(img()).toBeNull();
+        expect(container.textContent).toBe('ME');
+        expect(localStorage.getItem(OWNER_PHOTO_KEY)).toBeNull();
+    });
+
+    it('keeps the copy when the server fails', async () => {
+        saveCopy('me.example.com', dataUrl('old'));
+        fetchMock.mockResolvedValue(new Response(null, { status: 503 }));
+        await render();
+        await settle();
+
+        expect(img()!.getAttribute('src')).toBe(dataUrl('old'));
+        expect(savedPhoto()).toBe(dataUrl('old'));
+    });
+
+    it('saves no copy once another tab signed out', async () => {
+        await render();
+        await photoShows(dataUrl());
+        localStorage.clear();
+        fetchMock.mockClear();
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+        await settle();
+
+        expect(fetchMock).toHaveBeenCalled();
+        expect(savedPhoto()).toBeUndefined();
+    });
+
+    it('never shows the copy of another identity', async () => {
+        saveCopy('sam.example.com', dataUrl('sam'));
+        fetchMock.mockRejectedValue(new TypeError('offline'));
+        await render();
+
+        expect(img()).toBeNull();
+        expect(container.textContent).toBe('ME');
     });
 });
 
 describe('AuthorImage', () => {
-    it('falls back to the owner when no identity is given', () => {
-        act(() => root.render(createElement(AuthorImage, {})));
+    it('falls back to the owner when no identity is given', async () => {
+        await render(createElement(AuthorImage, {}));
 
         expect(mocks.useContact).not.toHaveBeenCalled();
-        expect(container.querySelector('img')!.getAttribute('src')).toBe(PROXIED_PHOTO);
+        await photoShows(dataUrl());
     });
 
-    it("loads the signed-in identity's public photo straight away, with initials until it arrives", () => {
+    it("loads the signed-in identity's public photo straight away, with initials until it arrives", async () => {
         act(() => root.render(createElement(AuthorImage, { odinId: 'me.example.com', excludeLink: true })));
 
         // No contact lookup of ourselves over peer before the photo can start
         expect(mocks.useContact).not.toHaveBeenCalled();
         expect(mocks.useIsConnected).not.toHaveBeenCalled();
-        const img = container.querySelector('img')!;
-        expect(img.getAttribute('src')).toBe(PROXIED_PHOTO);
-        expect(img.className).toBe('hidden');
+        expect(fetchMock).toHaveBeenCalledWith(PHOTO, { cache: 'no-cache' });
         expect(container.textContent).toBe('ME');
 
-        act(() => img.dispatchEvent(new Event('load')));
+        await photoShows(dataUrl());
         expect(container.textContent).toBe('');
-        expect(img.className).not.toBe('hidden');
     });
 
-    it('keeps our initials when the public photo fails', () => {
-        act(() => root.render(createElement(AuthorImage, { odinId: 'me.example.com', excludeLink: true })));
-        act(() => container.querySelector('img')!.dispatchEvent(new Event('error')));
+    it('keeps our initials when the public photo does not decode', async () => {
+        await render(createElement(AuthorImage, { odinId: 'me.example.com', excludeLink: true }));
+        await photoShows(dataUrl());
+        act(() => img()!.dispatchEvent(new Event('error')));
 
-        expect(container.querySelector('img')).toBeNull();
+        expect(img()).toBeNull();
         expect(container.textContent).toBe('ME');
     });
 

@@ -7,18 +7,10 @@
  */
 import type { DotYouClient } from '@homebase-id/js-lib/core';
 import { getLinkPreview, resizeImageFromBlob } from '@homebase-id/js-lib/media';
+import { blobToDataUri } from '@/lib/utils';
 import { dataUriToBlob, toPreviewAttrs, type LinkPreviewAttrs } from '@/lib/editor/linkPreview';
 
 const MAX_IMAGE_CHARS = 60_000;
-
-function blobToDataUri(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
 
 async function shrinkImage(imageUrl: string | undefined): Promise<string | null> {
   const blob = imageUrl ? dataUriToBlob(imageUrl) : null;
