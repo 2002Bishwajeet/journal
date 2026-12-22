@@ -1,3 +1,0 @@
-ts	phase	decision	why	evidence	result
-1797953172	start	new branch from origin/main	no existing branch	origin/main a867e78a	ok
-1797953172	implement	fetch pub/image directly in all environments, keep a data: URL in localStorage; drop the SW /proxy-image/ route and imageProxy	proxy is cache-first so a changed or removed photo is never seen; a sync store is needed for the first render; the route had no other user	src/hooks/useOwnerPhoto.ts	verify.sh, lint, tsc pass
