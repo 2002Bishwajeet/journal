@@ -72,12 +72,13 @@ await step('hidden', async () => {
   while (!(await find(settings, 2000).catch(() => null))) await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
   await tap(settings);
   await tap(`label CONTAINS 'Security'`);
-  await find(`label == 'Show notes outside the app'`);
+  const toggle = `type == 'XCUIElementTypeSwitch' AND label == 'Show notes outside the app'`;
+  await find(toggle);
   const before = snapshot();
   // Polled during the tap: the purge itself redacts the file, before the page's next write.
   const [purged] = await Promise.all([
     waitFor('the redacted snapshot', () => snapshot().redacted, 15_000).then(snapshot),
-    tap(`label == 'Show notes outside the app'`),
+    tap(toggle),
   ]);
   if (purged.updatedAt !== before.updatedAt) throw new Error('only the next write redacted the snapshot');
   await browser.pause(4000);
@@ -91,7 +92,7 @@ await step('sign-out', async () => {
   await tap(`type == 'XCUIElementTypeButton' AND label == 'Settings'`);
   await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS 'Account'`);
   await tap(`type == 'XCUIElementTypeButton' AND label == 'Sign out'`);
-  await find(`label == 'Sign out?'`);
+  await find(`type == 'XCUIElementTypeStaticText' AND label == 'Sign out?'`);
   await tap(`type == 'XCUIElementTypeButton' AND label == 'Sign out'`);
   await waitFor('the files to go', () => !existsSync(BRIDGE), 10_000);
   await browser.pause(8000);

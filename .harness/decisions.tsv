@@ -11,3 +11,4 @@ ts	phase	decision	why	evidence	result
 2026-12-23T02:33:24+05:30	implement	the snapshot is written at once when the user leaves the app	a widget is looked at right after the app is left, and iOS stops the page before the 2 s debounce ends	src/hooks/useNativeBridge.ts	vitest pass; the leave step of bridge-check.ts pending
 2026-12-23T03:07:24+05:30	unit	CI (lint, test, typecheck) passes		actions run 51169036905 at 538dda30	ok
 2026-12-23T03:07:24+05:30	fix	the bridge check also runs after a failed share step	the WebDriver session died in the Photos step of the share check, so the bridge check never started	actions run 51169258459	rerun pending
+2026-12-23T03:35:45+05:30	unit	edit, leave, action and signal pass in the Simulator	hide and sign-out failed on a label that matches several elements, now narrowed by type	actions run 51176360158	the three share steps pass too; rerun pending
