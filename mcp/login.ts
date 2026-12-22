@@ -23,7 +23,7 @@ function promptForIdentity(): Promise<string> {
     });
 }
 
-function openBrowser(url: string): void {
+export function openBrowser(url: string): void {
     // Windows: rundll32 opens the default browser without a shell, which would split the URL at its `&`s.
     const [cmd, ...args] =
         process.platform === 'darwin' ? ['open'] : process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler'] : ['xdg-open'];
@@ -101,7 +101,7 @@ export async function login(
     const identity = getDomainFromUrl(identityArg || (await promptForIdentity())) ?? '';
 
     if (!(await checkIdentity(identity))) {
-        throw new Error(`Not a valid Homebase identity: ${identity}`);
+        throw Object.assign(new Error(`Not a valid Homebase identity: ${identity}`), { name: 'NotAHomebaseError' });
     }
 
     const eccKey = await createEccPair();
