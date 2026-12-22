@@ -146,6 +146,13 @@ export interface CollaborationInviteContent {
     sharedAt: string;
 }
 
+/** A named search; `query` is in the search dialog's syntax, as typed (#1645). */
+export interface SavedSearch {
+    id: string;
+    name: string;
+    query: string;
+}
+
 // Sync tracking for local ↔ remote mapping
 export interface SyncRecord {
     localId: string;
@@ -185,11 +192,14 @@ export interface AppState {
     lastSyncAt?: Date;
 }
 
+/** What a sync error can belong to; `search` is a saved search. */
+export type SyncErrorEntity = 'folder' | 'note' | 'image' | 'search';
+
 // Sync error tracking
 export interface SyncError {
     id?: number;
     entityId: string;
-    entityType: 'folder' | 'note' | 'image';
+    entityType: SyncErrorEntity;
     operation: 'push' | 'pull' | 'upload';
     errorMessage: string;
     errorCode?: string;

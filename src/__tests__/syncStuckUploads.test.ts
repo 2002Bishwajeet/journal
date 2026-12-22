@@ -131,7 +131,7 @@ describe('image uploads that fail (#874)', () => {
         });
         expect(errorLog).toHaveBeenCalledWith(expect.stringContaining(
             `upload of image ${UPLOAD_ID} failed (unhandledScenario): HTTP 400: Too many Payloads count 26 in FileMetadata max 25; not retrying`));
-        expect(await getPendingSyncCount()).toEqual({ notes: 0, folders: 0, images: 0, failed: 1 });
+        expect(await getPendingSyncCount()).toEqual({ notes: 0, folders: 0, images: 0, savedSearches: 0, failed: 1 });
         expect(await getNextImageRetryAt()).toBeUndefined();
 
         // The retry loop is over: later syncs never send it again
@@ -151,7 +151,7 @@ describe('image uploads that fail (#874)', () => {
         expect((await getPendingImageUpload(UPLOAD_ID))?.status).toBe('failed');
         const row = await errorRow();
         expect(row.permanent).toBe(false);
-        expect(await getPendingSyncCount()).toEqual({ notes: 0, folders: 0, images: 1, failed: 0 });
+        expect(await getPendingSyncCount()).toEqual({ notes: 0, folders: 0, images: 1, savedSearches: 0, failed: 0 });
         // Not due again until the backoff ends
         expect(await getNextImageRetryAt()).toBeGreaterThan(Date.now());
         await svc.processPendingImageUploads();
@@ -236,7 +236,7 @@ describe('image uploads that fail (#874)', () => {
         expect(row?.status).toBe('discarded');
         expect(row?.blobData).toEqual(new Uint8Array([1, 2, 3]));
         expect(await errorRow()).toBeUndefined();
-        expect(await getPendingSyncCount()).toEqual({ notes: 0, folders: 0, images: 0, failed: 0 });
+        expect(await getPendingSyncCount()).toEqual({ notes: 0, folders: 0, images: 0, savedSearches: 0, failed: 0 });
         expect(await getPendingSyncItems()).toEqual([]);
         // Retry all leaves a discarded image alone
         await clearRetryBackoff();
@@ -254,7 +254,7 @@ describe('note pushes that fail with a 4xx (#874)', () => {
         await recordSyncError(DOC_ID, 'note', 'push', 'HTTP 400: bad', { code: 'invalidUpload', permanent: true });
 
         expect(await getEntityIdsInBackoff('push')).toEqual(new Set([DOC_ID]));
-        expect(await getPendingSyncCount()).toEqual({ notes: 0, folders: 0, images: 0, failed: 1 });
+        expect(await getPendingSyncCount()).toEqual({ notes: 0, folders: 0, images: 0, savedSearches: 0, failed: 1 });
         expect((await getPendingSyncItems())[0]).toMatchObject({ status: 'failed', nextRetryAt: null, error: { code: 'invalidUpload' } });
 
         await clearRetryBackoff(DOC_ID);

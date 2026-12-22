@@ -9,3 +9,4 @@ export * from './syncErrors';
 export * from './diagnostics';
 export * from './tags';
 export * from './maintenance';
+export * from './savedSearches';

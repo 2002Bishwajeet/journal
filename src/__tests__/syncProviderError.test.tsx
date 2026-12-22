@@ -23,7 +23,7 @@ vi.mock('@/lib/homebase/SyncService', () => ({
 vi.mock('@/lib/db', () => ({
     migrateExistingDataToSync: vi.fn(),
     needsSyncMigration: async () => false,
-    getPendingSyncCount: async () => ({ notes: 0, folders: 0, images: 0, failed: 0 }),
+    getPendingSyncCount: async () => ({ notes: 0, folders: 0, images: 0, savedSearches: 0, failed: 0 }),
     getAppState: async () => undefined,
     markPendingDelete: vi.fn(),
 }));

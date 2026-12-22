@@ -1,6 +1,7 @@
 import type { DotYouClient, HomebaseFile } from '@homebase-id/js-lib/core';
 import { FolderDriveProvider } from './FolderDriveProvider';
 import { NotesDriveProvider } from './NotesDriveProvider';
+import { SavedSearchesDriveProvider } from './SavedSearchesDriveProvider';
 import { InboxProcessor } from './InboxProcessor';
 import {
     getSyncRecord,
@@ -17,7 +18,7 @@ import {
 import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, STORAGE_KEY_LAST_SYNC, STORAGE_KEY_LAST_ZK_SYNC } from './config';
 import { isZkEnabled } from './zk';
 import { onZkDrive } from './noteDrive';
-import type { SyncRecord, SyncProgress } from '@/types';
+import type { SyncRecord, SyncProgress, SyncErrorEntity } from '@/types';
 import { documentBroadcast } from '@/lib/broadcast';
 import type { OnlineContextType } from '@/contexts/OnlineContext';
 import { notesProviderOf, type SyncContext } from './sync/context';
@@ -28,6 +29,7 @@ import * as images from './sync/imageUploads';
 import * as merge from './sync/merge';
 import * as sharedPull from './sync/sharedPull';
 import * as zkMove from './sync/zkMove';
+import { syncSavedSearches } from './sync/savedSearches';
 import { describeSyncError, type SyncErrorInfo } from './sync/syncErrorInfo';
 import { didSyncFail, isOutageError } from './sync/syncOutcome';
 
@@ -56,6 +58,7 @@ export interface SyncResult {
  * 2. Merge Yjs documents for notes (CRDT handles conflicts)
  * 3. Push local pending changes
  * 4. Process pending image uploads
+ * 5. Pull and push saved searches
  *
  * The pull, push, peer-note, image-upload and merge logic lives in ./sync/;
  * the methods here delegate to it.
@@ -175,11 +178,14 @@ export class SyncService {
             await saveAppState(STORAGE_KEY_LAST_SYNC, syncTime);
             if (isZkEnabled()) await saveAppState(STORAGE_KEY_LAST_ZK_SYNC, syncTime);
 
-            // 5. Report when the pushes and image uploads skipped for backoff can be retried (#263, #374)
+            // 5. Saved searches
+            const savedSearches = await syncSavedSearches(this.#ctx, new SavedSearchesDriveProvider(this.#dotYouClient));
+
+            // 6. Report when the pushes and image uploads skipped for backoff can be retried (#263, #374)
             const retryTimes = (await Promise.all([getNextPushRetryAt(), getNextImageRetryAt()])).filter((t) => t !== undefined);
             result.nextRetryAt = retryTimes.length > 0 ? Math.min(...retryTimes) : undefined;
 
-            const succeeded = result.pulled.folders + result.pulled.notes + result.pushed.folders + result.pushed.notes + uploaded;
+            const succeeded = result.pulled.folders + result.pulled.notes + result.pushed.folders + result.pushed.notes + uploaded + savedSearches;
             if (didSyncFail({ succeeded, outages: this.#outages })) {
                 result.failed = true;
                 result.errors.push(`Every change this sync tried failed (${this.#outages})`);
@@ -205,7 +211,7 @@ export class SyncService {
      * A permanent push or upload error stops automatic retries; a failed pull keeps
      * its own attempt limit. Returns what the error says.
      */
-    private async logSyncError(entityId: string, entityType: 'folder' | 'note' | 'image', operation: 'push' | 'pull' | 'upload', error: unknown): Promise<SyncErrorInfo> {
+    private async logSyncError(entityId: string, entityType: SyncErrorEntity, operation: 'push' | 'pull' | 'upload', error: unknown): Promise<SyncErrorInfo> {
         const info = describeSyncError(error);
         const permanent = info.permanent && operation !== 'pull';
         if (isOutageError(error)) this.#outages++;

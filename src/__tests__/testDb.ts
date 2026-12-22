@@ -57,6 +57,7 @@ export async function resetTestDatabase(): Promise<void> {
     DELETE FROM pending_image_deletions;
     DELETE FROM sync_errors;
     DELETE FROM document_snapshots;
+    DELETE FROM saved_searches;
     DELETE FROM folders WHERE id != '${MAIN_FOLDER_ID}';
   `);
 }

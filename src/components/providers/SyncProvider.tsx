@@ -32,6 +32,7 @@ export interface PendingCount {
   notes: number;
   folders: number;
   images: number;
+  savedSearches: number;
   /** Changes a sync will still send. */
   total: number;
   /** Changes sync stopped retrying (a permanent error, #874); not in `total`. */
@@ -48,6 +49,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     notes: 0,
     folders: 0,
     images: 0,
+    savedSearches: 0,
     total: 0,
     failed: 0,
   });
@@ -76,7 +78,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       const counts = await getPendingSyncCount();
       setPendingCount({
         ...counts,
-        total: counts.notes + counts.folders + counts.images,
+        total: counts.notes + counts.folders + counts.images + counts.savedSearches,
       });
     } catch (error) {
       console.error("[SyncProvider] Error getting pending count:", error);
