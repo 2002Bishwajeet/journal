@@ -1,0 +1,7 @@
+ts	phase	decision	why	evidence	result
+2026-12-22T16:38:18+01:00	start	new branch from origin/main	no earlier branch	a867e78a	ok
+2026-12-22T16:38:18+01:00	implement	the page tells iOS keep true or false; iOS keeps nothing until told	only the page knows a locked note, hidden notes, a sign-out and a failed boot	src/lib/native/lastScreen.ts	ok
+2026-12-22T16:38:18+01:00	implement	any unlocked note or folder forbids the picture, not only the one on screen	the list also shows the text of an unlocked note	src/lib/noteLock.ts anyNoteOpen	ok
+2026-12-22T16:38:18+01:00	implement	__JOURNAL_RESTORED__ is false on a launch past 8 s, true only once the note is shown	the resume check must keep a page that is up but slow, as before; the cover waits for true	src/lib/resumeRestore.ts	ok
+2026-12-22T16:38:18+01:00	implement	a launch gives up only 8 s after its screen rendered	a note locked, deleted or shortened elsewhere never reaches the saved offset	src/__tests__/resumeRestore.test.ts	ok
+2026-12-22T16:38:18+01:00	unit	page side	tests first	src/__tests__/lastScreen.test.ts src/__tests__/resumeRestore.test.ts	vitest related: 113 pass
