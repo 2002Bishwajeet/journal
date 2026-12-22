@@ -63,6 +63,12 @@ fn launch_returns_to(screen: &Url) -> bool {
     screen.query().is_none() && (1..=2).contains(&depth)
 }
 
+/// Whether the picture no longer fits the web view it covers. On every launch UIKit first gives the
+/// web view no size at all, and then its own again.
+fn was_resized(cover: (u32, u32), web_view: (u32, u32)) -> bool {
+    web_view != (0, 0) && web_view != cover
+}
+
 fn picture_key(database_key: &[u8]) -> aead::LessSafeKey {
     let info = [KEY_INFO];
     let secret = hkdf::Salt::new(hkdf::HKDF_SHA256, &[0; 32]).extract(database_key);
@@ -146,7 +152,7 @@ mod sys {
     use tauri::webview::{PageLoadEvent, PlatformWebview};
     use tauri::{AppHandle, Manager, RunEvent, Runtime, WebviewWindow, WindowEvent};
 
-    use super::{delete, may_save, picture_key, read, seal, Look};
+    use super::{delete, may_save, picture_key, read, seal, was_resized, Look};
     use crate::{db_key, webview_recovery};
 
     const JPEG_QUALITY: f64 = 0.8;
@@ -182,13 +188,13 @@ mod sys {
                     PAGE_ALLOWS.store(false, Ordering::SeqCst);
                 }
             })
-            .on_event(|app, event| match event {
+            .on_event(|_, event| match event {
                 // A link opens another screen than the one in the picture.
                 RunEvent::Opened { .. } => uncover(false),
                 RunEvent::WindowEvent {
                     event: WindowEvent::Resized(_),
                     ..
-                } => uncover_if_resized(app),
+                } if cover_was_resized() => uncover(false),
                 _ => {}
             })
             .build()
@@ -206,13 +212,17 @@ mod sys {
         &*platform.inner().cast::<UIView>()
     }
 
+    fn points(view: &UIView) -> (u32, u32) {
+        let size = view.bounds().size;
+        (size.width.round() as u32, size.height.round() as u32)
+    }
+
     fn look<R: Runtime>(app: &AppHandle<R>, web_view: &UIView) -> Look {
-        let size = web_view.bounds().size;
         // SAFETY: a plain property, read on the main thread.
         let style = unsafe { web_view.traitCollection().userInterfaceStyle() };
         Look {
             version: app.package_info().version.to_string(),
-            size: (size.width.round() as u32, size.height.round() as u32),
+            size: points(web_view),
             dark: style == UIUserInterfaceStyle::Dark,
             // `set_style` in lib.rs overrides it for the light and dark themes.
             follows_os: web_view.window().map_or(true, |window| {
@@ -376,30 +386,12 @@ mod sys {
         Some(())
     }
 
-    /// Every launch sends a resize while UIKit still lays the new window out, so the size counts
-    /// only once the event loop has gone on.
-    fn uncover_if_resized<R: Runtime>(app: &AppHandle<R>) {
-        if COVER.with(|cover| cover.borrow().is_none()) {
-            return;
-        }
-        let Some(window) = app.get_webview_window("main") else {
-            return;
-        };
-        std::thread::spawn(move || {
-            let _ = window.with_webview(|_| {
-                if cover_was_resized() {
-                    uncover(false);
-                }
-            });
-        });
-    }
-
     fn cover_was_resized() -> bool {
         COVER.with(|cover| {
             let cover = cover.borrow();
             cover.as_ref().is_some_and(|view| {
                 view.superview()
-                    .is_some_and(|web_view| web_view.bounds().size != view.bounds().size)
+                    .is_some_and(|web_view| was_resized(points(view), points(&web_view)))
             })
         })
     }
@@ -563,6 +555,14 @@ mod tests {
         assert!(look().fits(&after(MAX_AGE_SECS)));
         assert!(!look().fits(&after(MAX_AGE_SECS + 1)));
         assert!(!after(1).fits(&look()), "the clock was set back");
+    }
+
+    #[test]
+    fn rules_the_picture_goes_when_the_device_turns_but_stays_while_a_launch_lays_out() {
+        let cover = look().size;
+        assert!(was_resized(cover, (874, 402)));
+        assert!(!was_resized(cover, cover));
+        assert!(!was_resized(cover, (0, 0)), "UIKit's first layout");
     }
 
     const JPEG: &[u8] = b"\xff\xd8 Dear diary,\n\xff\xd9";
