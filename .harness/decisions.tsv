@@ -16,3 +16,4 @@ ts	phase	decision	why	evidence	result
 2026-12-22T17:01:41+01:00	implement	the cover goes after 15 s at the latest	same limit as a reload; the loading screen then tells more	src-tauri/src/webview_recovery.rs wait_until_restored	ok
 2026-12-22T17:01:41+01:00	implement	the cover takes the taps	else a tap reaches a page that the person can't see	src-tauri/src/last_screen.rs cover	ok
 2026-12-22T17:01:41+01:00	unit	native side	typed UIKit calls, so the iOS part is type-checked on Linux too	src-tauri/src/last_screen.rs	cargo test: 75 pass; cargo check for iOS and macOS ok; lint, build and verify.sh ok; not run on a device or Simulator
+2026-12-22T17:17:46+01:00	fix	the type of __TAURI_INTERNALS__ moves from themeColor.ts to native.ts	mcp/tsconfig.json checks lastScreen.ts but never themeColor.ts; it reaches native.ts through bridge.ts	src/lib/native.ts:13	lint and build (tsc -b) exit 0; vitest: 32 pass
