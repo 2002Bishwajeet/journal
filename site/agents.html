@@ -924,7 +924,7 @@ Logged in as <span class="identity">type.your.identity.here</span>. Credentials 
               <dl class="params">
                 <div><dt><code>id</code> <span>string, required</span></dt><dd>The note's id.</dd></div>
                 <div><dt><code>access</code> <span>"private", "public" or "people", required</span></dt><dd>Who should see it.</dd></div>
-                <div><dt><code>with</code> <span>object[], optional</span></dt><dd>For <code>people</code>, the full list: <code>{ kind: "person", id: &lt;their identity&gt; }</code> or <code>{ kind: "circle", id: &lt;id or name&gt; }</code>, with <code>role</code> <code>viewer</code> (default) or <code>editor</code> for circles.</dd></div>
+                <div><dt><code>with</code> <span>object[], optional</span></dt><dd>For <code>people</code>, the full list: <code>{ kind: "person", id: &lt;their identity&gt; }</code> or <code>{ kind: "circle", id: &lt;id or name&gt; }</code>, with <code>role</code> <code>viewer</code> (default) or <code>editor</code>. A circle can be an editor; a person can be an editor of a private note only.</dd></div>
               </dl>
               <h5 class="spec-head">Returns</h5>
               <p><code>{ id, status, access, link }</code>, where <code>status</code> is <code>pending</code> (until Journal makes the change) or <code>unchanged</code>.</p>
