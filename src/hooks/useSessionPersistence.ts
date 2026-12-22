@@ -68,16 +68,21 @@ export function useSessionPersistence(): void {
     // Restore last viewed note on initial app load
     useEffect(() => {
         if (hasRestoredRef.current) return;
+        // No restore for this launch: installResumeRestore must stop waiting for one.
+        const skipRestore = () => {
+            hasRestoredRef.current = true;
+            sessionRestoreDone();
+        };
         if (location.pathname !== '/') {
             // The user navigated before the restore applied; theirs wins.
-            hasRestoredRef.current = true;
+            skipRestore();
             return;
         }
         // A query string means the URL already carries intent (a PWA shortcut,
         // a tag filter, a permission redirect) — restoring the last note would
         // race with (and override) whatever is handling it.
         if (location.search) {
-            hasRestoredRef.current = true;
+            skipRestore();
             return;
         }
         // Only a new launch restores. A reload, or Back to an entry from before one (iOS
@@ -86,7 +91,7 @@ export function useSessionPersistence(): void {
         // note again and again.
         const [load] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
         if (load && load.type !== 'navigate') {
-            hasRestoredRef.current = true;
+            skipRestore();
             return;
         }
 
