@@ -27,4 +27,6 @@ jobs:
         if: always()
         with:
           name: probe
-          path: probe/
+          path: |
+            probe/
+            test-results/

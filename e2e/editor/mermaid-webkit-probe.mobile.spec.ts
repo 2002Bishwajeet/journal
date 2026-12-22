@@ -1,5 +1,5 @@
 import { test, waitForAppReady, withFencedPage } from '../fixtures';
-import { activeEditor, createNote, mermaidFrame, pastePlainText } from '../support/actions';
+import { activeEditor, createNote, mermaidFrame } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
 
 // TEMPORARY probe for #1624: how does a real WebKit draw HTML labels and svg text labels?
@@ -21,7 +21,12 @@ for (const [kind, userAgent] of [['svg', SAFARI], ['html', `${SAFARI} Chrome/131
         await createNote(app, { title: `Probe ${name} ${kind} ${Date.now()}`, body: 'Probe.' });
         const editor = activeEditor(app);
         await app.keyboard.press('Enter');
-        await pastePlainText(app, '```mermaid\n' + source + '\n```\n\nAfter.');
+        await editor.evaluate((el, pasted) => {
+          const data = new DataTransfer();
+          data.setData('text/html', pasted);
+          data.setData('text/plain', '');
+          el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+        }, `<pre><code class="language-mermaid">${source.replace(/>/g, '&gt;')}</code></pre><p>After.</p>`);
         const block = editor.locator('[data-live-block="mermaid"]');
         await block.scrollIntoViewIfNeeded();
         const body = mermaidFrame(block).locator('body');
