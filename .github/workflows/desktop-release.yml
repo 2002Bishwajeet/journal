@@ -34,6 +34,12 @@ name: Desktop Release
 # latest.json before the release is published. The desktop updater then installs
 # the release even for a license key whose updates ended (#1316). The field isn't
 # signed; it can only make the updater install a bundle whose signature it still checks.
+# When you finish a security release's draft by hand, set `security` on again: the flag is
+# only written after every build succeeded, so the draft doesn't carry it yet.
+#
+# Every release also gets `"securityFloor"` in latest.json (scripts/security-floor.mjs): the
+# newest security release's version. An app older than it updates even with ended updates,
+# so one that was offline for that release doesn't skip it (#1332).
 on:
   workflow_dispatch:
     inputs:
@@ -275,13 +281,15 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+          TAG: ${{ inputs.tag }}
         run: |
           dmg=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
           xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
           xcrun stapler staple "$dmg"
-          if [ "${{ inputs.publish }}" = true ]; then
+          if [ "$PUBLISH" = true ]; then
             cp "$dmg" "$RUNNER_TEMP/Journal-darwin-universal.dmg"
-            gh release upload "${{ inputs.tag }}" "$RUNNER_TEMP/Journal-darwin-universal.dmg" -R "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$RUNNER_TEMP/Journal-darwin-universal.dmg" -R "$GITHUB_REPOSITORY" --clobber
           fi
 
       - name: Upload installers
@@ -312,6 +320,13 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
     steps:
+      # For scripts/security-floor.mjs, from the workflow's own ref: an old tag may not have it.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - name: Check latest.json
         run: |
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p latest.json -D "$RUNNER_TEMP"
@@ -321,12 +336,19 @@ jobs:
           done
 
       # After every build merged its platform: the release is still a draft, so the file can be replaced.
-      - name: Mark latest.json as a security release
-        if: inputs.security
+      # The floor comes from the newest published release with a latest.json; a failed lookup or
+      # download fails the job rather than dropping it.
+      - name: Write the security fields into latest.json
+        env:
+          SECURITY: ${{ inputs.security }}
         run: |
-          mkdir "$RUNNER_TEMP/security"
-          jq '.security = true' "$RUNNER_TEMP/latest.json" > "$RUNNER_TEMP/security/latest.json"
-          gh release upload "$TAG" "$RUNNER_TEMP/security/latest.json" -R "$GITHUB_REPOSITORY" --clobber
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq 'map(select((.draft | not) and any(.assets[]; .name == "latest.json")))[0].tag_name // empty')
+          if [ -n "$previous" ]; then
+            gh release download "$previous" -R "$GITHUB_REPOSITORY" -p latest.json -D "$RUNNER_TEMP/previous"
+          fi
+          node scripts/security-floor.mjs "$RUNNER_TEMP/latest.json" ${previous:+"$RUNNER_TEMP/previous/latest.json"}
+          gh release upload "$TAG" "$RUNNER_TEMP/latest.json" -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Upload SHA256SUMS.txt
         run: |
