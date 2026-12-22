@@ -204,7 +204,7 @@ describe('useSessionPersistence', () => {
             error.mockRestore();
         });
 
-        it('does not pull the user back when they navigate while the restore is pending', async () => {
+        it('does not pull the user back when they navigate while the restore is pending, and stops waiting (#1670)', async () => {
             let resolveEntry: (value: unknown) => void = () => { };
             mocks.getSearchIndexEntry.mockImplementation(
                 () => new Promise((resolve) => { resolveEntry = resolve; }),
@@ -223,9 +223,29 @@ describe('useSessionPersistence', () => {
             await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 
             expect(mocks.navigate).not.toHaveBeenCalled();
+            expect(mocks.sessionRestoreDone).toHaveBeenCalled();
 
             await act(async () => root.unmount());
             el.remove();
+        });
+
+        it.each([
+            ['the URL has a query string', () => { mocks.location = { pathname: '/', search: '?action=search' }; }],
+            ['the URL is not the root', () => { mocks.location = { pathname: '/f2', search: '' }; }],
+            ['the page was reloaded', () => {
+                vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'reload' }] as unknown as PerformanceEntryList);
+            }],
+        ])('says the restore is done when there is none because %s (#1670)', async (_, arrange) => {
+            arrange();
+
+            const s = await mountSession();
+            await s.settle(200);
+
+            expect(mocks.navigate).not.toHaveBeenCalled();
+            expect(mocks.sessionRestoreDone).toHaveBeenCalledOnce();
+
+            await s.unmount();
+            vi.restoreAllMocks();
         });
 
         it.each(['?action=new', '?tag=x'])('does not restore when the URL has a query string (%s)', async (search) => {

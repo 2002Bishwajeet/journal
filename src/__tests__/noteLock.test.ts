@@ -27,7 +27,7 @@ import {
     updateSearchIndexMetadata,
     upsertSearchIndex,
 } from '@/lib/db/queries';
-import { isNoteOpen, relockNotes, setFolderLocked, setNoteLocked, unlockFolder, unlockNote } from '@/lib/noteLock';
+import { anyNoteOpen, isFolderOpen, isNoteOpen, relockNotes, setFolderLocked, setNoteLocked, subscribeNoteLocks, unlockFolder, unlockNote } from '@/lib/noteLock';
 import { lockApp } from '@/lib/appLock';
 import { createLocalDeps } from '@/lib/agent/local/localDeps';
 import { TOOLS } from '@/lib/agent/tools/registry';
@@ -228,6 +228,28 @@ describe('unlocking and locking again', () => {
         expect(isNoteOpen(open, false)).toBe(true);
         await setNoteLocked(OPEN, true);
         expect(isNoteOpen(open, false)).toBe(false);
+    });
+
+    it('removing a lock forgets what was opened and says so; a refused removal does not (#1670)', async () => {
+        await unlockNote(secret, false);
+        await unlockFolder(VAULT);
+        const listener = vi.fn();
+        const unsubscribe = subscribeNoteLocks(listener);
+
+        touchId('cancelled');
+        expect(await setNoteLocked(SECRET, false)).toBe('cancelled');
+        expect(await setFolderLocked(VAULT, false)).toBe('cancelled');
+        expect(isNoteOpen(secret, false)).toBe(true);
+        expect(isFolderOpen(VAULT)).toBe(true);
+        expect(listener).not.toHaveBeenCalled();
+
+        touchId(null);
+        expect(await setNoteLocked(SECRET, false)).toBe('done');
+        expect(anyNoteOpen()).toBe(true);
+        expect(await setFolderLocked(VAULT, false)).toBe('done');
+        expect(anyNoteOpen()).toBe(false);
+        expect(listener).toHaveBeenCalledTimes(2);
+        unsubscribe();
     });
 
     it('Lock now locks every unlocked note and folder again', async () => {

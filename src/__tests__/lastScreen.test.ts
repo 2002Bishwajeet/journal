@@ -12,7 +12,11 @@ import { createRoot, type Root } from 'react-dom/client';
 
 // confirm_owner: null is a confirmed owner.
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
-vi.mock('@/lib/db/queries', () => ({}));
+vi.mock('@/lib/db/queries', () => ({
+    getSearchIndexEntry: vi.fn(async () => ({ title: 'Diary', metadata: { locked: true } })),
+    updateSearchIndexMetadata: vi.fn(),
+    updateSyncStatus: vi.fn(),
+}));
 
 const invoke = vi.fn<(command: string, args: object) => Promise<unknown>>(async () => null);
 const told = () => invoke.mock.calls.map(([command, args]) => {
@@ -120,6 +124,14 @@ describe('what the page tells iOS', () => {
         await unlockNote({ docId: 'note-1', metadata: { folderId: 'folder-1' } }, false);
         expect(told()).toEqual([true, false]);
         relockNotes();
+        expect(told()).toEqual([true, false, true]);
+    });
+
+    it('allows it again once the lock of the opened note is removed (#1670)', async () => {
+        await watch();
+        const { unlockNote, setNoteLocked } = await import('@/lib/noteLock');
+        await unlockNote({ docId: 'note-1', metadata: { folderId: 'folder-1' } }, false);
+        await setNoteLocked('note-1', false);
         expect(told()).toEqual([true, false, true]);
     });
 
