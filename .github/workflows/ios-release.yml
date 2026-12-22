@@ -299,6 +299,29 @@ jobs:
           codesign -d --entitlements - --xml "$app" > "$RUNNER_TEMP/entitlements.plist"
           node scripts/ios-entitlements.mjs "$RUNNER_TEMP/entitlements.plist"
 
+      # #1018: App Store Connect wants an extension to have the app's versions, and without the App
+      # Group it can't hand anything to the app. The dry run has every target; a signed build leaves
+      # out one with no App ID.
+      - name: Check the extensions
+        run: |
+          app=$(find src-tauri/gen/apple/build -path '*.xcarchive/Products/Applications/*.app' -prune | head -1)
+          versions() { for key in CFBundleShortVersionString CFBundleVersion; do /usr/libexec/PlistBuddy -c "Print :$key" "$1/Info.plist"; done | xargs; }
+          for name in $(node -p "require('./native/apple/targets.json').map((t) => t.name).join(' ')"); do
+            appex="$app/PlugIns/$name.appex"
+            if [ ! -x "$appex/$name" ]; then
+              if [ "$DRY_RUN" = true ]; then echo "::error::$appex is not in the app"; exit 1; fi
+              echo "::warning::This build has no $name"
+              continue
+            fi
+            if [ "$(versions "$appex")" != "$(versions "$app")" ]; then
+              echo "::error::$name is $(versions "$appex"), the app is $(versions "$app")"; exit 1
+            fi
+            if [ "$DRY_RUN" != true ] && ! codesign -d --entitlements - --xml "$appex" | grep -q 'group.id.biswa.journal'; then
+              echo "::error::$name is signed without the App Group"; exit 1
+            fi
+            echo "$name $(versions "$appex") is in the app"
+          done
+
       - name: Submit to App Review
         if: env.MODE == 'submit' && env.DRY_RUN != 'true'
         env:
