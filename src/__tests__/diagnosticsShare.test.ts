@@ -43,6 +43,7 @@ vi.stubGlobal('__APP_VERSION__', '0.0.0');
 vi.stubGlobal('__APP_BUILD__', 'test');
 
 import { useDiagnostics } from '@/hooks/useDiagnostics';
+import { BOOT_STARTS_KEY } from '@/lib/storage';
 
 const share = vi.fn();
 
@@ -132,6 +133,15 @@ describe('useDiagnostics shareReport', () => {
         expect(share).toHaveBeenCalledWith({ title: 'Journal diagnostics', text: expect.any(String) });
         expect(invoke).not.toHaveBeenCalled();
         expect(toast.error).not.toHaveBeenCalled();
+        await hook.unmount();
+    });
+
+    it('includes the recorded app starts in the report', async () => {
+        localStorage.setItem(BOOT_STARTS_KEY, JSON.stringify([{ at: 0, why: 'open', steps: [['ui', 1240]] }]));
+        share.mockResolvedValue(undefined);
+        const hook = await mountHook();
+        await act(async () => hook.get().shareReport());
+        expect(share.mock.calls[0][0].text).toContain('1970-01-01T00:00:00.000Z Opened, usable after 1240 ms');
         await hook.unmount();
     });
 });
