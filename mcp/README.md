@@ -241,7 +241,7 @@ attributed to `agent:<client name>` (e.g. `agent:claude-code`).
   Read access is enough.
 - `share_note` — one tool for every kind of sharing (`id`, `access`, and for `people` the
   full set `with`: `{ kind: "person", id: "<identity>" }` or `{ kind: "circle", id: "<id or
-  name>" }`, `role` `viewer` by default; `editor` is for circles only). Every change leaves a
+  name>" }`, `role` `viewer` by default; a person can be `editor` of a private note only). Every change leaves a
   request that Journal carries out as soon as it is open on one of your devices, with its own
   share code. Anything but making a public note private needs **Let agents ask to share notes**
   in Settings → Agent access, and Journal refuses a request for a note agents can't edit. A note
