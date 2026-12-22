@@ -141,8 +141,8 @@ describe('MCP round trip of the decision recipe (#1626)', () => {
     /** Opens the recipe's block as its frame does, on the state in `saved`, which `journal.storage` reads and writes. */
     async function openBlock(html: string, saved: Record<string, unknown>) {
         const window = new Window();
-        const [body, script] = html.split(/<script>|<\/script>/);
-        window.document.body.innerHTML = body;
+        window.document.body.innerHTML = html;
+        const script = window.document.querySelector('script')!.textContent;
         const storage = {
             get: async (key: string) => saved[key],
             set: async (key: string, value: unknown) => void (saved[key] = JSON.parse(JSON.stringify(value))),
