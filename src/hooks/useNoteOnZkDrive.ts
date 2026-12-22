@@ -9,4 +9,6 @@ export const useNoteOnZkDrive = (noteId: string, metadata: DocumentMetadata | un
         queryKey: ['noteOnZkDrive', noteId],
         queryFn: async () => onZkDrive(await getSyncRecord(noteId), metadata),
         enabled,
+        // The note can move while an older answer is cached (#1664)
+        staleTime: 0,
     }).data;

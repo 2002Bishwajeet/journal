@@ -750,7 +750,7 @@ describe('share: a person as an editor (#1656)', () => {
 
         expect(mocks.makeNoteCollaborative.mock.calls[0][1]).toMatchObject({ recipients: [], odinIds });
         expect(mocks.unenrollPrivate).toHaveBeenCalledWith(['sam.id'], 'editors');
-        expect(mocks.updateNote.mock.calls[0][0].metadata.editorOdinIds).toBeUndefined();
+        expect(mocks.updateNote.mock.calls[0][0].metadata.editorOdinIds).toEqual([]);
         await unmount();
     });
 
@@ -759,7 +759,7 @@ describe('share: a person as an editor (#1656)', () => {
         const { api, unmount } = await mountHook();
         await act(async () => { await api().revoke(note('n1', { isCollaborative: true, editorOdinIds: ['sam.id'], recipients: ['sam.id'] })); });
 
-        expect(mocks.updateNote.mock.calls[0][0].metadata).toMatchObject({ editorOdinIds: undefined, recipients: undefined });
+        expect(mocks.updateNote.mock.calls[0][0].metadata).toMatchObject({ editorOdinIds: [], recipients: undefined });
         expect(mocks.unenrollPrivate).toHaveBeenCalledWith(['sam.id'], 'editors');
         await unmount();
     });

@@ -1289,7 +1289,7 @@ export class NotesDriveProvider {
                     // An empty list is left out, so a circle-only share stores what it did before #897
                     circleIds: circleIds.length > 0 ? circleIds : undefined,
                     odinIds: odinIds.length > 0 ? odinIds : undefined,
-                    editorOdinIds: editorOdinIds?.length ? editorOdinIds : undefined,
+                    editorOdinIds: editorOdinIds ?? (existing.editorOdinIds && []),
                     recipients,
                     viewerCircleIds: viewerCircleIds.length > 0 ? viewerCircleIds : undefined,
                     viewerRecipients: viewerRecipients.length > 0 ? viewerRecipients : undefined,
@@ -1409,7 +1409,8 @@ export class NotesDriveProvider {
                 isCollaborative: false,
                 circleIds: undefined,
                 odinIds: undefined,
-                editorOdinIds: undefined,
+                // Not left out: a device with older names would push them back (#1664)
+                editorOdinIds: existing.editorOdinIds && [],
                 recipients: undefined,
                 viewerCircleIds: undefined,
                 viewerRecipients: undefined,

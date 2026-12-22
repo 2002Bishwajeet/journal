@@ -35,6 +35,7 @@ import { JOURNAL_CONNECTOR_DRIVE, PAYLOAD_KEY_CONTENT } from '@/lib/homebase/con
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
 import { ConnectorDriveProvider, type StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
 import { notesProviderFor } from '@/lib/homebase/noteDrive';
+import { isZkEnabled } from '@/lib/homebase/zk';
 import { hasChangesMissingFrom, mergeYjsDocuments } from '@/lib/homebase/sync/merge';
 import { newNoteShareFields } from '@/lib/share/sharedFolder';
 import { isAgentEditor } from './attribution';
@@ -509,7 +510,7 @@ export async function runConnectorPass(
     }
     if (JSON.stringify(next) !== JSON.stringify(state)) await store.saveState(next, fileId, versionTag).catch(logError('save the mirror state'));
     // Written whenever it differs, so an index an agent forged is put right
-    const index = publicIndex(local.plan.folders, next, grants.allowShareRequests);
+    const index = publicIndex(local.plan.folders, next, grants.allowShareRequests, isZkEnabled());
     if (JSON.stringify(index) !== JSON.stringify(published.index)) {
         await store.saveIndex(index, published.fileId, published.versionTag).catch(logError('save the index'));
     }

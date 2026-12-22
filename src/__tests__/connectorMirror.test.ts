@@ -22,7 +22,7 @@ import {
     upsertSyncRecord,
 } from '@/lib/db/queries';
 import { appendMarkdown, toMarkdown } from '@/lib/agent/editEngine';
-import { agentFields, EMPTY_INDEX, EMPTY_STATE, MALFORMED_SHARE, type AgentRequest, type ConnectorIndex, type MirrorState } from '@/lib/agent/connector';
+import { agentFields, EMPTY_INDEX, EMPTY_STATE, MALFORMED_SHARE, parseIndex, type AgentRequest, type ConnectorIndex, type MirrorState } from '@/lib/agent/connector';
 import { coalesced, createConnectorStore, MAX_ACCESS_REQUESTS, MAX_SHARES_PER_PASS, REQUEST_TTL_MS, MERGE_ERROR, onConnectorPassRequest, requestConnectorPass, runConnectorPass, type ConnectorActions, type ConnectorCopy, type ConnectorStore } from '@/lib/agent/connectorMirror';
 import { getCoverFromBlob, setCover } from '@/lib/editor/cover';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
@@ -188,6 +188,14 @@ describe('connector pass: what the drive holds', () => {
         await upsertSyncRecord({ localId: NOTE, entityType: 'note', syncStatus: 'synced', remoteFileId: 'zk-file', versionTag: 'z1', zkDrive: true });
         await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
         expect(drive.index().notes[NOTE]).toEqual({ access: 'write', fileId: 'zk-file' });
+    });
+
+    it('tells the MCP whether private notes are on (#1664)', async () => {
+        const drive = fakeDrive();
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+        expect(drive.index().privateNotes).toBe(false);
+        expect(parseIndex(drive.index()).privateNotes).toBe(false);
+        expect(parseIndex({ version: 1, folders: [], notes: {} })).not.toHaveProperty('privateNotes');
     });
 
     it('keeps a locked note off the drive as it moves into and out of a granted folder', async () => {

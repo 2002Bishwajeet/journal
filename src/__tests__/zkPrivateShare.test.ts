@@ -319,7 +319,7 @@ describe('owner: a person named on a private note (#1656)', () => {
         expect(permissions()).toEqual([['circle-of-sam.id', DrivePermissionType.Read]]);
         const content = JSON.parse(lastPatch().uploadMetadata.appData.content);
         expect(content).toMatchObject({ odinIds: ['sam.id'], recipients: [] });
-        expect(content).not.toHaveProperty('editorOdinIds');
+        expect(content).toHaveProperty('editorOdinIds', []);
     });
 
     it('loses the whole share when the change to Viewer fails, rather than keep Write', async () => {
@@ -343,6 +343,6 @@ describe('owner: a person named on a private note (#1656)', () => {
         sdk.withdrawShare.mockClear();
         await zk().revokeNoteCollaboration(NOTE_ID, HOST, ['sam.id'], 'folder-1');
         expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'circle-of-sam.id');
-        expect(JSON.parse(lastPatch().uploadMetadata.appData.content)).not.toHaveProperty('editorOdinIds');
+        expect(JSON.parse(lastPatch().uploadMetadata.appData.content)).toHaveProperty('editorOdinIds', []);
     });
 });
