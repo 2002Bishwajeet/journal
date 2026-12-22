@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiType, DotYouClient } from '@homebase-id/js-lib/core';
+import { retrieveIdentity } from '@homebase-id/js-lib/auth';
 import { blobToDataUri } from '@/lib/utils';
 import { OWNER_PHOTO_KEY, readJson, removeKey, writeJson } from '@/lib/storage';
 
@@ -30,6 +31,8 @@ export function useOwnerPhoto(identity: string) {
         const response = await fetch(url, { cache: 'no-cache' });
         const next = response.ok ? await blobToDataUri(await response.blob()) : undefined;
         if (cancelled || (!next && response.status !== 404)) return;
+        // Signed out meanwhile, here or in another tab: the copy stays deleted
+        if (retrieveIdentity() !== identity) return;
         // Remove first: a photo over the storage quota must not leave the old one behind
         removeKey(OWNER_PHOTO_KEY);
         if (next) writeJson(OWNER_PHOTO_KEY, { identity, photo: next });

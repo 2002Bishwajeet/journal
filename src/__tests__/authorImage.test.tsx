@@ -43,6 +43,7 @@ beforeEach(() => {
     fetchMock.mockReset().mockImplementation(async () => jpeg());
     vi.stubGlobal('fetch', fetchMock);
     localStorage.clear();
+    localStorage.setItem('identity', 'me.example.com');
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -132,6 +133,18 @@ describe('OwnerImage', () => {
 
         expect(img()!.getAttribute('src')).toBe(dataUrl('old'));
         expect(savedPhoto()).toBe(dataUrl('old'));
+    });
+
+    it('saves no copy once another tab signed out', async () => {
+        await render();
+        await photoShows(dataUrl());
+        localStorage.clear();
+        fetchMock.mockClear();
+        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+        await settle();
+
+        expect(fetchMock).toHaveBeenCalled();
+        expect(savedPhoto()).toBeUndefined();
     });
 
     it('never shows the copy of another identity', async () => {
