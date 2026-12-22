@@ -44,8 +44,7 @@ function tell(): void {
     if (keep === told || (keep && window.__JOURNAL_RESTORED__ !== true)) return;
     told = keep;
     // Not `@tauri-apps/api`, which loads late: a sign-out has to delete the picture first.
-    const { __TAURI_INTERNALS__: tauri } = window as { __TAURI_INTERNALS__?: { invoke(command: string, args: object): Promise<unknown> } };
-    tauri?.invoke('plugin:journal-last-screen|keep', { keep }).catch((err: unknown) => {
+    window.__TAURI_INTERNALS__?.invoke('plugin:journal-last-screen|keep', { keep }).catch((err: unknown) => {
         told = null;
         console.warn('[lastScreen] Could not tell iOS whether to keep the last screen:', err);
     });
