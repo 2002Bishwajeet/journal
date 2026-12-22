@@ -476,6 +476,8 @@ export interface NoteBlock {
   attrs: BlockAttrs;
   /** A table's cells, as markdown. */
   rows?: string[][];
+  /** The ids of the code fences in the block, nested ones too: they key live blocks' saved state. */
+  stateIds: string[];
 }
 
 export type BlockOp =
@@ -521,6 +523,17 @@ function blockAttrs(node: PMNode): BlockAttrs {
   }
 }
 
+function fenceIds(node: PMNode): string[] {
+  const ids: string[] = [];
+  const add = (child: PMNode) => {
+    const id = child.type.name === 'codeBlock' ? parseCodeInfo(child.attrs.language).id : null;
+    if (id) ids.push(id);
+  };
+  add(node);
+  node.descendants(add);
+  return ids;
+}
+
 /** The note as ProseMirror, with the top-level Yjs element of each block. */
 function readBlocks(doc: Y.Doc): { root: PMNode; elements: Y.XmlElement[] } {
   const root = read(doc);
@@ -536,7 +549,7 @@ export function noteBlocks(doc: Y.Doc, targets?: readonly LinkTarget[]): NoteBlo
   const canSee = canSeeOf(targets);
   return elements.map((el, i) => {
     const node = root.child(i);
-    const block: NoteBlock = { id: blockIdOf(el), type: node.type.name, markdown: blockToMarkdown(node, numbers, canSee), attrs: blockAttrs(node) };
+    const block: NoteBlock = { id: blockIdOf(el), type: node.type.name, markdown: blockToMarkdown(node, numbers, canSee), attrs: blockAttrs(node), stateIds: fenceIds(node) };
     if (node.type.name === 'table') {
       const rows: string[][] = [];
       node.forEach((row) => {

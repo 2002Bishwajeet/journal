@@ -524,7 +524,10 @@ journal.storage.get('count').then((saved) => {
 - `set` resolves at once; Journal writes the latest state to the note at most once a
   second, so calling it often is fine.
 - A block reads and writes only its own state: never another block's, nor the note.
-- The state is not in the markdown (only the id is), so `get_note` does not return it.
+- The state is not in the markdown (only the id is). To read what the user chose or typed, call
+  `get_note` with `includeState: true` (default format or `blocks`): the result has `blockStates`,
+  from block id to that block's saved state as JSON. A note with no saved state gives `{}`; with
+  `blockIds` or `section`, only the returned blocks' states come back. No tool writes state.
 - On a public note, the saved state is published with the note. A reader of the public
   page sees the owner's state, read-only: their own `set` calls change what the block
   shows until they reload the page, and never reach the note.

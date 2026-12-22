@@ -85,22 +85,24 @@ export const TOOLS: AnyJournalTool[] = [
             'With format "outline", the body is a list of top-level blocks { id, type, preview }: headings in full, other blocks cut to ~80 characters. ' +
             'With format "blocks", it is the blocks { id, type, markdown, attrs? }; give blockIds, or section (a heading\'s text: that heading and everything up to the next heading of its level or higher), to get only those, ' +
             'and includeRows for a table\'s cells as rows. The ids are the ones edit_block takes and stay the same while the block exists. ' +
-            'To edit part of a long note, read its outline, then the section or blocks you change.',
+            'To edit part of a long note, read its outline, then the section or blocks you change. ' +
+            'With includeState (format markdown or blocks), blockStates has what the user saved in its html and react blocks, by the id in each fence.',
         input: z.object({
             id: z.string(),
             format: z.enum(['markdown', 'outline', 'blocks']).optional(),
             blockIds: z.array(z.string()).optional(),
             section: z.string().optional(),
             includeRows: z.boolean().optional(),
+            includeState: z.boolean().optional(),
         }),
         readOnly: true,
-        execute: async (deps, { id, format, blockIds, section, includeRows }) => ({
+        execute: async (deps, { id, format, blockIds, section, includeRows, includeState }) => ({
             data:
                 format === 'blocks'
-                    ? await writeTools.getNoteBlocks(deps, { id, blockIds, section, includeRows })
+                    ? await writeTools.getNoteBlocks(deps, { id, blockIds, section, includeRows, includeState })
                     : format === 'outline'
                       ? await writeTools.getNoteOutline(deps, { id })
-                      : await readTools.getNote(deps, { id }),
+                      : await readTools.getNote(deps, { id, includeState }),
         }),
     }),
     defineTool({

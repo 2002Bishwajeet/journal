@@ -6,6 +6,7 @@
  */
 import { resolveAccess, folderAccess, type AgentAccess, type AgentGrants } from '@/lib/agent/grants';
 import type { LinkTarget } from '@/lib/agent/editEngine';
+import { tryJsonParse } from '@/lib/utils';
 
 export interface NoteSummary {
     id: string;
@@ -25,7 +26,11 @@ export interface ReadDeps {
     listNotes(): Promise<NoteSummary[]>;
     /** With `targets`, a link to a note not in it is only its label in the markdown (#561). */
     /** `mergeError`: the app couldn't take in the agent's last write yet (#1543). */
-    getNote(id: string, targets?: readonly LinkTarget[]): Promise<{ summary: NoteSummary; markdown: string; mergeError?: string } | null>;
+    /** `blockStates`: the live blocks' saved state, block id to JSON text (#1625). */
+    getNote(
+        id: string,
+        targets?: readonly LinkTarget[]
+    ): Promise<{ summary: NoteSummary; markdown: string; mergeError?: string; blockStates?: Record<string, string> } | null>;
     /** Ranked full-text hits with a short snippet. When absent, `searchNotes` scans note bodies instead. */
     searchNotes?(query: string, limit: number, filters?: SearchFilters): Promise<{ summary: NoteSummary; snippet: string }[]>;
     /** The note's plain text, for searching. When absent, `searchNotes` searches `getNote(...).markdown`. Never called for an ungranted note. */
@@ -62,6 +67,7 @@ export interface NoteSearchResult extends NoteListResult {
 export interface NoteResult extends NoteListResult {
     markdown: string;
     mergeError?: string;
+    blockStates?: Record<string, unknown>;
 }
 
 /** The fields `list_notes` can return; `access` is added only when a note is read-only. */
@@ -118,7 +124,16 @@ export async function listNotes(
         }));
 }
 
-export async function getNote(deps: ReadDeps, params: { id: string }): Promise<NoteResult> {
+/** Saved state as parsed JSON; with `ids`, only theirs. */
+export function parseBlockStates(states: Record<string, string>, ids?: ReadonlySet<string>): Record<string, unknown> {
+    return Object.fromEntries(
+        Object.entries(states)
+            .filter(([id]) => !ids || ids.has(id))
+            .map(([id, json]) => [id, tryJsonParse<unknown>(json)])
+    );
+}
+
+export async function getNote(deps: ReadDeps, params: { id: string; includeState?: boolean }): Promise<NoteResult> {
     const [grants, notes] = await Promise.all([deps.loadGrants(), deps.listNotes()]);
     const result = await deps.getNote(params.id, linkTargets(grants, notes));
     if (!result) throw new Error(`Note not found: ${params.id}`);
@@ -126,7 +141,12 @@ export async function getNote(deps: ReadDeps, params: { id: string }): Promise<N
     const access = noteAccess(grants, result.summary);
     if (access === 'none') throw new Error(`Note not found: ${params.id}`);
 
-    return { ...toListResult(result.summary, access), markdown: result.markdown, mergeError: result.mergeError };
+    return {
+        ...toListResult(result.summary, access),
+        markdown: result.markdown,
+        mergeError: result.mergeError,
+        ...(params.includeState && { blockStates: parseBlockStates(result.blockStates ?? {}) }),
+    };
 }
 
 /** Lower-case, without diacritics: `Café` and `cafe` compare equal. */
