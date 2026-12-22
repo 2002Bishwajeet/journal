@@ -4,8 +4,8 @@ import { createNoteTextCache } from '../../mcp/noteTextCache';
 import { TOOLS } from '@/lib/agent/tools/registry';
 import type { AgentGrants } from '@/lib/agent/grants';
 import type { WriteDeps } from '@/lib/agent/tools/write';
-import { createDoc, toMarkdown } from '@/lib/agent/editEngine';
-import { getBlockStates, setBlockState } from '@/lib/liveBlockState';
+import { createDoc, fenceBlockStates, toMarkdown } from '@/lib/agent/editEngine';
+import { setBlockState } from '@/lib/liveBlockState';
 
 // F1 granted read, F2 granted none.
 const FOLDERS = [
@@ -317,12 +317,13 @@ describe('get_note with includeState (#1625)', () => {
         if (withState) {
             setBlockState(doc, 'aaaa1111', JSON.stringify({ answer: 'yes' }));
             setBlockState(doc, 'bbbb2222', JSON.stringify([1, 2]));
+            setBlockState(doc, 'cccc3333', '"gone"');
         }
         const { deps } = makeDeps();
         const summary = NOTES[0];
         const writeDeps = {
             ...deps,
-            getNote: async () => ({ summary, markdown: toMarkdown(doc), blockStates: getBlockStates(doc) }),
+            getNote: async () => ({ summary, markdown: toMarkdown(doc), blockStates: fenceBlockStates(doc) }),
             fetchNoteForEdit: async () => ({ summary, doc }),
         } as unknown as WriteDeps;
         return async (args: Record<string, unknown>) => {
@@ -352,6 +353,14 @@ describe('get_note with includeState (#1625)', () => {
         expect(section.blockStates).toEqual({ aaaa1111: { answer: 'yes' } });
         const heading = await get({ format: 'blocks', blockIds: [all.blocks![0].id], includeState: true });
         expect(heading.blockStates).toEqual({});
+    });
+
+    it("leaves out a deleted block's state from full and section reads alike (#1628)", async () => {
+        const get = stateDeps();
+        expect((await get({ includeState: true })).blockStates).toEqual(ALL);
+        expect((await get({ format: 'blocks', includeState: true })).blockStates).toEqual(ALL);
+        const section = await get({ format: 'blocks', section: 'Form', includeState: true });
+        expect(section.blockStates).toEqual({ aaaa1111: ALL.aaaa1111 });
     });
 
     it('without includeState there is no blockStates key and blocks are unchanged', async () => {

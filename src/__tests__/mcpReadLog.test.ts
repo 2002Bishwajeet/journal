@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { McpCredentials } from '../../mcp/credentials';
 import * as Y from 'yjs';
+import { createDoc } from '@/lib/agent/editEngine';
 import { setBlockState } from '@/lib/liveBlockState';
 
 const { recordReads, getNotePayload } = vi.hoisted(() => ({ recordReads: vi.fn(), getNotePayload: vi.fn() }));
@@ -69,9 +70,10 @@ describe('get_note read log (#1559)', () => {
 });
 
 describe('get_note saved state (#1625)', () => {
-    it("reads it from the note's stored Yjs doc", async () => {
+    it("reads it from the note's stored Yjs doc, only for blocks still in the note (#1628)", async () => {
         recordReads.mockResolvedValue(undefined);
-        const doc = new Y.Doc();
+        const doc = createDoc('```html id=k3f9\n<input>\n```');
+        setBlockState(doc, 'gone1234', '1');
         setBlockState(doc, 'k3f9', '{"count":2}');
         getNotePayload.mockResolvedValue(Y.encodeStateAsUpdate(doc));
         expect((await (await deps()).getNote('n1'))?.blockStates).toEqual({ k3f9: '{"count":2}' });
