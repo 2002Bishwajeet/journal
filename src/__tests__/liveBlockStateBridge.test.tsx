@@ -95,7 +95,7 @@ describe('a mounted mermaid block’s theme (#946)', () => {
     const frame = await mount();
     const srcdoc = frame.getAttribute('srcdoc');
     const port = await connect(frame);
-    expect(lookOf(port).style).toContain('color-scheme:light}');
+    expect(lookOf(port).style).toContain('color-scheme:light!important}');
     expect(JSON.parse(lookOf(port).themeVariables).darkMode).toBe(false);
 
     await act(async () => {
@@ -105,7 +105,7 @@ describe('a mounted mermaid block’s theme (#946)', () => {
     });
 
     expect(frame.getAttribute('srcdoc')).toBe(srcdoc);
-    expect(lookOf(port).style).toContain('color-scheme:dark}');
+    expect(lookOf(port).style).toContain('color-scheme:dark!important}');
     expect(JSON.parse(lookOf(port).themeVariables).darkMode).toBe(true);
   });
 });
