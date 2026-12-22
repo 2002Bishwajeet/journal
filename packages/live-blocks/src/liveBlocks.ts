@@ -316,7 +316,9 @@ const MERMAID_STYLE =
 // its labels as svg text, which mermaid measures the way it draws them: its HTML labels were
 // reported out of place there and spilling out of the block (#1525). Other diagrams keep HTML
 // labels, as svg text breaks a state's name mid-word and sets it off centre (#1624).
-const FLOWCHART_SOURCE = /^\s*(?:---\n[\s\S]*?\n---)?(?:\s|%%\{[\s\S]*?\}%%|%%(?!\{)[^\n]*(?![^\n]))*(?:flowchart|graph)\b/;
+// This runs on the app's main thread on any note's source: no two parts may match the same text, or
+// backtracking freezes the tab. So a directive's body stops at its first `}%%`.
+const FLOWCHART_SOURCE = /^(?:\s*---\n[\s\S]*?\n---)?(?:\s|%%\{(?:(?!\}%%)[\s\S])*\}%%|%%(?!\{)[^\n]*(?![^\n]))*(?:flowchart|graph)\b/;
 const mermaidScript = (source: string) =>
   '(function () {' +
   "var box = document.getElementById('journal-mermaid'), style = document.getElementById('journal-mermaid-look');" +

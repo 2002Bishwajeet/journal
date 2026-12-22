@@ -53,6 +53,13 @@ describe('mermaidBlockDocument (#946)', () => {
     }
   });
 
+  it('should tell a flowchart from another diagram without backtracking over a long source (#1624)', () => {
+    const started = performance.now();
+    page(`${'%%{init: {}}%%\n'.repeat(40)}sequenceDiagram`);
+    page(`${'\n'.repeat(40_000)}sequenceDiagram`);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   it('should report no height until the diagram or its error is drawn, so a reloaded block keeps its box (#1611)', () => {
     const built = page('graph TD; A-->B');
     expect(built.indexOf("setAttribute('data-journal-pending', '')")).toBeGreaterThan(-1);
