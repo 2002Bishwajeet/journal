@@ -1,0 +1,7 @@
+ts	phase	decision	why	evidence	result
+2026-12-22T16:19:54Z	start	new branch from origin/main	no earlier branch on origin	ce3df6a7	contract committed
+2026-12-22T16:19:54Z	fork	named editors stored as editorOdinIds, also in recipients	older app versions let recipients edit; dialog can tell them from circle members	src/types/index.ts	done
+2026-12-22T16:19:54Z	fork	connector index marks notes onJournalDrive; share_note refuses a person editor on those	the MCP cannot see the drive itself; unmarked notes go to the app, which refuses with a reason	src/lib/agent/connectorMirror.ts	done
+2026-12-22T16:19:54Z	fork	pull no longer restores a named ACL on the private drive	it replaced the Owner ACL with a Connected one naming viewers, on every pull after a viewer share	src/lib/homebase/sync/pull.ts	tested in viewerShare.test.ts
+2026-12-22T16:19:54Z	fork	outsider also opts in and edits a control note in the live spec	proves the refused read and write are about this note, not a missing grant	e2e/sync/zk-drive.live.spec.ts	needs the e2e-live run
+2026-12-22T16:19:54Z	unit	feature, tests, docs and live spec	all unit criteria	e9a7563b	lint, build and verify.sh pass
