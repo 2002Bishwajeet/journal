@@ -42,7 +42,7 @@ let running = Promise.resolve();
 
 /**
  * Native app with the bridge plugin: mirrors the snapshot for widgets, intents, Spotlight
- * and watch apps (debounced, after every edit or sync, and on return to the app), and
+ * and watch apps (debounced, after every edit or sync, on leaving and on return to the app), and
  * imports the actions they queued on launch, on return to the app and when the plugin says
  * one was queued. `license` gates the import; nothing runs until it is known. Does nothing
  * on the web and in the public build.
@@ -90,21 +90,19 @@ export function useNativeBridge(license: BridgeLicense | undefined): void {
             });
             await invokeNative(BRIDGE_PLUGIN, 'bridge_write_snapshot', { snapshot });
         };
+        // No wait once the user leaves the app: iOS soon stops the page.
         const schedule = () => {
             clearTimeout(timer);
             timer = setTimeout(() => {
                 write().catch((err: unknown) => console.error('[useNativeBridge] Snapshot write failed:', err));
-            }, SNAPSHOT_DEBOUNCE_MS);
-        };
-        // Back in the app: "today" may have rolled over while it was away.
-        const onForeground = () => {
-            if (isForeground()) schedule();
+            }, isForeground() ? SNAPSHOT_DEBOUNCE_MS : 0);
         };
         schedule();
-        document.addEventListener('visibilitychange', onForeground);
+        // Back in the app, "today" may have rolled over while it was away.
+        document.addEventListener('visibilitychange', schedule);
         return () => {
             clearTimeout(timer);
-            document.removeEventListener('visibilitychange', onForeground);
+            document.removeEventListener('visibilitychange', schedule);
         };
     }, [enabled, isLoading, rows, visible, state, trialEndsAt, updatesUntil]);
 

@@ -180,6 +180,21 @@ describe('useNativeBridge', () => {
         expect(snapshots()).toHaveLength(2);
     });
 
+    it('writes a pending edit at once when the user leaves the app', async () => {
+        await render();
+        await advance(SNAPSHOT_DEBOUNCE_MS);
+        mocks.rows = [row(3), row(1), row(2)];
+        await render();
+        await act(async () => setVisibility('hidden'));
+        await advance(0);
+        expect(snapshots()).toHaveLength(2);
+        // The editor saves its last keystrokes on the way out too.
+        mocks.rows = [row(4), row(3), row(1), row(2)];
+        await render();
+        await advance(0);
+        expect(snapshots().at(-1)!.recent[0].id).toBe('note-4');
+    });
+
     it('drains on launch, acks what was imported and opens what was asked for', async () => {
         const action: BridgeAction = { id: 'a1', type: 'open', noteId: 'n1', createdAt: '2026-06-10T11:00:00.000Z', source: 'spotlight' };
         queue = [action];

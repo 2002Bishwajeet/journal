@@ -42,6 +42,13 @@ await step('edit', async () => {
   await screenshot('bridge-edit');
 });
 
+await step('leave', async () => {
+  await (await find(`label == 'Note title'`)).addValue('yak');
+  await browser.execute('mobile: pressButton', { name: 'home' });
+  await waitFor('the last edit in snapshot.json', () => titled('yak') === 1, 5000);
+  await browser.execute('mobile: activateApp', { bundleId: APP });
+});
+
 await step('action', async () => {
   queue('hand-1', 'From a widget\nmilk');
   await returnToApp();
