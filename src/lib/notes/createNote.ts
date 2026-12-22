@@ -35,7 +35,7 @@ export interface CreateNoteWithContentParams {
  * queue it for sync.
  */
 async function persistNewNote({
-    docId = formatGuidId(getNewId()),
+    docId = formatGuidId<string>(getNewId()),
     title,
     folderId,
     tags = [],
