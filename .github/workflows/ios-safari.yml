@@ -196,6 +196,11 @@ jobs:
         working-directory: native/apple/JournalShares
         run: xcodebuild test -scheme JournalShares -destination "id=$IOS_UDID"
 
+      # Swift and plugins.txt must agree on the command names, which no build checks.
+      - name: Test the journal-iap command names
+        working-directory: native/apple/JournalIap
+        run: xcodebuild test -scheme JournalIap -only-testing:JournalIapTests/PluginCommandsTests -destination "id=$IOS_UDID"
+
       - *appium
       - *wda
       - *start
