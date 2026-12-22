@@ -29,7 +29,6 @@ interface NoteListPaneProps {
   folderId?: string;
   noteId?: string;
   selectedTag: string | null;
-  /** The list is this saved search's notes (#1646). */
   savedSearch?: SavedSearch;
   viewLabel?: string;
   listNotes: NoteListEntry[];

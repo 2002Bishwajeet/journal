@@ -29,7 +29,6 @@ interface SearchModalProps {
   initialQuery?: string;
   /** Saves the query for the sidebar (#1646); not set when read-only. */
   onSaveSearch?: (query: string) => void;
-  /** The queries saved already. */
   savedQueries?: string[];
 }
 

@@ -74,7 +74,6 @@ interface SidebarProps {
   onSearch: () => void;
   onSettings: () => void;
   onLogout: () => void;
-  /** Saved searches (#1646); the section is hidden while there are none. */
   savedSearches?: SavedSearch[];
   selectedSearchId?: string;
   onSelectSearch?: (id: string) => void;

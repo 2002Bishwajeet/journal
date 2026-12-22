@@ -95,7 +95,6 @@ export function useNoteActions({
         [archiveNote, handleTabClose],
     );
 
-    // A tag list or a saved search holds notes of any folder; opening one keeps the list.
     const listParam = savedSearchId
         ? `?search=${encodeURIComponent(savedSearchId)}`
         : selectedTag

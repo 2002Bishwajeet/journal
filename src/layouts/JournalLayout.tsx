@@ -223,7 +223,6 @@ export default function JournalLayout() {
   const selectedTag = searchParams.get("tag");
   const searchId = searchParams.get("search");
   const { savedSearches, isLoading: isSearchesLoading, createSearch, renameSearch, deleteSearch } = useSavedSearches();
-  // None for a search deleted here or on another device: the route is then home.
   const savedSearch = savedSearches.find((s) => s.id === searchId);
   const {
     notes: listNotes,
