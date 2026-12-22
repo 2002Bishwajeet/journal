@@ -1,5 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-22T13:43:54+01:00	start	new branch from origin/main	no earlier branch	git ls-remote	ok
-2026-12-22T13:43:54+01:00	implement	six hermetic shards weighted by test count via PWTEST_SHARD_WEIGHTS	equal-count splits up to 8 shards still left a shard near or over 8 min of tests; weighted 6 gives about 7 min; --test-list files would miss new specs	per-test times from 6 E2E runs incl. 51053408728	listed split 378-410s of tests per shard
-2026-12-22T13:43:54+01:00	implement	mobile halves stay on shards 1 and 3, edge on 2	hermetic shards are now even so moving them gains nothing	.github/workflows/e2e.yml	verify.sh and vitest pass
-2026-12-22T14:21:45+01:00	start	resumed at 43a8a841, work committed; merged origin/main, verifying and gating	no gate result recorded	git log	ok
