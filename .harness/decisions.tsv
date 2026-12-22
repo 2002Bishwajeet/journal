@@ -5,3 +5,6 @@ ts	phase	decision	why	evidence	result
 2026-12-22T15:18:42+01:00	unit	web import, native plugin, extension, signing	TDD on the web side; Swift store and Ruby targets tested in containers (no Mac here)	src/__tests__/shareExtension.test.ts	vitest, cargo test, swift test, apple-targets_test.rb pass
 2026-12-22T15:18:42+01:00	implement	no App ID for the extension: the release ships without it and warns	the App Group can only be set in Apple's portal; a merge must not stop TestFlight builds	scripts/asc-release.mjs extensionProfiles	ok
 2026-12-22T15:35:06+01:00	unit	iOS dry run builds and embeds the extension	no Mac here; ios-release.yml dry_run compiles native/	actions run 51082273309	ShareExtension 2.75.3 3270 is in the app
+2026-12-22T15:47:30+01:00	fix	Swift commands renamed to camelCase, with an XCTest over plugins.txt	tauri 2.13.0 camel-cases a command before it looks up the Swift selector	native d77d465	pushed; XCTest still to run
+2026-12-22T15:47:30+01:00	blocker	the private repo's CI cannot start	GitHub: account payments failed or spending limit reached	native actions run 51086317420	run the XCTest on a public macOS runner instead
+2026-12-22T15:47:30+01:00	fix	Simulator proof as a job in ios-safari.yml	it already drives a Simulator with Appium and can be dispatched from the branch	.github/workflows/ios-safari.yml	in progress
