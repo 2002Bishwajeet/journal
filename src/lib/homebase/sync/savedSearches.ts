@@ -36,7 +36,6 @@ async function pull(inboxProcessor: InboxProcessor, provider: SavedSearchesDrive
         const row = local.get(id);
         try {
             if (file.fileState === 'deleted') {
-                // A delete wins over an unpushed change here
                 if (row) await removeSavedSearch(id);
             } else if (row?.deleted) {
                 await setSavedSearchFile(id, file.fileId, versionTag);
@@ -56,7 +55,6 @@ async function push(provider: SavedSearchesDriveProvider): Promise<void> {
         if (!pending) continue;
         try {
             if (deleted) {
-                // No file id after the pull above: it was never uploaded
                 if (file_id) await provider.delete(file_id);
                 await removeSavedSearch(id);
                 continue;

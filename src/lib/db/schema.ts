@@ -531,7 +531,7 @@ async function runMigrations(database: PGliteInterface): Promise<void> {
     console.warn('[DB Migration] Could not create document_snapshots table:', error);
   }
 
-  // Saved searches (#1645). `modified` is ms since epoch; a deleted row waits for its remote delete.
+  // Saved searches (#1645)
   await database.exec(`
     CREATE TABLE IF NOT EXISTS saved_searches (
       id UUID PRIMARY KEY,
