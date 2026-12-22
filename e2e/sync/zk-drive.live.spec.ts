@@ -99,8 +99,11 @@ async function consent(page: Page, identity: string, passwordFile: string): Prom
 
 /** Turns on private notes from the note list's banner, and waits until this device holds the drive's key. */
 async function turnOnPrivateNotes(page: Page, identity: string, passwordFile: string): Promise<void> {
+    // An earlier spec can leave the page on a share page, which has no note list
+    await page.goto('/');
     await assertTestOrigin(page);
-    await page.getByRole('status').getByRole('button', { name: 'Make your notes private' }).click();
+    await waitForAppReady(page);
+    await page.getByRole('status').getByRole('button', { name: 'Make your notes private' }).click({ timeout: 30_000 });
     await page.getByRole('dialog').getByRole('button', { name: 'Turn on' }).click();
     await consent(page, identity, passwordFile);
     expect(await page.evaluate((id) => localStorage.getItem(`journal-zk-opt-in:${id.toLowerCase()}`), identity)).toBe('1');
