@@ -1,4 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-23T01:10:42+05:30	implement	sessionRestoreDone on the three "no restore" returns, not on cancelled returns	a cancelled run is followed by a re-run that restores or skips; done at cancel time on "/" would drop the scroll	src/hooks/useSessionPersistence.ts	tests pass
-2026-12-23T01:10:42+05:30	implement	Rust rejects the first path part of routes outside JournalLayout, not an id allowlist	folder ids have no checked format; /today stays accepted	src-tauri/src/last_screen.rs	cargo test last_screen 15 passed
-2026-12-23T01:10:42+05:30	implement	note and folder lock changes both clear the opened id and notify	removal must let mayKeepScreen turn true	src/lib/noteLock.ts	vitest 72 passed, lint and build pass
