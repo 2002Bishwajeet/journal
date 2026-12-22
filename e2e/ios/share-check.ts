@@ -1,7 +1,8 @@
 // Share → Journal in the iOS Simulator (#1018): shares a Safari page, a text and a photo from
 // other apps, then opens Journal and checks that each is a note. CI only (the ios-share job in
 // .github/workflows/ios-safari.yml); see "iOS Safari" in e2e/README.md.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { remote } from 'webdriverio';
@@ -54,17 +55,15 @@ const SHARES = `${simctl('get_app_container', UDID, 'com.biswa.journal', 'group.
 const pendingShares = () => (existsSync(SHARES) ? readdirSync(SHARES).filter((file) => file.endsWith('.json')).length : 0);
 
 /** Picks Journal in the open share sheet and waits for the extension to save the share. */
-async function shareToJournal(name: string) {
+async function shareToJournal() {
   const before = pendingShares();
-  const journal = await find(`type == 'XCUIElementTypeCell' AND label == 'Journal Dev'`);
-  const saved = async () => {
-    await browser.waitUntil(() => pendingShares() > before, { timeout: 30_000, interval: 50, timeoutMsg: 'the extension saved no share' });
-    simctl('io', UDID, 'screenshot', `${OUT}/${String(++shots).padStart(2, '0')}-${name}-saved.png`);
-  };
-  // Together: the tap can return after the confirmation is gone.
-  await Promise.all([journal.click(), saved()]);
-  await browser.pause(2000);
+  await tap(`type == 'XCUIElementTypeCell' AND label == 'Journal Dev'`);
+  await browser.waitUntil(() => pendingShares() > before, { timeout: 30_000, timeoutMsg: 'the extension saved no share' });
+  await browser.pause(3000);
 }
+
+// "Saved to Journal" shows for a second, too short for a screenshot.
+const video = spawn('xcrun', ['simctl', 'io', UDID, 'recordVideo', '--codec=h264', `${OUT}/share.mp4`], { stdio: 'inherit' });
 
 const failures: string[] = [];
 /** Runs one step; a failed one leaves a screenshot and the element tree, and the next still runs. */
@@ -87,21 +86,25 @@ const openPage = async () => {
 await step('page', async () => {
   await openPage();
   await tap(`name == 'ShareButton'`);
-  await shareToJournal('page');
+  await shareToJournal();
 });
 await step('text', async () => {
   await openPage();
   await tap(`label == 'Share text'`);
-  await shareToJournal('text');
+  await shareToJournal();
 });
 await step('photo', async () => {
   simctl('addmedia', UDID, 'src/__tests__/fixtures/images/cover-2400.jpg');
-  await browser.execute('mobile: launchApp', { bundleId: 'com.apple.mobileslideshow' });
-  // The first launch on a new Simulator is slow and shows "What's New".
-  await tap(`type == 'XCUIElementTypeButton' AND label == 'Continue'`, 90_000);
+  // The first launch on a new Simulator shows "What's New", or hangs on a black screen.
+  const start = async () => {
+    await browser.execute('mobile: terminateApp', { bundleId: 'com.apple.mobileslideshow' });
+    await browser.execute('mobile: launchApp', { bundleId: 'com.apple.mobileslideshow' });
+    await tap(`type == 'XCUIElementTypeButton' AND label == 'Continue'`, 90_000);
+  };
+  await start().catch(start);
   await tap(`type == 'XCUIElementTypeImage' AND label BEGINSWITH 'Photo'`, 60_000);
   await tap(`label == 'Share'`);
-  await shareToJournal('photo');
+  await shareToJournal();
 });
 await step('journal', async () => {
   await browser.execute('mobile: launchApp', { bundleId: 'com.biswa.journal' });
@@ -117,6 +120,8 @@ await step('journal', async () => {
   await screenshot('journal-photo-note');
 });
 
+video.kill('SIGINT');
+await once(video, 'exit');
 if (failures.length) {
   const log = simctl('spawn', UDID, 'log', 'show', '--last', '15m', '--predicate', 'process == "ShareExtension" OR eventMessage CONTAINS "com.biswa.journal"');
   writeFileSync(`${OUT}/extension.log`, log);
