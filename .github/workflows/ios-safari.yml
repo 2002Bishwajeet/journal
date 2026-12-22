@@ -5,6 +5,11 @@ name: iOS Safari
 # on clear mobile layout bugs. Not a required check. See e2e/README.md.
 on:
   workflow_dispatch:
+    inputs:
+      share_only:
+        description: Run only the ios-share job
+        type: boolean
+        default: false
   pull_request:
     types: [opened, synchronize, reopened, labeled]
 
@@ -18,7 +23,7 @@ jobs:
   ios-safari:
     # PRs run only with the ios-check label, and adding some other label doesn't rerun it.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && !inputs.share_only) ||
       (contains(github.event.pull_request.labels.*.name, 'ios-check') &&
        (github.event.action != 'labeled' || github.event.label.name == 'ios-check'))
     runs-on: macos-15
