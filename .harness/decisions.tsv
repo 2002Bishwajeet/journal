@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-22T14:43:51+01:00	start	fresh branch from origin/main	no earlier branch on origin	native gitlink feb0cec	ok
+2026-12-22T14:46:50+01:00	implement	title and summary are repaired one by one, also in the single pass	a good summary need not go because the title is bad; same rule as the wrap-up	native/web/voice/repair.ts	done
+2026-12-22T14:46:50+01:00	implement	a due phrase in the text in another case takes the text's case	adding it would say it twice	native/web/voice/repair.ts	done
+2026-12-22T14:46:50+01:00	implement	validate.ts exports bodyText; no rule changed	repair needs the same text the validator checks	native ba08362	verify.sh compares it with main
+2026-12-22T14:46:50+01:00	implement	voiceFormat retry test uses an invented task, not an unknown person	an unknown person is now repaired	native/web/__tests__/voiceFormat.test.ts	native/web 349 passed, lint and build pass
