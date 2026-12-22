@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import * as Y from 'yjs';
 import { test, expect, waitForAppReady, withFencedPage } from '../fixtures';
-import { activeEditor, createNote, mermaidFrame } from '../support/actions';
+import { activeEditor, createNote, mermaidFrame, pasteHtml } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
 
 // #432: no Mermaid label is clipped. Mermaid sizes each node from the label it measured,
@@ -79,7 +79,6 @@ async function expectNoClippedLabels(block: Locator, minLabels: number): Promise
   expect(clipped).toEqual([]);
 }
 
-/** Every svg text label of a flowchart is there, and a node's lies inside the node's shape. */
 async function expectSvgLabelsFit(block: Locator, minLabels: number): Promise<void> {
   await expect(block.locator('g.label text').first()).toBeAttached();
   await expect(block.locator('svg foreignObject')).toHaveCount(0);
@@ -149,16 +148,7 @@ async function pasteDiagrams(app: Page, theme: string): Promise<Locator> {
   await createNote(app, { title: `Mermaid labels ${theme} ${Date.now()}`, body: 'Diagrams with long labels.' });
   const editor = activeEditor(app);
   await app.keyboard.press('Enter');
-  await assertTestOrigin(app);
-  await editor.evaluate(
-    (el, pasted) => {
-      const data = new DataTransfer();
-      data.setData('text/html', pasted);
-      data.setData('text/plain', '');
-      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-    },
-    DIAGRAMS.map(({ source }) => `<pre><code class="language-mermaid">${escapeHtml(source)}</code></pre>`).join(''),
-  );
+  await pasteHtml(app, DIAGRAMS.map(({ source }) => `<pre><code class="language-mermaid">${escapeHtml(source)}</code></pre>`).join(''));
   await expect(app.locator('html')).toHaveClass(new RegExp(theme));
   return editor;
 }

@@ -48,7 +48,6 @@ describe('mermaidBlockDocument (#946)', () => {
     for (const flowchart of ['flowchart LR\n  A-->B', '---\ntitle: T\n---\n%%{init: {}}%%\n%% a comment\n  graph TD\n  A-->B']) {
       expect(await htmlLabels(SAFARI, flowchart), flowchart).toBe(false);
     }
-    // svg text breaks a state's name mid-word and sets it off centre in WebKit (#1624).
     for (const other of ['classDiagram\n  class A', 'stateDiagram-v2\n  [*] --> A', 'erDiagram\n  A ||--o{ B : has', '%% graph\nsequenceDiagram\n  A->>B: flowchart']) {
       expect(await htmlLabels(SAFARI, other), other).toBe(true);
     }

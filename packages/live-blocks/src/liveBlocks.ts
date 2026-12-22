@@ -316,7 +316,6 @@ const MERMAID_STYLE =
 // its labels as svg text, which mermaid measures the way it draws them: its HTML labels were
 // reported out of place there and spilling out of the block (#1525). Other diagrams keep HTML
 // labels, as svg text breaks a state's name mid-word and sets it off centre (#1624).
-// The keyword, after any front matter, directives and comment lines.
 const FLOWCHART_SOURCE = /^\s*(?:---\n[\s\S]*?\n---)?(?:\s|%%\{[\s\S]*?\}%%|%%(?!\{)[^\n]*(?![^\n]))*(?:flowchart|graph)\b/;
 const mermaidScript = (source: string) =>
   '(function () {' +
