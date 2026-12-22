@@ -143,6 +143,33 @@ describe('buildReport', () => {
     });
 });
 
+describe('buildReport, recorded starts', () => {
+    it('lists the recorded starts, newest first, with no title, identity or address', () => {
+        const report = buildReport({
+            status: [],
+            items: [item()],
+            log: [],
+            includeTitles: false,
+            starts: [
+                { at: Date.parse('2026-01-01T00:00:00Z'), why: 'open', steps: [['react', 80], ['ui', 1240], ['db-leader', 60]] },
+                { at: Date.parse('2026-01-02T00:00:00Z'), why: 'freeze-resume', steps: [['react', 90], ['db-worker', 700]] },
+            ],
+        });
+        const section = report.slice(report.indexOf('== Recent starts'), report.indexOf('== Recent log'));
+
+        expect(section.trim().split('\n')).toEqual([
+            '== Recent starts (newest first) ==',
+            '2026-01-02T00:00:00.000Z Reloaded: freeze-resume, never finished, last step db-worker',
+            '   react 90 ms, db-worker 700 ms',
+            '2026-01-01T00:00:00.000Z Opened, usable after 1240 ms',
+            '   db-leader 60 ms, react 80 ms, ui 1240 ms',
+        ]);
+        expect(section).not.toContain(NOTE_TITLE);
+        expect(section).not.toContain('dotyou');
+        expect(section).not.toContain('http');
+    });
+});
+
 describe('explainSyncError', () => {
     const explain = (message: string, operation = 'push') => explainSyncError({ message, code: null, operation });
 

@@ -1,6 +1,7 @@
-import { type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/hooks/auth/useAuth";
+import { dropBootStart } from "@/lib/bootProgress";
 import { CanEditReporter } from "@/components/license/License";
 
 interface AuthGuardProps {
@@ -10,6 +11,10 @@ interface AuthGuardProps {
 export function AuthGuard({ children }: AuthGuardProps) {
   const { isAuthenticated, authenticationState } = useAuth();
   const location = useLocation();
+
+  useEffect(() => {
+    if (authenticationState === "anonymous") dropBootStart();
+  }, [authenticationState]);
 
   if (authenticationState === "unknown") {
     return (

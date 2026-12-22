@@ -9,7 +9,7 @@ import { overlayDepth } from "@/hooks/useOverlayHistory";
 import { getPendingImageUpload } from "@/lib/db";
 import { DRIVE_OWNER_STEP, SHARE_DRIVE_FIX_STEPS } from "@/lib/homebase/shareNotifications";
 import { MAIN_FOLDER_ID } from "@/lib/homebase";
-import { explainSyncError } from "@/lib/diagnostics/report";
+import { describeStart, explainSyncError } from "@/lib/diagnostics/report";
 import type { PendingItemStatus, PendingSyncItem } from "@/lib/db/queries/diagnostics";
 import { cn, formatRelativeTime } from "@/lib/utils/index";
 import { SectionHeader } from "../SectionHeader";
@@ -372,6 +372,28 @@ export default function DiagnosticsSection({ close }: { close: () => void }) {
             </div>
           ))}
         </dl>
+      </div>
+
+      <div className="space-y-4">
+        <SectionHeader subtitle="How long the last 10 starts took until you could use the app.">Recent starts</SectionHeader>
+        {diagnostics.starts.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No starts recorded yet.</p>
+        ) : (
+          <ul aria-label="Recent starts" className="overflow-hidden rounded-xl border bg-card">
+            {[...diagnostics.starts].reverse().map((start) => {
+              const { why, result, steps } = describeStart(start);
+              return (
+                <li key={start.at} className="selectable space-y-0.5 border-b px-4 py-3 last:border-b-0">
+                  <p className="text-sm leading-5 font-medium tabular-nums">
+                    <time dateTime={new Date(start.at).toISOString()}>{new Date(start.at).toLocaleString()}</time> · {result}
+                  </p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">{why}</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground tabular-nums wrap-anywhere">{steps}</p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       <div className="space-y-4">
