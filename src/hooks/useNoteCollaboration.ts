@@ -289,7 +289,7 @@ export function useNoteCollaboration() {
                     isCollaborative: false,
                     circleIds: undefined,
                     odinIds: undefined,
-                    editorOdinIds: undefined,
+                    editorOdinIds: note.metadata.editorOdinIds && [],
                     recipients: undefined,
                     viewerCircleIds: undefined,
                     viewerRecipients: undefined,

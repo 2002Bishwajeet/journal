@@ -289,6 +289,25 @@ describe('note header transitions (#161)', () => {
         expect(JSON.parse(mockPatchFile.mock.calls[0][3].appData.content)).toHaveProperty('editorOdinIds', []);
     });
 
+    it('stop sharing, then share with a circle the editor is in: both say [], so no device brings the name back (#1664)', async () => {
+        const serve = (content: object) => {
+            const header = noteHeader('object');
+            serveNote({
+                ...header,
+                fileMetadata: { ...header.fileMetadata, appData: { ...header.fileMetadata.appData, content } },
+            } as ReturnType<typeof noteHeader>);
+        };
+        serve({ ...CONTENT, isCollaborative: true, editorOdinIds: ['friend.id'], recipients: ['friend.id'] });
+        await provider.revokeNoteCollaboration(NOTE_ID, 'me.id', ['friend.id'], 'folder-7');
+        const stopped = JSON.parse(mockPatchFile.mock.calls[0][3].appData.content);
+        expect(stopped).toHaveProperty('editorOdinIds', []);
+        expect(stopped).not.toHaveProperty('recipients');
+
+        serve(stopped);
+        await provider.makeNoteCollaborative(NOTE_ID, CIRCLE_SHARE, 'me.id');
+        expect(JSON.parse(mockPatchFile.mock.calls[1][3].appData.content)).toMatchObject({ editorOdinIds: [], recipients: ['friend.id'] });
+    });
+
     it('revokeNoteCollaboration drops the named viewers', async () => {
         const header = noteHeader('object');
         serveNote({
