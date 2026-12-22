@@ -3,6 +3,9 @@ import { listFolders, listNotes, getNote, searchNotes, searchTerms, type ReadDep
 import { createNoteTextCache } from '../../mcp/noteTextCache';
 import { TOOLS } from '@/lib/agent/tools/registry';
 import type { AgentGrants } from '@/lib/agent/grants';
+import type { WriteDeps } from '@/lib/agent/tools/write';
+import { createDoc, toMarkdown } from '@/lib/agent/editEngine';
+import { getBlockStates, setBlockState } from '@/lib/liveBlockState';
 
 // F1 granted read, F2 granted none.
 const FOLDERS = [
@@ -298,5 +301,64 @@ describe('search_notes terms, snippets, order, filters and cache (#1232)', () =>
         expect(input.safeParse({ query: 'x', limit: 500 }).success).toBe(false);
         expect(input.safeParse({ query: 'x', limit: 100, modifiedAfter: '2026-10-01' }).success).toBe(true);
         expect(input.safeParse({ query: 'x', modifiedBefore: 'tomorrow' }).success).toBe(false);
+    });
+});
+
+describe('get_note with includeState (#1625)', () => {
+    const NOTE = [
+        '# Form',
+        '```html id=aaaa1111\n<input>\n```',
+        '# Other',
+        '> [!info]\n> ```react id=bbbb2222\n> export default () => null\n> ```',
+    ].join('\n\n');
+
+    function stateDeps(withState = true) {
+        const doc = createDoc(NOTE);
+        if (withState) {
+            setBlockState(doc, 'aaaa1111', JSON.stringify({ answer: 'yes' }));
+            setBlockState(doc, 'bbbb2222', JSON.stringify([1, 2]));
+        }
+        const { deps } = makeDeps();
+        const summary = NOTES[0];
+        const writeDeps = {
+            ...deps,
+            getNote: async () => ({ summary, markdown: toMarkdown(doc), blockStates: getBlockStates(doc) }),
+            fetchNoteForEdit: async () => ({ summary, doc }),
+        } as unknown as WriteDeps;
+        return async (args: Record<string, unknown>) => {
+            const tool = TOOLS.find((t) => t.name === 'get_note')!;
+            return (await tool.execute(writeDeps, tool.input.parse({ id: 'n1', ...args }))).data as {
+                blocks?: { id: string }[];
+                blockStates?: Record<string, unknown>;
+            };
+        };
+    }
+
+    const ALL = { aaaa1111: { answer: 'yes' }, bbbb2222: [1, 2] };
+
+    it('includeState returns the saved state as parsed JSON, or an empty object', async () => {
+        expect((await stateDeps()({ includeState: true })).blockStates).toEqual(ALL);
+        expect((await stateDeps(false)({ includeState: true })).blockStates).toEqual({});
+    });
+
+    it('includeState with format blocks returns only the states of the returned blocks', async () => {
+        const get = stateDeps();
+        const all = await get({ format: 'blocks', includeState: true });
+        expect(all.blockStates).toEqual(ALL);
+        // A fence nested in a callout counts as its top-level block's.
+        const callout = await get({ format: 'blocks', blockIds: [all.blocks![3].id], includeState: true });
+        expect(callout.blockStates).toEqual({ bbbb2222: [1, 2] });
+        const section = await get({ format: 'blocks', section: 'Form', includeState: true });
+        expect(section.blockStates).toEqual({ aaaa1111: { answer: 'yes' } });
+        const heading = await get({ format: 'blocks', blockIds: [all.blocks![0].id], includeState: true });
+        expect(heading.blockStates).toEqual({});
+    });
+
+    it('without includeState there is no blockStates key and blocks are unchanged', async () => {
+        const get = stateDeps();
+        expect(await get({})).not.toHaveProperty('blockStates');
+        const blocks = await get({ format: 'blocks' });
+        expect(blocks).not.toHaveProperty('blockStates');
+        expect(Object.keys(blocks.blocks![1])).toEqual(['id', 'type', 'markdown', 'attrs']);
     });
 });

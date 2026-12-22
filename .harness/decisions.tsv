@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-22T07:58:20+01:00	start	new branch from origin/main	no earlier branch on origin	896d36d9	ok
+2026-12-22T07:58:20+01:00	design	unnarrowed read returns the whole state map; narrowed filters by fence ids from the PM subtree	criteria require filtering only when narrowed; nested fences count	src/lib/agent/editEngine.ts fenceIds	ok
+2026-12-22T07:58:20+01:00	design	outline ignores includeState	issue names markdown and blocks only; the description says so	src/lib/agent/tools/registry.ts	ok
+2026-12-22T07:58:20+01:00	stop-check	state reaches the connector copy	mirror uploads the merged whole doc and drive.ts applies it	src/lib/agent/connectorMirror.ts:501, src/__tests__/mcpReadLog.test.ts	not triggered
+2026-12-22T07:58:20+01:00	unit	includeState implemented	related vitest, tsc -b (main node_modules path) and lint pass	/tmp/ergane-journal-1625-verify.log	pass

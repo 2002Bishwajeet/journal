@@ -6,6 +6,7 @@ import { toMarkdown, type LinkTarget } from '@/lib/agent/editEngine';
 import { indexGrants } from '@/lib/agent/connector';
 import { previewTextFromFragment } from '@/lib/yjs/previewText';
 import { retargetAttachments } from '@/lib/yjs/imageRefs';
+import { getBlockStates } from '@/lib/liveBlockState';
 import { CODE_SEPARATOR } from '@/lib/previewText';
 import { noteShareUrl } from '@/lib/share/sharedFolder';
 import { getExtendAppRegistrationParams, type TargetDriveAccessRequest } from '@homebase-id/js-lib/auth';
@@ -248,7 +249,14 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
         const [note, index] = await Promise.all([fetchNoteForEdit(id), loadIndex()]);
         // The id and time only, for Settings → Agent access; a log that can't be written never stops a read
         if (note) void connector.recordReads([id]).catch(() => {});
-        return note && { summary: note.summary, markdown: toMarkdown(note.doc, targets), mergeError: index.notes[id]?.mergeError };
+        return (
+            note && {
+                summary: note.summary,
+                markdown: toMarkdown(note.doc, targets),
+                mergeError: index.notes[id]?.mergeError,
+                blockStates: getBlockStates(note.doc),
+            }
+        );
     }
 
     /** A note's plain text for search, kept until the note changes. */

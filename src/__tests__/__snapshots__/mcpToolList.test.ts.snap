@@ -45,7 +45,7 @@ exports[`MCP tools/list > lists the same tools, titles, descriptions and input s
     "title": "List notes",
   },
   {
-    "description": "Fetch one granted Journal note by id, with its body as markdown. With format "outline", the body is a list of top-level blocks { id, type, preview }: headings in full, other blocks cut to ~80 characters. With format "blocks", it is the blocks { id, type, markdown, attrs? }; give blockIds, or section (a heading's text: that heading and everything up to the next heading of its level or higher), to get only those, and includeRows for a table's cells as rows. The ids are the ones edit_block takes and stay the same while the block exists. To edit part of a long note, read its outline, then the section or blocks you change.",
+    "description": "Fetch one granted Journal note by id, with its body as markdown. With format "outline", the body is a list of top-level blocks { id, type, preview }: headings in full, other blocks cut to ~80 characters. With format "blocks", it is the blocks { id, type, markdown, attrs? }; give blockIds, or section (a heading's text: that heading and everything up to the next heading of its level or higher), to get only those, and includeRows for a table's cells as rows. The ids are the ones edit_block takes and stay the same while the block exists. To edit part of a long note, read its outline, then the section or blocks you change. With includeState (format markdown or blocks), blockStates has what the user saved in its html and react blocks, by the id in each fence.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
@@ -67,6 +67,9 @@ exports[`MCP tools/list > lists the same tools, titles, descriptions and input s
           "type": "string",
         },
         "includeRows": {
+          "type": "boolean",
+        },
+        "includeState": {
           "type": "boolean",
         },
         "section": {

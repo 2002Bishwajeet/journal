@@ -1,8 +1,10 @@
 /** #1559: get_note records the read (note id only) without ever failing or waiting on the log. */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { McpCredentials } from '../../mcp/credentials';
+import * as Y from 'yjs';
+import { setBlockState } from '@/lib/liveBlockState';
 
-const { recordReads } = vi.hoisted(() => ({ recordReads: vi.fn() }));
+const { recordReads, getNotePayload } = vi.hoisted(() => ({ recordReads: vi.fn(), getNotePayload: vi.fn() }));
 
 vi.mock('../../mcp/client', () => ({ createClient: () => ({}) }));
 vi.mock('@homebase-id/js-lib/core', async (orig) => ({
@@ -29,14 +31,13 @@ vi.mock('@/lib/homebase/NotesDriveProvider', () => ({
         async dsrToContent() {
             return { title: 'T', tags: [], excludeFromAI: false };
         }
-        async getNotePayload() {
-            return null;
-        }
+        getNotePayload = getNotePayload;
     },
 }));
 
 beforeEach(() => {
     recordReads.mockReset();
+    getNotePayload.mockReset().mockResolvedValue(null);
 });
 
 async function deps() {
@@ -64,5 +65,15 @@ describe('get_note read log (#1559)', () => {
     it('never waits for the log', async () => {
         recordReads.mockReturnValue(new Promise(() => {}));
         expect((await (await deps()).getNote('n1'))?.summary.id).toBe('n1');
+    });
+});
+
+describe('get_note saved state (#1625)', () => {
+    it("reads it from the note's stored Yjs doc", async () => {
+        recordReads.mockResolvedValue(undefined);
+        const doc = new Y.Doc();
+        setBlockState(doc, 'k3f9', '{"count":2}');
+        getNotePayload.mockResolvedValue(Y.encodeStateAsUpdate(doc));
+        expect((await (await deps()).getNote('n1'))?.blockStates).toEqual({ k3f9: '{"count":2}' });
     });
 });

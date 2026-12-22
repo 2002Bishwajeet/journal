@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 import { formatGuidId } from '@homebase-id/js-lib/helpers';
 import type { EncryptedKeyHeader } from '@homebase-id/js-lib/core';
 import { getNewId } from '@/lib/utils';
+import { getBlockStates } from '@/lib/liveBlockState';
 import { folderAccess, type AgentGrants } from '@/lib/agent/grants';
 import type { AgentRequest, CopyAccess } from '@/lib/agent/connector';
 import { agentEditor } from '@/lib/agent/attribution';
@@ -47,7 +48,7 @@ import { truncateAtWord } from '@/lib/share/publicCard';
 import { parseAttachmentSrc } from '@/lib/utils/attachmentSrc';
 import type { PreparedImage } from '@/lib/images/imageBytes';
 import type { DocumentMetadata, ShareRequest } from '@/types';
-import { linkTargets, noteAccess, toListResult, type ReadDeps, type NoteSummary, type NoteListResult } from './read';
+import { linkTargets, noteAccess, parseBlockStates, toListResult, type ReadDeps, type NoteSummary, type NoteListResult } from './read';
 
 /** Thrown by `uploadNoteEdit` when the note's versionTag is stale. */
 export class VersionConflictError extends Error {
@@ -525,11 +526,11 @@ export async function updateNote(
 }
 
 /** A note's blocks with the ids `edit_block` takes. Here rather than in read.ts because it needs the note's Yjs doc. */
-async function readNoteBlocks(deps: WriteDeps, id: string): Promise<{ note: NoteListResult; blocks: NoteBlock[] }> {
+async function readNoteBlocks(deps: WriteDeps, id: string): Promise<{ note: NoteListResult; blocks: NoteBlock[]; doc: Y.Doc }> {
     const [grants, notes, note] = await Promise.all([deps.loadGrants(), deps.listNotes(), deps.fetchNoteForEdit(id)]);
     const access = note ? noteAccess(grants, note.summary) : 'none';
     if (!note || access === 'none') throw new Error(`Note not found: ${id}`);
-    return { note: toListResult(note.summary, access), blocks: noteBlocks(note.doc, linkTargets(grants, notes)) };
+    return { note: toListResult(note.summary, access), blocks: noteBlocks(note.doc, linkTargets(grants, notes)), doc: note.doc };
 }
 
 const headingLevel = (block: NoteBlock) => (block.type === 'heading' ? (block.attrs.level ?? 1) : 0);
@@ -547,14 +548,20 @@ function sectionBlocks(blocks: NoteBlock[], section: string): NoteBlock[] {
 /**
  * `get_note` with `format: "blocks"` (#560): the note's top-level blocks, or only `blockIds` or
  * one `section` (#1003). A table's `rows` only with `includeRows`, and no empty `attrs`.
+ * `includeState`: the saved state of the live blocks, only the returned ones' when narrowed (#1625).
  */
 export async function getNoteBlocks(
     deps: WriteDeps,
-    params: { id: string; blockIds?: string[]; section?: string; includeRows?: boolean }
-): Promise<NoteListResult & { blocks: (Omit<NoteBlock, 'attrs'> & { attrs?: NoteBlock['attrs'] })[] }> {
-    const { id, blockIds, section, includeRows } = params;
+    params: { id: string; blockIds?: string[]; section?: string; includeRows?: boolean; includeState?: boolean }
+): Promise<
+    NoteListResult & {
+        blocks: (Omit<NoteBlock, 'attrs' | 'stateIds'> & { attrs?: NoteBlock['attrs'] })[];
+        blockStates?: Record<string, unknown>;
+    }
+> {
+    const { id, blockIds, section, includeRows, includeState } = params;
     if (blockIds && section !== undefined) throw new Error('get_note: give blockIds or section, not both');
-    const { note, blocks } = await readNoteBlocks(deps, id);
+    const { note, blocks, doc } = await readNoteBlocks(deps, id);
     let picked = blocks;
     if (blockIds) {
         const missing = blockIds.filter((blockId) => !blocks.some((block) => block.id === blockId));
@@ -565,11 +572,19 @@ export async function getNoteBlocks(
     }
     return {
         ...note,
-        blocks: picked.map(({ rows, attrs, ...block }) => ({
-            ...block,
+        blocks: picked.map(({ id, type, markdown, rows, attrs }) => ({
+            id,
+            type,
+            markdown,
             ...(Object.keys(attrs).length && { attrs }),
             ...(includeRows && rows && { rows }),
         })),
+        ...(includeState && {
+            blockStates: parseBlockStates(
+                getBlockStates(doc),
+                picked === blocks ? undefined : new Set(picked.flatMap((block) => block.stateIds))
+            ),
+        }),
     };
 }
 
