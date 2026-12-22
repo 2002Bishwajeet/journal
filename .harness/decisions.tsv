@@ -2,3 +2,4 @@ ts	phase	decision	why	evidence	result
 2026-12-22T19:06:51	start	new branch from origin/main	no remote branch existed	origin/main	ok
 2026-12-22T19:06:51	implement	tap I have an identity unconditionally, pause 500 ms for the slide in	the job creates a fresh simulator, so the welcome step always shows	e2e/ios/safari-check.ts	verify.sh passed
 2026-12-22T23:59:57	implement	fix two more stale steps the CI run found: last settings row index, sidebar bottom measure	settings has no row 7; since #1289 a phone scrolls Trash with the list, so below the fold is not a layout bug	run 51131629659, src/components/layout/Sidebar.tsx:666	red then green: iosSafariMeasure.test.ts
+2026-12-23T00:46:15	verify	ios-safari passed on rerun; intermittent link sheet problem filed as #1665	attempt 1 left the sheet behind the keyboard, attempt 2 passed on the same commit	run 51136629527, commit 878e1df	pass
