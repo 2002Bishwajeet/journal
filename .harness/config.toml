@@ -82,7 +82,7 @@ auto   = true       # the lander merges on green CI; false leaves green PRs for 
 # owner_checks = ["cla"] # red checks the lander reruns once and then reports, never a fix round
 
 [ci]   # see "Self-hosted CI and going public" in the Ergane README
-# public = false   # true once the repo is public: `config.mjs check` fails if a workflow runs fork PRs on a self-hosted runner
+public = true   # Ergane is private: none of its code is committed here, CI downloads it at run time
 
 [publish_audit]   # `ergane publish-audit`, run before the repo goes public
 # hostnames = []   # machine names that must not appear in history, PRs or issues; personal, so set it in ~/.config/ergane/<owner>-<repo>.toml

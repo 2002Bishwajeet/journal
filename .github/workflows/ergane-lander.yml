@@ -1,16 +1,17 @@
-# Ergane lander (added by /ergane:harness-init): merges green harness PRs, labels red ones, syncs conflicting ones.
-# One scheduled job per repo, so several operators never run competing landers; the concurrency group keeps two
-# scheduled runs from overlapping. Its state lives in _lander/ on the ergane-state branch (bin/lander-ci.sh).
-# Needs the ERGANE_LANDER_TOKEN secret: a token that can merge PRs, push branches and comment. Merges and branch
-# updates made with the default GITHUB_TOKEN don't trigger CI, so it can't stand in. Without the secret the job does
-# nothing, so a repo that runs the lander locally (bin/timers.sh, one operator) can simply leave it unset.
-# runs-on: like the CI gate; see "Self-hosted CI and going public" in the Ergane README.
+# Ergane lander for a public repo (added by /ergane:harness-init): merges green harness PRs, labels red ones, syncs
+# conflicting ones. It runs on schedule or by hand, never on pull request events, so nothing a fork sends can reach its
+# secrets. Ergane is private, so its helpers are never committed here: they are downloaded at run time from the
+# Ergane release pinned in .claude/settings.json into the runner's temp dir outside the workspace, with the read-only
+# ERGANE_DEPLOY_KEY (recommended) or ERGANE_READ_TOKEN secret, and nothing from them is committed or uploaded.
+# ERGANE_LANDER_TOKEN must be able to merge PRs, push branches and comment (GITHUB_TOKEN's merges don't trigger CI).
+# Without it and one of the read secrets the job does nothing. State lives in _lander/ on the ergane-state branch
+# (bin/lander-ci.sh).
 name: ergane-lander
 
 on:
   schedule:
     - cron: '*/5 * * * *'
-  workflow_dispatch:
+  workflow_dispatch: # GitHub skips most scheduled runs; only people with write access can start one
 
 concurrency:
   group: ergane-lander
@@ -24,13 +25,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      HAS_TOKEN: ${{ secrets.ERGANE_LANDER_TOKEN != '' }}
+      HAS_TOKEN: ${{ secrets.ERGANE_LANDER_TOKEN != '' && (secrets.ERGANE_DEPLOY_KEY != '' || secrets.ERGANE_READ_TOKEN != '') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.HAS_TOKEN == 'true'
         with:
           fetch-depth: 0
           token: ${{ secrets.ERGANE_LANDER_TOKEN }}
+      - name: Ergane helpers
+        id: ergane
+        if: env.HAS_TOKEN == 'true'
+        shell: bash
+        env:
+          ERGANE_DEPLOY_KEY: ${{ secrets.ERGANE_DEPLOY_KEY }}
+          ERGANE_READ_TOKEN: ${{ secrets.ERGANE_READ_TOKEN }}
+        run: |
+          read -r repo ref < <(jq -r '.extraKnownMarketplaces["ergane-harness"].source | "\(.repo) \(.ref)"' .claude/settings.json)
+          dir=$(mktemp -d "$RUNNER_TEMP/ergane.XXXXXX")
+          if [ -n "$ERGANE_DEPLOY_KEY" ]; then
+            key=$(mktemp "$RUNNER_TEMP/ergane-key.XXXXXX")
+            trap 'rm -f "$key"' EXIT
+            printf '%s\n' "$ERGANE_DEPLOY_KEY" > "$key"
+            GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" git -c advice.detachedHead=false clone -q --depth 1 --branch "$ref" "git@github.com:$repo.git" "$dir"
+          else
+            curl -fsSL -H "Authorization: Bearer $ERGANE_READ_TOKEN" "https://api.github.com/repos/$repo/tarball/$ref" | tar -xz --strip-components=1 -C "$dir"
+          fi
+          echo "bin=$dir/bin" >> "$GITHUB_OUTPUT"
       - name: Land
         if: env.HAS_TOKEN == 'true'
         env:
@@ -39,4 +59,4 @@ jobs:
         run: |
           git config user.name ergane-lander
           git config user.email ergane-lander@users.noreply.github.com
-          .harness/bin/lander-ci.sh
+          ${{ steps.ergane.outputs.bin }}/lander-ci.sh
