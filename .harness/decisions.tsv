@@ -1,2 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-22T13:37:41+01:00	implement	retry reply reuses explain() for NotAHomebaseError only	it already ends with where to fix the address; other errors keep the existing wording	mcp/firstRun.ts	verify.sh and mcpFirstRun.test.ts pass, lint and build pass
