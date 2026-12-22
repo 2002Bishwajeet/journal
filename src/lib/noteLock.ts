@@ -99,10 +99,8 @@ export async function setNoteLocked(docId: string, locked: boolean): Promise<Loc
     }
     await updateSearchIndexMetadata(docId, current.title, { ...current.metadata, locked });
     await updateSyncStatus(docId, 'pending');
-    if (locked) {
-        opened.delete(docId);
-        changed();
-    }
+    opened.delete(docId);
+    changed();
     return 'done';
 }
 
@@ -121,9 +119,7 @@ export async function setFolderLocked(folderId: string, locked: boolean): Promis
     await setFolderLockedLocal(folderId, locked);
     const record = await getSyncRecord(folderId);
     await upsertSyncRecord({ ...(record ?? { localId: folderId, entityType: 'folder' as const }), syncStatus: 'pending' });
-    if (locked) {
-        opened.delete(folderId);
-        changed();
-    }
+    opened.delete(folderId);
+    changed();
     return 'done';
 }

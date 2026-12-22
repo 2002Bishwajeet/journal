@@ -44,6 +44,9 @@ vi.mock('@/hooks/useSearchModal', () => ({
   }),
 }));
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: { error: toastError } }));
+
 // The sheet's history entry (#822) needs a Router; useOverlayHistory.test.ts covers it.
 vi.mock('@/hooks/useOverlayHistory', () => ({ useOverlayHistory: () => {} }));
 
@@ -244,6 +247,33 @@ describe('SearchModal', () => {
     expect(document.querySelector('[role="status"]')!.textContent).toBe('3 results. Search saved');
     act(() => button('Saved').click());
     expect(onSaveSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves once when pressed again before the saved list updates (#1667)', async () => {
+    const onSaveSearch = vi.fn().mockResolvedValue(undefined);
+    const show = (savedQueries: string[], isOpen = true) =>
+      act(() => root.render(createElement(SearchModal, { isOpen, onClose: () => {}, onSelectNote: () => {}, onSaveSearch, savedQueries })));
+    show([]);
+    act(() => { button('Save search').click(); button('Save search').click(); });
+    await act(async () => {});
+    show([], false);
+    show([]);
+    act(() => button('Save search').click());
+    expect(onSaveSearch).toHaveBeenCalledTimes(1);
+
+    show(['ze']);
+    show([]);
+    act(() => button('Save search').click());
+    expect(onSaveSearch).toHaveBeenCalledTimes(2);
+  });
+
+  it('can save again after a failed save (#1667)', async () => {
+    const onSaveSearch = vi.fn().mockRejectedValueOnce(new Error('disk full')).mockResolvedValue(undefined);
+    act(() => root.render(createElement(SearchModal, { isOpen: true, onClose: () => {}, onSelectNote: () => {}, onSaveSearch })));
+    await act(async () => button('Save search').click());
+    expect(toastError).toHaveBeenCalledWith("Couldn't save search");
+    await act(async () => button('Save search').click());
+    expect(onSaveSearch).toHaveBeenCalledTimes(2);
   });
 
   it('hover selects a result for a mouse but not for touch', () => {

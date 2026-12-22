@@ -55,12 +55,28 @@ fn may_save(page_allows: bool, app_active: bool, screen: Option<&Url>) -> bool {
     page_allows && !app_active && screen.is_some_and(launch_returns_to)
 }
 
-/// A launch goes back to the last folder or note only (src/hooks/useSessionPersistence.ts).
+/// First parts of the routes in src/App.tsx outside `JournalLayout`. A new one goes here too.
+const NOT_RECORDED: [&str; 8] = [
+    "auth",
+    "capture",
+    "mcp",
+    "open-shared",
+    "save-shared",
+    "share-target",
+    "voice",
+    "welcome",
+];
+
+/// A launch goes back to the last folder, note or Today only: what `JournalLayout` shows, and so
+/// what src/hooks/useSessionPersistence.ts records.
 fn launch_returns_to(screen: &Url) -> bool {
-    let depth = screen
+    let parts: Vec<&str> = screen
         .path_segments()
-        .map_or(0, |parts| parts.filter(|part| !part.is_empty()).count());
-    screen.query().is_none() && (1..=2).contains(&depth)
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect();
+    screen.query().is_none() && (1..=2).contains(&parts.len()) && !NOT_RECORDED.contains(&parts[0])
 }
 
 /// Whether the picture no longer fits the web view it covers. On every launch UIKit first gives the
@@ -497,7 +513,7 @@ mod tests {
 
     #[test]
     fn rules_only_a_screen_that_a_launch_returns_to_is_saved() {
-        for path in ["/folder-1/note-1", "/folder-1", "/folder-1/"] {
+        for path in ["/folder-1/note-1", "/folder-1", "/folder-1/", "/today"] {
             assert!(may_save(true, false, Some(&url(path))), "{path}");
         }
         for path in [
@@ -505,6 +521,14 @@ mod tests {
             "/folder-1?tag=x",
             "/save-shared?url=x",
             "/share/frodo.dotyou.cloud/note-1",
+            "/share-target",
+            "/capture",
+            "/voice",
+            "/save-shared",
+            "/open-shared",
+            "/welcome",
+            "/auth/finalize",
+            "/mcp/code",
         ] {
             assert!(!may_save(true, false, Some(&url(path))), "{path}");
         }

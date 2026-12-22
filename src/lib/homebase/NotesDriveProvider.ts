@@ -19,6 +19,7 @@ import {
     SecurityGroupType,
     type AccessControlList,
     type DotYouClient,
+    type DeletedHomebaseFile,
     type HomebaseFile,
     type UploadFileMetadata,
     type UploadInstructionSet,
@@ -237,17 +238,18 @@ export class NotesDriveProvider {
             try {
                 // Undecrypted, the content stays the ciphertext dsrToContent opens: js-lib's
                 // getFileHeaderOverPeerByUniqueId parses it anyway, which turns it into {} (#1554)
-                if (options?.decrypt === false) {
-                    return await getFileHeaderBytesOverPeerByUniqueId(
+                const note = options?.decrypt === false
+                    ? await getFileHeaderBytesOverPeerByUniqueId(
                         this.#dotYouClient, authorOdinId, this.#drive, uniqueId, { decrypt: false },
-                    ) as unknown as HomebaseFile<NoteFileContent> | null;
-                }
-                return await getFileHeaderOverPeerByUniqueId<NoteFileContent>(
-                    this.#dotYouClient,
-                    authorOdinId,
-                    this.#drive,
-                    uniqueId,
-                );
+                    ) as unknown as HomebaseFile<NoteFileContent> | null
+                    : await getFileHeaderOverPeerByUniqueId<NoteFileContent>(
+                        this.#dotYouClient,
+                        authorOdinId,
+                        this.#drive,
+                        uniqueId,
+                    );
+                // A Private Share that ended reads as an empty deleted file, not as a 404 (#1656)
+                return (note as HomebaseFile | DeletedHomebaseFile | null)?.fileState === 'deleted' ? null : note;
             } catch (err) {
                 console.error('[NotesDriveProvider.getNote] peer fetch failed:', err);
                 throw err;
@@ -420,6 +422,7 @@ export class NotesDriveProvider {
             isCollaborative: metadata.isCollaborative,
             circleIds: metadata.circleIds,
             odinIds: metadata.odinIds,
+            editorOdinIds: metadata.editorOdinIds,
             recipients: metadata.recipients,
             viewerCircleIds: metadata.viewerCircleIds,
             viewerRecipients: metadata.viewerRecipients,
@@ -1246,8 +1249,8 @@ export class NotesDriveProvider {
         }
     }
     /**
-     * Share a note with circles (editors or viewers) and named people (viewers, #897), or
-     * change who an existing share names. Changes ACL to Connected with those lists; the
+     * Share a note with circles and named people (viewers, #897, or on the zero-knowledge drive
+     * editors, #1656, who are in `recipients` too), or change who an existing share names. Changes ACL to Connected with those lists; the
      * note stays in `folderId` (#682). On the zero-knowledge drive it is shared with the circles
      * through Private Share instead (#1542, see #shareWithPeople).
      *
@@ -1260,9 +1263,10 @@ export class NotesDriveProvider {
      */
     async makeNoteCollaborative(
         uniqueId: string,
-        { circleIds, odinIds, recipients, viewerCircleIds = [], viewerRecipients = [], folderId }: {
+        { circleIds, odinIds, editorOdinIds, recipients, viewerCircleIds = [], viewerRecipients = [], folderId }: {
             circleIds: string[];
             odinIds: string[];
+            editorOdinIds?: string[];
             recipients: string[];
             viewerCircleIds?: string[];
             viewerRecipients?: string[];
@@ -1285,6 +1289,7 @@ export class NotesDriveProvider {
                     // An empty list is left out, so a circle-only share stores what it did before #897
                     circleIds: circleIds.length > 0 ? circleIds : undefined,
                     odinIds: odinIds.length > 0 ? odinIds : undefined,
+                    editorOdinIds: editorOdinIds?.length ? editorOdinIds : undefined,
                     recipients,
                     viewerCircleIds: viewerCircleIds.length > 0 ? viewerCircleIds : undefined,
                     viewerRecipients: viewerRecipients.length > 0 ? viewerRecipients : undefined,
@@ -1404,6 +1409,7 @@ export class NotesDriveProvider {
                 isCollaborative: false,
                 circleIds: undefined,
                 odinIds: undefined,
+                editorOdinIds: undefined,
                 recipients: undefined,
                 viewerCircleIds: undefined,
                 viewerRecipients: undefined,

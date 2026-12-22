@@ -51,6 +51,7 @@ describe('targetsFromAccess', () => {
         expect(targetsFromAccess(entries, (id) => `name-${id}`)).toEqual({
             circles: [{ circleId: 'c1', name: 'name-c1' }],
             viewerCircles: [{ circleId: 'c2', name: 'name-c2' }],
+            editorOdinIds: [],
             odinIds: ['sam.id'],
         });
     });
@@ -120,5 +121,22 @@ describe('refusalFor', () => {
     it('says nothing while the text matches something or is not an identity', () => {
         expect(refusalFor('sam.id', search('sam.id'), OWNER, [])).toBeNull();
         expect(refusalFor('fri', [], OWNER, [])).toBeNull();
+    });
+});
+
+describe('named editors (#1656)', () => {
+    const PEOPLE: AccessEntry[] = [
+        { kind: 'person', id: 'pip.id', role: 'editor' },
+        { kind: 'person', id: 'sam.id', role: 'viewer' },
+    ];
+
+    it('are told from viewers and from the members of an editors\' circle', () => {
+        expect(accessFromMetadata({ isCollaborative: true, editorOdinIds: ['pip.id'], odinIds: ['sam.id'] })).toEqual(PEOPLE);
+        const throughCircle = { isCollaborative: true, circleIds: ['c1'], recipients: ['pip.id'] };
+        expect(accessFromMetadata(throughCircle)).toEqual([{ kind: 'circle', id: 'c1', role: 'editor' }]);
+    });
+
+    it('are saved in a list of their own', () => {
+        expect(targetsFromAccess(PEOPLE, (id) => id)).toMatchObject({ editorOdinIds: ['pip.id'], odinIds: ['sam.id'] });
     });
 });

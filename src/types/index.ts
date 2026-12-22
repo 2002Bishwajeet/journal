@@ -22,9 +22,11 @@ export interface DocumentMetadata {
     isCollaborative?: boolean;
     circleIds?: string[];    // Circles granted access (multiple): their members are editors
     // People named on the share, lowercased: viewers, who can read but not edit (#897). Person
-    // editors (#736) would be a list of their own, so a stored note never changes meaning.
+    // editors are a list of their own, so a stored note never changes meaning.
     odinIds?: string[];
-    recipients?: string[];   // OdinIds of collaborators (from circle members)
+    // People named as editors, on the private drive only (#1656). Also in `recipients`, as circle editors are.
+    editorOdinIds?: string[];
+    recipients?: string[];   // OdinIds of collaborators (from circle members, or named as editors)
     // Circles shared with as viewers, and their members, who read but don't edit (#682)
     viewerCircleIds?: string[];
     viewerRecipients?: string[];
@@ -130,7 +132,8 @@ export interface NoteFileContent {
     isCollaborative?: boolean;
     circleIds?: string[];
     odinIds?: string[];      // Named viewers (#897)
-    recipients?: string[];   // OdinIds of collaborators (from circle members)
+    editorOdinIds?: string[]; // Named editors, also in recipients (#1656)
+    recipients?: string[];   // OdinIds of collaborators (from circle members, or named as editors)
     viewerCircleIds?: string[]; // Circles shared with as viewers (#682)
     viewerRecipients?: string[]; // Their members
     lastEditedBy?: string;

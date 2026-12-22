@@ -1,22 +1,24 @@
 import { agentDisplayName } from '@/lib/agent/attribution';
-import { circleDisabledReason, PERSON_EDITORS_SUPPORTED, type AccessEntry, type ShareCircle } from '@/lib/share/shareAccess';
+import { circleDisabledReason, type AccessEntry, type ShareCircle } from '@/lib/share/shareAccess';
 import type { ShareRequest } from '@/types';
 
 /**
  * An agent's share_note request (#325) as the Share dialog's draft: circles resolved by id,
  * then by name ignoring case, against the owner's circles. A circle that isn't found, is
  * disabled or has no members is left out and named in `refused`, as the dialog's search would.
- * So is a person asked for as an editor while people can only view: never quietly made a viewer.
+ * So is a person asked for as an editor while `editorRefusal` says why nobody can be one on this
+ * note (#1656): never quietly made a viewer.
  */
 export function requestDraft(
     request: ShareRequest,
     circles: ShareCircle[],
+    editorRefusal: string | undefined,
 ): { entries: AccessEntry[]; refused: string[] } {
     const entries: AccessEntry[] = [];
     const refused: string[] = [];
     for (const entry of request.with ?? []) {
         if (entry.kind === 'person') {
-            if (entry.role === 'editor' && !PERSON_EDITORS_SUPPORTED) refused.push(`${entry.id}: people can only view notes for now`);
+            if (entry.role === 'editor' && editorRefusal) refused.push(`${entry.id} can't be an editor: ${editorRefusal}`);
             else entries.push(entry);
             continue;
         }

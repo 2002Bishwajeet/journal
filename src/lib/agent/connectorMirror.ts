@@ -500,7 +500,7 @@ export async function runConnectorPass(
             const updates = await getDocumentUpdates(id);
             const yjs = updates.length > 0 ? Y.mergeUpdates(updates) : Y.encodeStateAsUpdate(new Y.Doc());
             const written = await store.writeCopy(id, record, metadata, yjs, copy?.versionTag ?? null);
-            next.notes[id] = { access, fileId: record.remoteFileId, source: record.versionTag, copy: written, base: agentFields(metadata) };
+            next.notes[id] = { access, fileId: record.remoteFileId, ...(!record.zkDrive && { onJournalDrive: true as const }), source: record.versionTag, copy: written, base: agentFields(metadata) };
         } catch (err) {
             // Written again on the next pass (after a pull, if this device was behind); an agent's write that landed meanwhile is taken in first
             if (entry) next.notes[id] = entry;

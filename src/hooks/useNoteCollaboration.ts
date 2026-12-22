@@ -4,7 +4,7 @@ import { useDotYouClientContext } from '@/components/auth';
 import { useSyncService } from '@/hooks/useSyncService';
 import { useNotes } from '@/hooks/useNotes';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
-import { notesProviderFor, onZkDrive } from '@/lib/homebase/noteDrive';
+import { notesProviderFor, onZkDrive, personEditorRefusal } from '@/lib/homebase/noteDrive';
 import { ShareCircleProvider, type EnrollResult } from '@/lib/homebase/ShareCircleProvider';
 import { SharePushProvider } from '@/lib/homebase/SharePushProvider';
 import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE, ownerConsoleDriveUrl } from '@/lib/homebase/config';
@@ -21,11 +21,12 @@ export interface SelectedCircle {
 
 /**
  * Who a note is shared with: circles whose members edit it, circles whose members only
- * view it (#682), and people who only view it (#897).
+ * view it (#682), people who edit it (a private note only, #1656) and people who only view it (#897).
  */
 export interface ShareTargets {
     circles: SelectedCircle[];
     viewerCircles?: SelectedCircle[];
+    editorOdinIds?: string[];
     odinIds: string[];
 }
 
@@ -104,12 +105,13 @@ export function useNoteCollaboration() {
     } = useNotes();
 
     /**
-     * Shares the note with the circles (editors or viewers) and people (viewers), or changes
+     * Shares the note with the circles and people (editors or viewers), or changes
      * who an existing share names. The note stays in its folder (#682).
      */
     const share = async (noteId: string, { circles, viewerCircles = [], ...targets }: ShareTargets): Promise<ShareResult> => {
-        const odinIds = [...new Set(targets.odinIds.map(normalizeOdinId))];
-        if (circles.length === 0 && viewerCircles.length === 0 && odinIds.length === 0) {
+        const namedEditors = [...new Set((targets.editorOdinIds ?? []).map(normalizeOdinId))];
+        const odinIds = [...new Set(targets.odinIds.map(normalizeOdinId))].filter((o) => !namedEditors.includes(o));
+        if (circles.length === 0 && viewerCircles.length === 0 && namedEditors.length === 0 && odinIds.length === 0) {
             toast.error('Choose at least one circle or person');
             return { shared: false };
         }
@@ -120,7 +122,7 @@ export function useNoteCollaboration() {
         }
 
         const editorOdinId = dotYouClient.getHostIdentity() || '';
-        if (odinIds.includes(editorOdinId)) {
+        if ([...namedEditors, ...odinIds].includes(editorOdinId)) {
             toast.error("You can't share a note with yourself");
             return { shared: false };
         }
@@ -141,7 +143,8 @@ export function useNoteCollaboration() {
             }
             const membersOf = (lists: typeof memberLists) =>
                 [...new Set(lists.flatMap((l) => (l ?? []).map((m) => m.domain)))].filter(Boolean);
-            const recipients = membersOf(memberLists.slice(0, circles.length));
+            const recipients = [...new Set([...membersOf(memberLists.slice(0, circles.length)), ...namedEditors])];
+            const editorOdinIds = namedEditors.length > 0 ? namedEditors : undefined;
             // Someone in an editors' circle and in a viewers' circle edits
             const viewerRecipients = membersOf(memberLists.slice(circles.length))
                 .filter((r) => r !== editorOdinId && !recipients.includes(r));
@@ -183,10 +186,15 @@ export function useNoteCollaboration() {
             const record = await getSyncRecord(noteId);
             // A note on the zero-knowledge drive is shared through Private Share (#1542)
             const zk = onZkDrive(record, previous);
+            const editorRefusal = editorOdinIds && personEditorRefusal(zk);
+            if (editorRefusal) {
+                toast.error(`${namedEditors.join(', ')} can't be an editor: ${editorRefusal}.`);
+                return { shared: false };
+            }
             const provider = new NotesDriveProvider(dotYouClient, zk ? JOURNAL_PRIVATE_DRIVE : JOURNAL_DRIVE);
             const { unsealed = [], failed = [] } = await provider.makeNoteCollaborative(
                 noteId,
-                { circleIds, odinIds, recipients, viewerCircleIds, viewerRecipients, folderId },
+                { circleIds, odinIds, editorOdinIds, recipients, viewerCircleIds, viewerRecipients, folderId },
                 editorOdinId,
                 record?.remoteFileId,
                 zk ? undefined : enrollRecipients,
@@ -220,6 +228,7 @@ export function useNoteCollaboration() {
                         isCollaborative: true,
                         circleIds: circleIds.length > 0 ? circleIds : undefined,
                         odinIds: odinIds.length > 0 ? odinIds : undefined,
+                        editorOdinIds,
                         recipients,
                         viewerCircleIds: viewerCircleIds.length > 0 ? viewerCircleIds : undefined,
                         viewerRecipients: viewerRecipients.length > 0 ? viewerRecipients : undefined,
@@ -279,6 +288,7 @@ export function useNoteCollaboration() {
                     isCollaborative: false,
                     circleIds: undefined,
                     odinIds: undefined,
+                    editorOdinIds: undefined,
                     recipients: undefined,
                     viewerCircleIds: undefined,
                     viewerRecipients: undefined,

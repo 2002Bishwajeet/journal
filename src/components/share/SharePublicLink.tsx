@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Copy, ExternalLink, Check, Loader2, Globe, Lock, Link2, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,11 +6,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { useNotes } from '@/hooks/useNotes';
+import { useNoteOnZkDrive } from '@/hooks/useNoteOnZkDrive';
 import { useSyncService } from '@/hooks/useSyncService';
 import type { useMakeNotesPublic } from '@/hooks/useMakeNotesPublic';
 import type { useShareCardPreview } from '@/hooks/useShareCardPreview';
-import { getSyncRecord } from '@/lib/db';
-import { onZkDrive } from '@/lib/homebase/noteDrive';
 import type { ShareCardPatch } from '@/lib/share/publicCard';
 import { publicOrigin } from '@/lib/native';
 import type { DocumentMetadata } from '@/types';
@@ -91,11 +89,7 @@ export function SharePublicLink({ noteId, noteTitle, metadata, shareUrl, publish
     const shareDescription = metadata?.shareDescription ?? '';
     const unlisted = metadata?.shareUnlisted === true;
     // A private note (#1540) is encrypted with a key only its devices hold: say that public means a readable copy
-    const onPrivateDrive = useQuery({
-        queryKey: ['noteOnZkDrive', noteId],
-        queryFn: async () => onZkDrive(await getSyncRecord(noteId), metadata),
-        enabled: !isPublic,
-    }).data;
+    const onPrivateDrive = useNoteOnZkDrive(noteId, metadata, !isPublic);
 
     // Making public or private replaces the button that was pressed, and a busy button
     // is disabled: either way focus falls back to the page or the dialog itself. Hand it

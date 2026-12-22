@@ -291,3 +291,58 @@ describe('member: key headers kept in the sync record', () => {
         expect(serializeKeyHeader(ZK_KEY_HEADER as never)).toContain('encryptedAesKey');
     });
 });
+
+describe('owner: a person named on a private note (#1656)', () => {
+    const zk = () => new NotesDriveProvider(client, JOURNAL_PRIVATE_DRIVE);
+    const nobody = { circleIds: [], odinIds: [], recipients: [], folderId: 'folder-1' };
+    const permissions = () => sdk.shareFiles.mock.calls.map((call) => [call[3], call[4]]);
+
+    it('reads and writes through their own circle as an editor, only reads as a viewer', async () => {
+        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({}));
+
+        await zk().makeNoteCollaborative(NOTE_ID, { ...nobody, editorOdinIds: ['sam.id'], recipients: ['sam.id'], odinIds: ['pip.id'] }, HOST);
+
+        expect(permissions()).toEqual([
+            ['circle-of-sam.id', DrivePermissionType.Read | DrivePermissionType.Write],
+            ['circle-of-pip.id', DrivePermissionType.Read],
+        ]);
+        expect(lastPatch().uploadMetadata.accessControlList).toEqual(OWNER_ONLY);
+        expect(JSON.parse(lastPatch().uploadMetadata.appData.content)).toMatchObject({ editorOdinIds: ['sam.id'], recipients: ['sam.id'], odinIds: ['pip.id'] });
+    });
+
+    it('changed from Editor to Viewer keeps Read only, and is no longer stored as an editor', async () => {
+        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({ isCollaborative: true, editorOdinIds: ['sam.id'], recipients: ['sam.id'] }));
+        sdk.getShares.mockResolvedValue([{ circleId: 'circle-of-sam.id' }]);
+
+        await zk().makeNoteCollaborative(NOTE_ID, { ...nobody, odinIds: ['sam.id'] }, HOST);
+
+        expect(permissions()).toEqual([['circle-of-sam.id', DrivePermissionType.Read]]);
+        const content = JSON.parse(lastPatch().uploadMetadata.appData.content);
+        expect(content).toMatchObject({ odinIds: ['sam.id'], recipients: [] });
+        expect(content).not.toHaveProperty('editorOdinIds');
+    });
+
+    it('loses the whole share when the change to Viewer fails, rather than keep Write', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({ isCollaborative: true, editorOdinIds: ['sam.id'], recipients: ['sam.id'] }));
+        sdk.getShares.mockResolvedValue([{ circleId: 'circle-of-sam.id' }]);
+        sdk.shareFiles.mockRejectedValueOnce(new Error('refused'));
+
+        await zk().makeNoteCollaborative(NOTE_ID, { ...nobody, odinIds: ['sam.id'] }, HOST);
+
+        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'circle-of-sam.id');
+    });
+
+    it('removed, has their share withdrawn; so has everyone on Stop sharing', async () => {
+        sdk.getFileHeaderByUniqueId.mockResolvedValue(header({ isCollaborative: true, editorOdinIds: ['sam.id'], recipients: ['sam.id'] }));
+        sdk.getShares.mockResolvedValue([{ circleId: 'circle-of-sam.id' }]);
+
+        await zk().makeNoteCollaborative(NOTE_ID, { ...nobody, odinIds: ['pip.id'] }, HOST);
+        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'circle-of-sam.id');
+
+        sdk.withdrawShare.mockClear();
+        await zk().revokeNoteCollaboration(NOTE_ID, HOST, ['sam.id'], 'folder-1');
+        expect(sdk.withdrawShare).toHaveBeenCalledWith(client, JOURNAL_PRIVATE_DRIVE, 'file-1', 'circle-of-sam.id');
+        expect(JSON.parse(lastPatch().uploadMetadata.appData.content)).not.toHaveProperty('editorOdinIds');
+    });
+});

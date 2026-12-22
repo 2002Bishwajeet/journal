@@ -30,12 +30,6 @@ export interface ShareCandidate {
     disabledReason?: string;
 }
 
-/**
- * Person editors need odin-core#2002 (#736). Until then a person is a viewer only, and the
- * dialog shows Editor disabled for them.
- */
-export const PERSON_EDITORS_SUPPORTED = false;
-
 export const NOT_A_CONNECTION = "Only people you're connected with can be added.";
 
 /** The role a new row gets unless the owner picks one: Viewer for people, Editor for circles. */
@@ -43,12 +37,13 @@ export const defaultRole = (kind: AccessEntry['kind']): ShareRole => (kind === '
 
 /** Who a note's metadata says it is shared with, circles first. */
 export function accessFromMetadata(
-    metadata: Pick<DocumentMetadata, 'isCollaborative' | 'circleIds' | 'viewerCircleIds' | 'odinIds'> | undefined,
+    metadata: Pick<DocumentMetadata, 'isCollaborative' | 'circleIds' | 'viewerCircleIds' | 'editorOdinIds' | 'odinIds'> | undefined,
 ): AccessEntry[] {
     if (!metadata?.isCollaborative) return [];
     return [
         ...(metadata.circleIds ?? []).map((id): AccessEntry => ({ kind: 'circle', id, role: 'editor' })),
         ...(metadata.viewerCircleIds ?? []).map((id): AccessEntry => ({ kind: 'circle', id, role: 'viewer' })),
+        ...(metadata.editorOdinIds ?? []).map((id): AccessEntry => ({ kind: 'person', id, role: 'editor' })),
         ...(metadata.odinIds ?? []).map((id): AccessEntry => ({ kind: 'person', id, role: 'viewer' })),
     ];
 }
@@ -58,10 +53,12 @@ export function targetsFromAccess(entries: AccessEntry[], circleName: (id: strin
     const circles = (role: ShareRole) => entries
         .filter((e) => e.kind === 'circle' && e.role === role)
         .map((e) => ({ circleId: e.id, name: circleName(e.id) }));
+    const people = (role: ShareRole) => entries.filter((e) => e.kind === 'person' && e.role === role).map((e) => e.id);
     return {
         circles: circles('editor'),
         viewerCircles: circles('viewer'),
-        odinIds: entries.filter((e) => e.kind === 'person').map((e) => e.id),
+        editorOdinIds: people('editor'),
+        odinIds: people('viewer'),
     };
 }
 

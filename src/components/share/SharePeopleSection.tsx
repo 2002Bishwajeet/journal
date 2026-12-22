@@ -5,14 +5,12 @@ import { Label } from '@/components/ui/label';
 import { AuthorImage } from '@/components/author/AuthorImage';
 import { useContact } from '@/hooks/useContact';
 import { useDotYouClientContext } from '@/components/auth';
-import { PERSON_EDITORS_SUPPORTED, type AccessEntry, type ShareCandidate, type ShareRole } from '@/lib/share/shareAccess';
+import type { AccessEntry, ShareCandidate, ShareRole } from '@/lib/share/shareAccess';
 import type { ShareAccess } from '@/hooks/useShareAccess';
 import { cn } from '@/lib/utils';
 
 const members = (count: number | undefined) =>
     count === undefined ? '' : `${count} ${count === 1 ? 'member' : 'members'}`;
-
-const PERSON_EDITOR_NOTE = 'Needs a Homebase server update';
 
 /**
  * A native select drawn like the app's Input (see AgentAccessSection's AccessSelect).
@@ -40,12 +38,12 @@ function RoleSelect({ quiet = false, ...props }: ComponentProps<'select'> & { qu
     );
 }
 
-/** The Editor option, disabled for a person until person editors ship (#736). */
-function EditorOption({ kind }: { kind: AccessEntry['kind'] }) {
-    const disabled = kind === 'person' && !PERSON_EDITORS_SUPPORTED;
+/** The Editor option, disabled with the reason for a person who can't edit this note (#1656). */
+function EditorOption({ kind, personRefusal }: { kind: AccessEntry['kind']; personRefusal: string | undefined }) {
+    const refusal = kind === 'person' ? personRefusal : undefined;
     return (
-        <option value="editor" disabled={disabled}>
-            {disabled ? `Editor (${PERSON_EDITOR_NOTE})` : 'Editor'}
+        <option value="editor" disabled={!!refusal}>
+            {refusal ? `Editor (${refusal})` : 'Editor'}
         </option>
     );
 }
@@ -188,7 +186,7 @@ export function SharePeopleSection({ access }: { access: ShareAccess }) {
                         onChange={(e) => access.setPickedRole(e.target.value as ShareRole)}
                     >
                         <option value="viewer">Viewer</option>
-                        <EditorOption kind={active?.kind ?? 'circle'} />
+                        <EditorOption kind={active?.kind ?? 'circle'} personRefusal={access.personEditorRefusal} />
                     </RoleSelect>
                 </div>
                 {access.refusal && (
@@ -273,7 +271,7 @@ export function SharePeopleSection({ access }: { access: ShareAccess }) {
                                 onChange={(e) => onRoleChange(entry, name, e.target.value)}
                             >
                                 <option value="viewer">Viewer</option>
-                                <EditorOption kind={entry.kind} />
+                                <EditorOption kind={entry.kind} personRefusal={access.personEditorRefusal} />
                                 <option value="remove">Remove</option>
                             </RoleSelect>
                         </AccessRow>

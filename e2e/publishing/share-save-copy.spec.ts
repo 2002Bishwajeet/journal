@@ -156,6 +156,8 @@ test('share page: says whose content it is, with the author identity', async ({ 
 });
 
 test('signed in, "Save a copy" opens a new copy; saving twice makes two notes', async ({ app }) => {
+  // Two saves and a full check of the copy take 19-29 s, over the default 30 s on a slow runner
+  test.setTimeout(60_000);
   const requests = await mockPublicNote(app);
   await createNote(app, { title: 'Baseline note', body: 'Already here.' });
 
