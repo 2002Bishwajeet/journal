@@ -182,13 +182,13 @@ mod sys {
                     PAGE_ALLOWS.store(false, Ordering::SeqCst);
                 }
             })
-            .on_event(|_, event| match event {
+            .on_event(|app, event| match event {
                 // A link opens another screen than the one in the picture.
                 RunEvent::Opened { .. } => uncover(false),
                 RunEvent::WindowEvent {
                     event: WindowEvent::Resized(_),
                     ..
-                } if cover_was_resized() => uncover(false),
+                } => uncover_if_resized(app),
                 _ => {}
             })
             .build()
@@ -374,6 +374,24 @@ mod sys {
         web_view.addSubview(&view);
         COVER.with(|cover| cover.replace(Some(view)));
         Some(())
+    }
+
+    /// Every launch sends a resize while UIKit still lays the new window out, so the size counts
+    /// only once the event loop has gone on.
+    fn uncover_if_resized<R: Runtime>(app: &AppHandle<R>) {
+        if COVER.with(|cover| cover.borrow().is_none()) {
+            return;
+        }
+        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        std::thread::spawn(move || {
+            let _ = window.with_webview(|_| {
+                if cover_was_resized() {
+                    uncover(false);
+                }
+            });
+        });
     }
 
     fn cover_was_resized() -> bool {
