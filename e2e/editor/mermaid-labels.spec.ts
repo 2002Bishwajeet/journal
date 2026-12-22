@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import * as Y from 'yjs';
-import { test, expect } from '../fixtures';
+import { test, expect, waitForAppReady, withFencedPage } from '../fixtures';
 import { activeEditor, createNote, mermaidFrame } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
 
@@ -9,6 +9,9 @@ import { assertTestOrigin } from '../support/origin-guard';
 // differently in the note than it did when measured overflows its box and is cut off.
 // Checks every <foreignObject> of a note of every diagram type, in the editor and on the
 // share page, light and dark, and takes a screenshot of the flowchart and the sequence diagram.
+// A flowchart in WebKit has svg text labels instead (#1525), checked with a Safari user agent.
+
+const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
 
 const THEMES = ['light', 'dark'] as const;
 
@@ -76,6 +79,23 @@ async function expectNoClippedLabels(block: Locator, minLabels: number): Promise
   expect(clipped).toEqual([]);
 }
 
+/** Every svg text label of a flowchart is there, and a node's lies inside the node's shape. */
+async function expectSvgLabelsFit(block: Locator, minLabels: number): Promise<void> {
+  await expect(block.locator('g.label text').first()).toBeAttached();
+  await expect(block.locator('svg foreignObject')).toHaveCount(0);
+  const svgLabels = await block.evaluate((el) => {
+    const texts = [...el.querySelectorAll<SVGTextElement>('g.label text')].filter((text) => text.textContent?.trim());
+    const outside = texts.filter((text) => {
+      const shape = text.closest('g.node')?.firstElementChild?.getBoundingClientRect();
+      const t = text.getBoundingClientRect();
+      return shape && (t.left < shape.left - 1 || t.right > shape.right + 1 || t.top < shape.top - 1 || t.bottom > shape.bottom + 1);
+    });
+    return { count: texts.length, outside: outside.map((text) => text.textContent) };
+  });
+  expect(svgLabels.count).toBeGreaterThanOrEqual(minLabels);
+  expect(svgLabels.outside).toEqual([]);
+}
+
 /** A sequence diagram draws its labels as svg text: each note's text lies inside the note's box. */
 async function expectSequenceNotesFit(block: Locator): Promise<void> {
   const outside = await block.evaluate((el) => {
@@ -94,7 +114,7 @@ async function expectSequenceNotesFit(block: Locator): Promise<void> {
 }
 
 /** Every diagram of the note has drawn, then none of them clips a label. */
-async function expectNoteLabelsFit(scope: Locator): Promise<void> {
+async function expectNoteLabelsFit(scope: Locator, webkit = false): Promise<void> {
   const blocks = scope.locator('[data-live-block="mermaid"]');
   await expect(blocks).toHaveCount(DIAGRAMS.length);
   // The sequence diagram draws its labels as svg text: it has no <foreignObject> to check.
@@ -104,7 +124,8 @@ async function expectNoteLabelsFit(scope: Locator): Promise<void> {
     await blocks.nth(nth).scrollIntoViewIfNeeded();
     const page = mermaidFrame(blocks.nth(nth));
     await expect(page.locator('svg[id^="mermaid-"]')).toBeVisible({ timeout: 30_000 });
-    await expectNoClippedLabels(page.locator('body'), minLabels[name as keyof typeof minLabels]);
+    const expectLabels = webkit && name === 'flowchart' ? expectSvgLabelsFit : expectNoClippedLabels;
+    await expectLabels(page.locator('body'), minLabels[name as keyof typeof minLabels]);
     if (name === 'sequence') await expectSequenceNotesFit(page.locator('body'));
   }
 }
@@ -122,28 +143,44 @@ async function shoot(page: Page, scope: Locator, where: string, theme: string): 
   }
 }
 
+async function pasteDiagrams(app: Page, theme: string): Promise<Locator> {
+  await app.emulateMedia({ colorScheme: theme as 'light' | 'dark' });
+  await app.setViewportSize({ width: 1280, height: 900 });
+  await createNote(app, { title: `Mermaid labels ${theme} ${Date.now()}`, body: 'Diagrams with long labels.' });
+  const editor = activeEditor(app);
+  await app.keyboard.press('Enter');
+  await assertTestOrigin(app);
+  await editor.evaluate(
+    (el, pasted) => {
+      const data = new DataTransfer();
+      data.setData('text/html', pasted);
+      data.setData('text/plain', '');
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    },
+    DIAGRAMS.map(({ source }) => `<pre><code class="language-mermaid">${escapeHtml(source)}</code></pre>`).join(''),
+  );
+  await expect(app.locator('html')).toHaveClass(new RegExp(theme));
+  return editor;
+}
+
 for (const theme of THEMES) {
   test(`editor: no mermaid label is clipped, ${theme} theme`, async ({ app }) => {
-    await app.emulateMedia({ colorScheme: theme });
-    await app.setViewportSize({ width: 1280, height: 900 });
-    await createNote(app, { title: `Mermaid labels ${theme} ${Date.now()}`, body: 'Diagrams with long labels.' });
-    const editor = activeEditor(app);
-    await app.keyboard.press('Enter');
-    await assertTestOrigin(app);
-    await editor.evaluate(
-      (el, pasted) => {
-        const data = new DataTransfer();
-        data.setData('text/html', pasted);
-        data.setData('text/plain', '');
-        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-      },
-      DIAGRAMS.map(({ source }) => `<pre><code class="language-mermaid">${escapeHtml(source)}</code></pre>`).join(''),
-    );
-    await expect(app.locator('html')).toHaveClass(new RegExp(theme));
+    const editor = await pasteDiagrams(app, theme);
     await expectNoteLabelsFit(editor);
     await shoot(app, editor, 'editor', theme);
   });
 }
+
+// This browser is not WebKit, but its frames take the label kind from the user agent.
+test('editor: no mermaid label is clipped, with the labels WebKit gets', async ({ browser }) =>
+  withFencedPage(browser, { storageState: 'e2e/fixtures/hermetic-auth.json', userAgent: SAFARI }, async (app) => {
+    await app.goto('/');
+    await assertTestOrigin(app);
+    await waitForAppReady(app);
+    const editor = await pasteDiagrams(app, 'light');
+    await expectNoteLabelsFit(editor, true);
+    await shoot(app, editor, 'webkit', 'light');
+  }));
 
 // The share page reads a public note from its author's identity. There is no fake drive (#196):
 // the GETs of one read are answered with canned values on a *.homebase.test identity, as in

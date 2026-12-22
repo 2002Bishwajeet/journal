@@ -312,16 +312,19 @@ const MERMAID_STYLE =
 // time. Mermaid sizes each node from its measured label, so the label font must be loaded first.
 // `classic` is mermaid's flat look: no gradient borders or drop shadows. Each drawing has an id of
 // its own: mermaid first takes an element of that id off the page, and the diagram stays until
-// its next drawing is ready. WebKit (Safari, and the desktop app's webview) draws a label's HTML in
-// its <foreignObject> out of place, or not at all, and lets a tall flowchart spill out of its block
-// (#1525): there, mermaid draws its labels as svg text, which it measures the way it draws them.
+// its next drawing is ready. A flowchart in WebKit (Safari, and the desktop app's webview) draws
+// its labels as svg text, which mermaid measures the way it draws them: its HTML labels were
+// reported out of place there and spilling out of the block (#1525). Other diagrams keep HTML
+// labels, as svg text breaks a state's name mid-word and sets it off centre (#1624).
+// The keyword, after any front matter, directives and comment lines.
+const FLOWCHART_SOURCE = /^\s*(?:---\n[\s\S]*?\n---)?(?:\s|%%\{[\s\S]*?\}%%|%%(?!\{)[^\n]*(?![^\n]))*(?:flowchart|graph)\b/;
 const mermaidScript = (source: string) =>
   '(function () {' +
   "var box = document.getElementById('journal-mermaid'), style = document.getElementById('journal-mermaid-look');" +
   'var drawing = Promise.resolve(), drawn = 0;' +
   // The page reports no height while it is the placeholder, so a reloaded block keeps its box until the drawing (or the error) is there.
   "document.documentElement.setAttribute('data-journal-pending', '');" +
-  'var htmlLabels = !/AppleWebKit/.test(navigator.userAgent) || /Chrom/.test(navigator.userAgent);' +
+  `var htmlLabels = !${FLOWCHART_SOURCE.test(source)} || !/AppleWebKit/.test(navigator.userAgent) || /Chrom/.test(navigator.userAgent);` +
   'function draw() {' +
   'var look = journal.look;' +
   'if (!look) return;' +

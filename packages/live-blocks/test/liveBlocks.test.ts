@@ -25,14 +25,14 @@ describe('mermaidBlockDocument (#946)', () => {
     expect(built).toContain("addEventListener('journal-look', draw)");
   });
 
-  it('should draw labels as svg text in WebKit, and as HTML in Chromium and Firefox (#1525)', async () => {
+  it('should draw a flowchart\'s labels as svg text in WebKit, and HTML labels everywhere else (#1525, #1624)', async () => {
     const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
     const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     const FIREFOX = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0';
-    const built = page('graph TD; A-->B');
-    const start = built.lastIndexOf('<script>') + '<script>'.length;
-    const script = built.slice(start, built.indexOf('</script>', start));
-    const htmlLabels = async (userAgent: string) => {
+    const htmlLabels = async (userAgent: string, source = 'graph TD; A-->B') => {
+      const built = page(source);
+      const start = built.lastIndexOf('<script>') + '<script>'.length;
+      const script = built.slice(start, built.indexOf('</script>', start));
       const initialize = vi.fn();
       const element = { innerHTML: '', textContent: '', setAttribute() {}, removeAttribute() {} };
       const document = { getElementById: () => element, documentElement: element, fonts: { load: async () => [] } };
@@ -45,6 +45,13 @@ describe('mermaidBlockDocument (#946)', () => {
     expect(await htmlLabels(SAFARI)).toBe(false);
     expect(await htmlLabels(CHROME)).toBe(true);
     expect(await htmlLabels(FIREFOX)).toBe(true);
+    for (const flowchart of ['flowchart LR\n  A-->B', '---\ntitle: T\n---\n%%{init: {}}%%\n%% a comment\n  graph TD\n  A-->B']) {
+      expect(await htmlLabels(SAFARI, flowchart), flowchart).toBe(false);
+    }
+    // svg text breaks a state's name mid-word and sets it off centre in WebKit (#1624).
+    for (const other of ['classDiagram\n  class A', 'stateDiagram-v2\n  [*] --> A', 'erDiagram\n  A ||--o{ B : has', '%% graph\nsequenceDiagram\n  A->>B: flowchart']) {
+      expect(await htmlLabels(SAFARI, other), other).toBe(true);
+    }
   });
 
   it('should report no height until the diagram or its error is drawn, so a reloaded block keeps its box (#1611)', () => {
