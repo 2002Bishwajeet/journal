@@ -106,7 +106,9 @@ await step('sign-out', async () => {
   await screenshot('bridge-signed-out');
 });
 
-const ours = 'processImagePath CONTAINS "Journal" OR process BEGINSWITH "com.apple.WebKit" OR subsystem CONTAINS[c] "spotlight" OR eventMessage CONTAINS "com.biswa.journal"';
-writeFileSync(`${OUT}/bridge.log`, simctl('spawn', UDID, 'log', 'show', '--info', '--last', '4m', '--predicate', ours));
+if (failures.length) {
+  const log = simctl('spawn', UDID, 'log', 'show', '--info', '--last', '10m', '--predicate', 'processImagePath CONTAINS "Journal" OR eventMessage CONTAINS "com.biswa.journal"');
+  writeFileSync(`${OUT}/bridge.log`, log);
+}
 await browser.deleteSession().catch(() => {});
 if (failures.length) process.exit(1);
