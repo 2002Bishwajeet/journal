@@ -48,8 +48,13 @@ for (const [kind, options] of [
       await assertTestOrigin(app);
       await waitForAppReady(app);
       if (kind === 'iphone') await app.getByRole('navigation', { name: 'Folders' }).getByRole('button', { name: 'Main' }).tap();
-      await createNote(app, { title: `Probe ${kind} ${Date.now()}`, body: 'Probe.' });
-      await app.keyboard.press('Enter');
+      if (kind === 'iphone') {
+        await app.getByRole('button', { name: 'New note', exact: true }).tap();
+        await activeEditor(app).tap();
+      } else {
+        await createNote(app, { title: `Probe ${kind} ${Date.now()}`, body: 'Probe.' });
+        await app.keyboard.press('Enter');
+      }
       await activeEditor(app).evaluate((el, pasted) => {
         const data = new DataTransfer();
         data.setData('text/html', pasted);
