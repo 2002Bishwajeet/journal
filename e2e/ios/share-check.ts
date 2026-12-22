@@ -1,13 +1,15 @@
 // Share → Journal in the iOS Simulator (#1018): shares a Safari page, a text and a photo from
 // other apps, then opens Journal and checks that each is a note. CI only (the ios-share job in
 // .github/workflows/ios-safari.yml); see "iOS Safari" in e2e/README.md.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { remote } from 'webdriverio';
 
 const OUT = 'test-results/ios-share';
 const PAGE = 'http://127.0.0.1:4174/';
 const TEXT = 'Pack the blue notebook';
+const UDID = process.env.IOS_UDID!;
 mkdirSync(OUT, { recursive: true });
 
 const server = createServer((_, res) => {
@@ -25,8 +27,7 @@ const startSession = () => remote({
   capabilities: {
     platformName: 'iOS',
     'appium:automationName': 'XCUITest',
-    'appium:udid': process.env.IOS_UDID,
-    'appium:bundleId': 'com.apple.mobilesafari',
+    'appium:udid': UDID,
     'appium:usePrebuiltWDA': true,
     'appium:derivedDataPath': process.env.WDA_DERIVED_DATA,
     'appium:wdaLaunchTimeout': 240_000,
@@ -41,18 +42,33 @@ const screenshot = (name: string) => browser.saveScreenshot(`${OUT}/${String(++s
 
 /** The first shown element that matches the iOS predicate. */
 async function find(predicate: string, timeout = 30_000) {
-  const el = browser.$(`-ios predicate string:${predicate}`);
+  const el = browser.$(`-ios predicate string:visible == true AND ${predicate}`);
   await el.waitForDisplayed({ timeout, timeoutMsg: `timed out waiting for ${predicate}` });
   return el;
 }
 const tap = async (predicate: string, timeout?: number) => (await find(predicate, timeout)).click();
 
-/** Picks Journal in the open share sheet and waits for the extension's confirmation. */
+/** The shares waiting in the App Group. */
+function pendingShares() {
+  const group = execFileSync('xcrun', ['simctl', 'get_app_container', UDID, 'com.biswa.journal', 'group.id.biswa.journal'], { encoding: 'utf8' }).trim();
+  return existsSync(`${group}/Shares`) ? readdirSync(`${group}/Shares`).filter((file) => file.endsWith('.json')).length : 0;
+}
+
+/**
+ * Picks Journal in the open share sheet and waits for the extension to save the share. WebDriverAgent
+ * doesn't see the extension's own view, so its confirmation is only in the screenshot.
+ */
 async function shareToJournal(name: string) {
-  await tap(`type == 'XCUIElementTypeCell' AND label == 'Journal Dev'`);
-  await find(`label == 'Saved to Journal'`);
+  const journal = `type == 'XCUIElementTypeCell' AND label == 'Journal Dev'`;
+  await find(journal);
+  // A tap while the sheet still slides up misses the cell.
+  await browser.pause(1500);
+  const before = pendingShares();
+  await tap(journal);
+  await browser.waitUntil(() => pendingShares() > before, { timeout: 30_000, interval: 100, timeoutMsg: 'the extension saved no share' });
+  await browser.pause(200);
   await screenshot(`${name}-saved`);
-  await browser.$(`-ios predicate string:label == 'Saved to Journal'`).waitForExist({ reverse: true, timeout: 15_000 });
+  await browser.pause(2000);
 }
 
 const failures: string[] = [];
@@ -99,8 +115,13 @@ await step('journal', async () => {
     timeoutMsg: 'the text and the photo are not two notes',
   });
   await screenshot('journal-three-notes');
+  await tap(`label CONTAINS 'Shared Note'`);
+  await browser.pause(3000);
+  await screenshot('journal-photo-note');
 });
 
+const log = execFileSync('xcrun', ['simctl', 'spawn', UDID, 'log', 'show', '--last', '15m', '--predicate', 'process == "ShareExtension" OR eventMessage CONTAINS "com.biswa.journal"'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+writeFileSync(`${OUT}/extension.log`, log);
 await browser.deleteSession().catch(() => {});
 server.close();
 if (failures.length) process.exit(1);
