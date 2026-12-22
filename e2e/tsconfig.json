@@ -7,6 +7,6 @@
     "types": ["node"]
   },
   "include": ["**/*.ts", "../playwright*.config.ts", "../src/globals.d.ts"],
-  // CI-only script; webdriverio is installed --no-save on the macOS runner (#799).
-  "exclude": ["ios/safari-check.ts"]
+  // CI-only scripts; webdriverio is installed --no-save on the macOS runner (#799).
+  "exclude": ["ios/safari-check.ts", "ios/share-check.ts"]
 }

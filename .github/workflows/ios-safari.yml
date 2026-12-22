@@ -30,18 +30,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Use Node.js 22
+      - &node
+        name: Use Node.js 22
         uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
 
-      - name: Authenticate to Github packages
+      - &npmrc
+        name: Authenticate to Github packages
         run: |
           echo "@homebase-id:registry=https://npm.pkg.github.com" > .npmrc
           echo "//npm.pkg.github.com/:_authToken=${{ github.token }}" >> .npmrc
 
-      - name: Install dependencies
+      - &deps
+        name: Install dependencies
         run: npm ci --include=optional
 
       # The e2e build has the test hooks (window.__journalE2E) the hermetic
@@ -55,7 +58,8 @@ jobs:
           for _ in $(seq 60); do curl -sf http://127.0.0.1:4173/ > /dev/null && exit 0; sleep 1; done
           cat preview.log; exit 1
 
-      - name: Boot an iPhone 15 simulator
+      - &boot
+        name: Boot an iPhone 15 simulator
         run: |
           RUNTIME=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS" and (.version | test("^1[78]\\.")))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier // empty')
           if [ -z "$RUNTIME" ]; then xcrun simctl list runtimes; echo "::error::No iOS 17 or 18 simulator runtime on this image"; exit 1; fi
@@ -70,7 +74,8 @@ jobs:
           echo "Booted iPhone 15 on $RUNTIME ($UDID)"
 
       # Kept out of package.json: only this job needs them, and every other install would pull Appium's tree.
-      - name: Install Appium, the XCUITest driver and WebdriverIO
+      - &appium
+        name: Install Appium, the XCUITest driver and WebdriverIO
         run: |
           npm install -g appium@3
           appium driver install xcuitest
@@ -78,7 +83,8 @@ jobs:
 
       # Compile WebDriverAgent here, not inside the first session request (#843),
       # and point the session at it with WDA_DERIVED_DATA.
-      - name: Prebuild WebDriverAgent
+      - &wda
+        name: Prebuild WebDriverAgent
         run: |
           WDA=$(find "$(npm root -g)/appium" ~/.appium -type d -name WebDriverAgent.xcodeproj -prune -print 2>/dev/null | head -1)
           if [ -z "$WDA" ]; then echo "::error::WebDriverAgent.xcodeproj not found"; exit 1; fi
@@ -87,7 +93,8 @@ jobs:
             || { tail -60 "$RUNNER_TEMP/wda-build.log"; exit 1; }
           echo "WDA_DERIVED_DATA=$RUNNER_TEMP/wda" >> "$GITHUB_ENV"
 
-      - name: Start Appium
+      - &start
+        name: Start Appium
         run: |
           nohup appium --address 127.0.0.1 --port 4723 --log-level info > appium.log 2>&1 &
           for _ in $(seq 60); do curl -sf http://127.0.0.1:4723/status > /dev/null && exit 0; sleep 1; done
@@ -118,3 +125,87 @@ jobs:
         if: always() && steps.upload.outputs.artifact-url
         run: |
           echo "Screenshots and logs: ${{ steps.upload.outputs.artifact-url }}" >> "$GITHUB_STEP_SUMMARY"
+
+  # Share → Journal (#1018): shares a page, a text and a photo to the app in the Simulator and
+  # screenshots the three notes (e2e/ios/share-check.ts). It needs the private native/.
+  ios-share:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'ios-check') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'ios-check'))
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+          token: ${{ secrets.GH_TOKEN }}
+          persist-credentials: false
+
+      - *node
+      - *npmrc
+      - *deps
+
+      - name: Use Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+
+      - name: Install XcodeGen and xcodeproj
+        run: |
+          brew install xcodegen
+          gem install xcodeproj
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # The hermetic sign-in goes into the page: the app has its own origin and no server to sign in to.
+      - name: Build the page (e2e mode)
+        run: |
+          npx vite build --mode e2e
+          node e2e/ios/seed-app.mjs
+
+      - name: Build the app for the Simulator
+        run: |
+          npm run tauri:ios:init
+          npx tauri ios build --debug --target aarch64-sim --config '{"build":{"beforeBuildCommand":""}}'
+          app=$(find src-tauri/gen/apple/build -name '*.app' -not -path '*.xcarchive/*' -prune | head -1)
+          if [ ! -d "$app/PlugIns/ShareExtension.appex" ]; then echo "::error::No app with the ShareExtension"; exit 1; fi
+          echo "IOS_APP=$PWD/$app" >> "$GITHUB_ENV"
+
+      - *boot
+
+      # The build above copied Tauri's Swift API, which the package's tests need.
+      - name: Test the journal-shares Swift package
+        working-directory: native/apple/JournalShares
+        run: xcodebuild test -scheme JournalShares -destination "id=$IOS_UDID"
+
+      - *appium
+      - *wda
+      - *start
+
+      - name: Share a page, a text and a photo
+        run: |
+          xcrun simctl install "$IOS_UDID" "$IOS_APP"
+          node e2e/ios/share-check.ts
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-share-${{ github.run_attempt }}
+          path: |
+            test-results/ios-share/
+            appium.log
+          retention-days: 14
