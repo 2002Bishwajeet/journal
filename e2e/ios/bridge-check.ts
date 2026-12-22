@@ -95,14 +95,18 @@ await step('sign-out', async () => {
   await find(`type == 'XCUIElementTypeStaticText' AND label == 'Sign out?'`);
   await tap(`type == 'XCUIElementTypeButton' AND label == 'Sign out'`);
   await waitFor('the files to go', () => !existsSync(BRIDGE), 10_000);
+  const wiped = Date.now();
+  await browser.waitUntil(() => find(`type == 'XCUIElementTypeButton' AND label == 'Sign out'`, 1000).then(() => false, () => true), {
+    timeout: 90_000,
+    timeoutMsg: 'the app is still signed in',
+  });
+  console.log(`the sign-out ended ${Date.now() - wiped} ms after the files went`);
   await browser.pause(8000);
   if (existsSync(BRIDGE)) throw new Error('the files came back after the sign-out');
   await screenshot('bridge-signed-out');
 });
 
-if (failures.length) {
-  const log = simctl('spawn', UDID, 'log', 'show', '--last', '10m', '--predicate', 'process == "Journal" OR eventMessage CONTAINS "com.biswa.journal"');
-  writeFileSync(`${OUT}/bridge.log`, log);
-}
+const ours = 'processImagePath CONTAINS "Journal" OR process BEGINSWITH "com.apple.WebKit" OR subsystem CONTAINS[c] "spotlight" OR eventMessage CONTAINS "com.biswa.journal"';
+writeFileSync(`${OUT}/bridge.log`, simctl('spawn', UDID, 'log', 'show', '--info', '--last', '4m', '--predicate', ours));
 await browser.deleteSession().catch(() => {});
 if (failures.length) process.exit(1);
