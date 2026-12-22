@@ -144,7 +144,6 @@ export function useNoteCollaboration() {
             const membersOf = (lists: typeof memberLists) =>
                 [...new Set(lists.flatMap((l) => (l ?? []).map((m) => m.domain)))].filter(Boolean);
             const recipients = [...new Set([...membersOf(memberLists.slice(0, circles.length)), ...namedEditors])];
-            const editorOdinIds = namedEditors.length > 0 ? namedEditors : undefined;
             // Someone in an editors' circle and in a viewers' circle edits
             const viewerRecipients = membersOf(memberLists.slice(circles.length))
                 .filter((r) => r !== editorOdinId && !recipients.includes(r));
@@ -180,13 +179,15 @@ export function useNoteCollaboration() {
             const existingNote = notes.find((n) => n.docId === noteId);
             const previous = existingNote?.metadata;
             const folderId = sharedNoteFolderId(previous?.folderId);
+            // [] says the last name was removed; left out, a pull keeps the names it had (#1664)
+            const editorOdinIds = namedEditors.length > 0 ? namedEditors : previous?.editorOdinIds && [];
 
             // The note may have just been created by the flush above: pass its fileId,
             // since a fresh note's uniqueId lookup can 404 (#293)
             const record = await getSyncRecord(noteId);
             // A note on the zero-knowledge drive is shared through Private Share (#1542)
             const zk = onZkDrive(record, previous);
-            const editorRefusal = editorOdinIds && personEditorRefusal(zk);
+            const editorRefusal = namedEditors.length > 0 && personEditorRefusal(zk);
             if (editorRefusal) {
                 toast.error(`${namedEditors.join(', ')} can't be an editor: ${editorRefusal}.`);
                 return { shared: false };
@@ -288,7 +289,7 @@ export function useNoteCollaboration() {
                     isCollaborative: false,
                     circleIds: undefined,
                     odinIds: undefined,
-                    editorOdinIds: undefined,
+                    editorOdinIds: note.metadata.editorOdinIds && [],
                     recipients: undefined,
                     viewerCircleIds: undefined,
                     viewerRecipients: undefined,

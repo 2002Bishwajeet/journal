@@ -103,6 +103,8 @@ export type WriteDeps = ReadDeps & {
     requestShare?(id: string, request: ShareRequest | null): Promise<void>;
     /** The MCP's (#1656): the note is known to be on the journal drive, where a person can't be an editor. */
     onJournalDrive?(id: string): Promise<boolean>;
+    /** The MCP's (#1664): whether the app has private notes on; undefined when it hasn't said. */
+    privateNotes?(): Promise<boolean | undefined>;
     /** The MCP's (#1543): the note's share request still waiting, and why the app refused it. */
     pendingShare?(id: string): Promise<(ShareRequest & { refused?: string }) | undefined>;
     /**

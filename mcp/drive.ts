@@ -348,6 +348,7 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
             if (request) await connector.saveRequest({ kind: 'share', noteId: id, share: request });
         },
         onJournalDrive: async (id) => !!(await loadIndex()).notes[id]?.onJournalDrive,
+        privateNotes: async () => (await loadIndex()).privateNotes,
         pendingShare: async (id) => {
             const [[stored], index] = await Promise.all([shareRequestsOf(id), loadIndex()]);
             if (stored) return { ...stored.request.share, ...(stored.request.refused && { refused: stored.request.refused }) };

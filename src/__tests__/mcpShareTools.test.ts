@@ -186,6 +186,17 @@ describe('share_note', () => {
             expect((await shareNote(onJournal, { id: 'n', access: 'people', with: [{ ...friend, role: 'viewer' }] })).status).toBe('pending');
         });
 
+        it.each([
+            ['private notes off', false, /private notes are off\. Ask the owner to turn on private notes/],
+            ['a note not moved yet', true, /hasn't moved to private notes yet. Ask the owner to wait for the move, make/],
+            ['an app that did not say', undefined, /turn on private notes .*\(or, if they are on, wait for this note to move\)/],
+        ])('share_note refusal tells %s apart (#1664)', async (_label, on, message) => {
+            const { deps, store } = makeDrive();
+            store.set('n', metadataFor('FW'));
+            const onJournal = { ...deps, onJournalDrive: async () => true, privateNotes: async () => on };
+            await expect(shareNote(onJournal, { id: 'n', access: 'people', with: [friend] })).rejects.toThrow(message);
+        });
+
         it('is listed by get_sharing', async () => {
             const { deps, store } = makeDrive();
             store.set('n', metadataFor('FW', { isCollaborative: true, editorOdinIds: [friend.id], recipients: [friend.id] }));

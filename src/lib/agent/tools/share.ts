@@ -107,8 +107,14 @@ export async function shareNote(
     const editor = target.find((e) => e.kind === 'person' && e.role === 'editor');
     // Not known: the app decides when it carries out the request
     if (editor && (await deps.onJournalDrive?.(id))) {
+        const on = await deps.privateNotes?.();
+        const turnOn = 'turn on private notes in Journal → Settings → Account';
+        const why =
+            on === true ? "this note hasn't moved to private notes yet. Ask the owner to wait for the move,"
+            : on === false ? `private notes are off. Ask the owner to ${turnOn},`
+            : `this one isn't. Ask the owner to ${turnOn} (or, if they are on, wait for this note to move),`;
         throw new Error(
-            `share_note: a person can only edit a private note, and this one isn't. Ask the owner to turn on private notes in Journal → Settings → Account, make ${editor.id} a viewer, or share with a circle as editor`
+            `share_note: a person can only edit a private note, and ${why} make ${editor.id} a viewer, or share with a circle as editor`
         );
     }
 

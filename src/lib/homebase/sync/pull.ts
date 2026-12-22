@@ -456,9 +456,14 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
         // what it read when the note was shared with them, which may be stale or missing (#1554)
         const by = content.lastEditedBy;
         const remoteSharing = sharingOf(content);
+        // A version from before #1656 drops the named editors but keeps them in recipients (#1664).
+        // This one says [] when it removes the last, so only a missing list is filled in.
+        const keptEditors = isOwnNote && !content.editorOdinIds
+            ? existingDoc?.metadata.editorOdinIds?.filter((id) => content.recipients?.includes(id))
+            : undefined;
         const sharing = isOwnNote && existingDoc && by && by !== ctx.hostIdentity && !isAgentEditor(by)
             ? sharingOf(existingDoc.metadata)
-            : remoteSharing;
+            : { ...remoteSharing, ...(keptEditors?.length && { editorOdinIds: keptEditors }) };
 
         const updatedMetadata = {
             title: noteTitle,
