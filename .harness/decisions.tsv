@@ -1,7 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-22T10:18:37+01:00	start	new branch from origin/main	no existing branch	.harness/verify.sh commit	ok
-2026-12-22T10:18:37+01:00	implement	tool getter is async and waits for the sign-in link	login() yields the link only after the identity check; every reply must lead with it	mcp/firstRun.ts	ok
-2026-12-22T10:18:37+01:00	implement	connect_journal registered only with a first run; mcpb manifest lists it	npm, hosted and CLI tool lists stay unchanged	mcp/createServer.ts	ok
-2026-12-22T10:18:37+01:00	implement	no address pattern in the manifest	mcpb 0.3 user_config has no pattern field	@anthropic-ai/mcpb@2.1.2 schemas/mcpb-manifest-v0.3.schema.json	skipped
-2026-12-22T10:18:37+01:00	implement	kept click Save	mcpb MANIFEST.md and README name no button label, so no documented difference	anthropics/mcpb MANIFEST.md	unconfirmed from docs
-2026-12-22T10:18:37+01:00	verify	acceptance contract, lint, build, site:build		/tmp/ergane-journal-1470-verify.log	pass
