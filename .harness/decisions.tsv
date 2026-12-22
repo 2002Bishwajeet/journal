@@ -1,7 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-22T14:06:27+01:00	decide	own saved_searches table, SCHEMA_VERSION 14	one app_state row would lose changes when the UI and a sync write at once	src/lib/db/queries/savedSearches.ts	ok
-2026-12-22T14:06:27+01:00	decide	every sync lists all files of type 611, deleted ones included	few files, unchanged ones are not decrypted; LAST_SYNC predates the type on upgraded devices	src/lib/homebase/sync/savedSearches.ts	ok
-2026-12-22T14:06:27+01:00	decide	a delete always wins; otherwise the newer modified in the file content wins	issue scope	src/lib/homebase/sync/savedSearches.ts	ok
-2026-12-22T14:06:27+01:00	decide	pending saved searches count in getPendingSyncCount and countUnsyncedChanges	sign-out and the encrypted-store switch warn about unsent changes from these counts	src/lib/db/queries/syncRecords.ts	ok
-2026-12-22T14:06:27+01:00	decide	tests stub the SDK with canned values and use two PGlites as two devices	AGENTS.md bans stateful drive fakes	src/__tests__/savedSearches.test.ts	ok
-2026-12-22T14:06:27+01:00	unit	storage, sync, hook, tests, AGENTS.md	lint, build, verify.sh and related tests pass	src/__tests__/savedSearches.test.ts	pass
