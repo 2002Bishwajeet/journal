@@ -16,6 +16,7 @@ import { prosemirrorToYXmlFragment, updateYFragment, yXmlFragmentToProseMirrorRo
 import { createBaseExtensions } from '@/components/editor/plugins/extensions';
 import { fragmentToMarkdown } from '@/lib/yjs/fragmentToMarkdown';
 import { footnoteOrder, normalizeFootnotes } from '@/lib/editor/footnotes';
+import { getBlockStates } from '@/lib/liveBlockState';
 import { getNewId } from '@/lib/utils';
 import { editAttrs, parseEditData } from '@/lib/images/imageEdits';
 import { naturalSizeAttrs, readNaturalSize } from '@/lib/images/imageSize';
@@ -532,6 +533,12 @@ function fenceIds(node: PMNode): string[] {
   add(node);
   node.descendants(add);
   return ids;
+}
+
+/** The saved state of the live blocks still in the note: deleting a block leaves its state in the doc (#1628). */
+export function fenceBlockStates(doc: Y.Doc): Record<string, string> {
+  const ids = new Set(fenceIds(read(doc)));
+  return Object.fromEntries(Object.entries(getBlockStates(doc)).filter(([id]) => ids.has(id)));
 }
 
 /** The note as ProseMirror, with the top-level Yjs element of each block. */

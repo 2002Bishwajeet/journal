@@ -2,11 +2,10 @@ import * as Y from 'yjs';
 import { NotesDriveProvider } from '@/lib/homebase/NotesDriveProvider';
 import { ConnectorDriveProvider } from '@/lib/homebase/ConnectorDriveProvider';
 import { JOURNAL_CONNECTOR_DRIVE } from '@/lib/homebase/config';
-import { toMarkdown, type LinkTarget } from '@/lib/agent/editEngine';
+import { fenceBlockStates, toMarkdown, type LinkTarget } from '@/lib/agent/editEngine';
 import { indexGrants } from '@/lib/agent/connector';
 import { previewTextFromFragment } from '@/lib/yjs/previewText';
 import { retargetAttachments } from '@/lib/yjs/imageRefs';
-import { getBlockStates } from '@/lib/liveBlockState';
 import { CODE_SEPARATOR } from '@/lib/previewText';
 import { noteShareUrl } from '@/lib/share/sharedFolder';
 import { getExtendAppRegistrationParams, type TargetDriveAccessRequest } from '@homebase-id/js-lib/auth';
@@ -254,7 +253,7 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
                 summary: note.summary,
                 markdown: toMarkdown(note.doc, targets),
                 mergeError: index.notes[id]?.mergeError,
-                blockStates: getBlockStates(note.doc),
+                blockStates: fenceBlockStates(note.doc),
             }
         );
     }
