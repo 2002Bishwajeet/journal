@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+2026-12-22T09:55:30	start	new branch from origin/main	no remote branch	git ls-remote	ok
+2026-12-22T09:55:30	implement	filter the markdown read in mcp/drive.ts via editEngine fenceBlockStates, not by regex in read.ts	the doc gives nested fences exactly; read.ts stays pure	src/lib/agent/editEngine.ts fenceBlockStates	verify.sh, related vitest, lint, build pass

@@ -548,7 +548,7 @@ function sectionBlocks(blocks: NoteBlock[], section: string): NoteBlock[] {
 /**
  * `get_note` with `format: "blocks"` (#560): the note's top-level blocks, or only `blockIds` or
  * one `section` (#1003). A table's `rows` only with `includeRows`, and no empty `attrs`.
- * `includeState`: the saved state of the live blocks, only the returned ones' when narrowed (#1625).
+ * `includeState`: the saved state of the returned live blocks (#1625).
  */
 export async function getNoteBlocks(
     deps: WriteDeps,
@@ -580,10 +580,7 @@ export async function getNoteBlocks(
             ...(includeRows && rows && { rows }),
         })),
         ...(includeState && {
-            blockStates: parseBlockStates(
-                getBlockStates(doc),
-                picked === blocks ? undefined : new Set(picked.flatMap((block) => block.stateIds))
-            ),
+            blockStates: parseBlockStates(getBlockStates(doc), new Set(picked.flatMap((block) => block.stateIds))),
         }),
     };
 }
