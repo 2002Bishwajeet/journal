@@ -184,6 +184,10 @@ describe('createJournalMcpServer', () => {
         expect(client.getInstructions()).toContain('Before writing a new note or a long rewrite, read get_authoring_guide section writing.');
     });
 
+    it('tells an html block not to set color-scheme (#1527)', () => {
+        expect(guideSection('html')).toContain('Do not set `color-scheme`');
+    });
+
     it('tells agents in initialize to write a note only when the user wants one, and fits what Claude Code keeps (#1626)', async () => {
         const notice = 'Journal MCP 10.10.10 is available (running 10.10.9); install the new Claude Desktop extension from https://journal.cloudx.run/landing/agents to update.';
         const instructions = (await connectedClient(makeFakeDeps(), notice)).getInstructions()!;

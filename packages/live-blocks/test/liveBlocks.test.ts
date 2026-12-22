@@ -205,8 +205,15 @@ describe('buildSrcdoc', () => {
   });
 
   it("should declare the app's colour scheme, which is what lets the frame be transparent", () => {
-    expect(head('')).toContain('color-scheme:dark}');
-    expect(head('', { ...THEME, colorScheme: 'light' })).toContain('color-scheme:light}');
+    expect(head('')).toContain('color-scheme:dark!important}');
+    expect(head('', { ...THEME, colorScheme: 'light' })).toContain('color-scheme:light!important}');
+  });
+
+  it("should keep the frame's color scheme over a block's own, in light and dark (#1527)", () => {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      const srcdoc = head('<style>:root{color-scheme:light dark}</style>', { ...THEME, colorScheme });
+      expect(srcdoc).toMatch(new RegExp(`<style>:root\\{[^}]*;color-scheme:${colorScheme}!important\\}`));
+    }
   });
 
   it("should make the page transparent, in the note's text colour, font and line height", () => {

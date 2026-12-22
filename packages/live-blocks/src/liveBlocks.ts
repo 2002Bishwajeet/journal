@@ -183,8 +183,9 @@ export interface FrameTheme {
 export function frameRootStyle(theme: FrameTheme): string {
   const tokens = FRAME_TOKENS.map((name) => `${name}:${theme.tokens[name]};`).join('');
   // The font is also a variable, for a react block's `font-sans` (#427), and its shadows
-  // are softer in the dark theme (#559).
-  return `:root{${tokens}--font-sans:${theme.fontFamily};--shadow-strength:${theme.colorScheme === 'dark' ? 0.6 : 1};color-scheme:${theme.colorScheme}}`;
+  // are softer in the dark theme (#559). The colour scheme is the host's: a block that
+  // could change it would get an opaque white frame in WebKit (#1527).
+  return `:root{${tokens}--font-sans:${theme.fontFamily};--shadow-strength:${theme.colorScheme === 'dark' ? 0.6 : 1};color-scheme:${theme.colorScheme}!important}`;
 }
 
 /**

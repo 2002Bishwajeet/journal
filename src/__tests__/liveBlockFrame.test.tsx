@@ -270,7 +270,7 @@ describe('LiveBlockPreview html, mounted', () => {
     setTokens(LIGHT);
     const srcdoc = (await mount()).getAttribute('srcdoc')!;
     for (const [name, value] of Object.entries(LIGHT)) expect(srcdoc).toContain(`${name}:${value};`);
-    expect(srcdoc).toContain('color-scheme:light}');
+    expect(srcdoc).toContain('color-scheme:light!important}');
     // 30px on a 20px font: the frame gets the ratio, for its own font sizes.
     expect(srcdoc).toContain('font-family:Georgia, serif;line-height:1.5}');
   });
@@ -289,6 +289,6 @@ describe('LiveBlockPreview html, mounted', () => {
     expect(reloaded).not.toBe(frame);
     const srcdoc = reloaded.getAttribute('srcdoc')!;
     for (const [name, value] of Object.entries(DARK)) expect(srcdoc).toContain(`${name}:${value};`);
-    expect(srcdoc).toContain('color-scheme:dark}');
+    expect(srcdoc).toContain('color-scheme:dark!important}');
   });
 });
