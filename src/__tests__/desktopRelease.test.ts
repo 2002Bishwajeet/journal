@@ -159,9 +159,9 @@ describe('the security release', () => {
         expect(scripts.filter((s) => s.includes('inputs.'))).toEqual([]);
     });
 
-    it('carries the security floor from the newest published release that has a latest.json', () => {
+    it('carries the security floor from the published releases that have a latest.json', () => {
         expect(workflow).toContain('(.draft | not) and any(.assets[]; .name == "latest.json")');
-        expect(workflow).toContain('node scripts/security-floor.mjs "$RUNNER_TEMP/latest.json"');
+        expect(workflow).toContain('node scripts/security-floor.mjs "$RUNNER_TEMP/latest.json" "${files[@]}"');
         // Every publish, not only a security release's.
         expect(workflow).not.toMatch(/if: inputs\.security\b/);
     });

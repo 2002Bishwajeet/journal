@@ -336,18 +336,20 @@ jobs:
           done
 
       # After every build merged its platform: the release is still a draft, so the file can be replaced.
-      # The floor comes from the newest published release with a latest.json; a failed lookup or
-      # download fails the job rather than dropping it.
+      # The floor is the highest of the last 10 published releases with a latest.json; a failed
+      # lookup or download fails the job rather than dropping it.
       - name: Write the security fields into latest.json
         env:
           SECURITY: ${{ inputs.security }}
         run: |
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq 'map(select((.draft | not) and any(.assets[]; .name == "latest.json")))[0].tag_name // empty')
-          if [ -n "$previous" ]; then
-            gh release download "$previous" -R "$GITHUB_REPOSITORY" -p latest.json -D "$RUNNER_TEMP/previous"
-          fi
-          node scripts/security-floor.mjs "$RUNNER_TEMP/latest.json" ${previous:+"$RUNNER_TEMP/previous/latest.json"}
+          earlier=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq 'map(select((.draft | not) and any(.assets[]; .name == "latest.json")))[:10][].tag_name')
+          files=()
+          for tag in $earlier; do
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -p latest.json -D "$RUNNER_TEMP/earlier/$tag"
+            files+=("$RUNNER_TEMP/earlier/$tag/latest.json")
+          done
+          node scripts/security-floor.mjs "$RUNNER_TEMP/latest.json" "${files[@]}"
           gh release upload "$TAG" "$RUNNER_TEMP/latest.json" -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Upload SHA256SUMS.txt
