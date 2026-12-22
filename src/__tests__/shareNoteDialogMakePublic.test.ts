@@ -315,6 +315,7 @@ describe('ShareNoteDialog', () => {
                 isShared: true,
                 entries: [{ kind: 'circle', id: 'c1', role: 'editor' }, PERSON],
                 circleName: () => 'Friends',
+                personEditorRefusal: 'turn on private notes first',
             });
             await open();
 
@@ -326,7 +327,7 @@ describe('ShareNoteDialog', () => {
             expect(personRole?.value).toBe('viewer');
             const personEditor = personRole?.querySelector<HTMLOptionElement>('option[value="editor"]');
             expect(personEditor?.disabled).toBe(true);
-            expect(personEditor?.textContent).toContain('Needs a Homebase server update');
+            expect(personEditor?.textContent).toContain('turn on private notes first');
         });
     });
 

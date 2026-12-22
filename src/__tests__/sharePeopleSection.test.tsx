@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     share: vi.fn(async () => ({ shared: true })),
     revoke: vi.fn(async () => true),
     notes: [] as unknown[],
+    onPrivateDrive: false,
 }));
 
 vi.mock('@homebase-id/js-lib/network', async (importOriginal) => ({
@@ -24,6 +25,7 @@ vi.mock('@/hooks/circles/useCircles', () => ({
 }));
 vi.mock('@/hooks/usePeerPushSubscriptions', () => ({ getAllConnectionIds: async () => new Set(['sam.id', 'frodo.id']) }));
 vi.mock('@/hooks/useNotes', () => ({ useNotes: () => ({ get: { data: mocks.notes } }) }));
+vi.mock('@/hooks/useNoteOnZkDrive', () => ({ useNoteOnZkDrive: () => mocks.onPrivateDrive }));
 vi.mock('@/hooks/useNoteCollaboration', () => ({ useNoteCollaboration: () => ({ share: mocks.share, revoke: mocks.revoke }) }));
 vi.mock('@/hooks/usePersonSharingSupported', () => ({ usePersonSharingSupported: () => true }));
 vi.mock('@/hooks/useContact', () => ({ useContact: () => ({ fetch: { data: undefined } }) }));
@@ -98,6 +100,7 @@ describe('SharePeopleSection', () => {
         expect(mocks.share).toHaveBeenCalledWith('n1', {
             circles: [{ circleId: 'c1', name: 'Friends' }],
             viewerCircles: [],
+            editorOdinIds: [],
             odinIds: ['sam.id'],
         });
     });
@@ -187,6 +190,7 @@ describe('SharePeopleSection on a shared note', () => {
         expect(mocks.share).toHaveBeenCalledWith('n1', {
             circles: [],
             viewerCircles: [{ circleId: 'c1', name: 'Friends' }],
+            editorOdinIds: [],
             odinIds: [],
         });
     });
@@ -198,5 +202,80 @@ describe('SharePeopleSection on a shared note', () => {
 
         expect(mocks.share).not.toHaveBeenCalled();
         expect(mocks.revoke).toHaveBeenCalledWith(mocks.notes[0]);
+    });
+});
+
+describe('a person as an editor (#1656)', () => {
+    let host: HTMLDivElement;
+    let root: Root;
+    const ADD_ROLE = 'Role for people and circles you add';
+    const select = (label: string) => document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+    const editorOption = (label: string) => select(label).querySelector<HTMLOptionElement>('option[value="editor"]')!;
+
+    async function mount(onPrivateDrive: boolean, metadata: object = {}) {
+        mocks.onPrivateDrive = onPrivateDrive;
+        mocks.notes = [{ docId: 'n1', title: 'N', metadata }];
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        await act(async () => { root.render(createElement(QueryClientProvider, { client }, createElement(Harness))); });
+        await flush();
+    }
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        host = document.createElement('div');
+        document.body.appendChild(host);
+        root = createRoot(host);
+    });
+    afterEach(async () => {
+        await act(async () => { root.unmount(); });
+        host.remove();
+        mocks.onPrivateDrive = false;
+    });
+
+    it('is added to a private note as Editor when picked, and the next person starts as Viewer', async () => {
+        await mount(true);
+        await type('sam');
+        expect(select(ADD_ROLE).value).toBe('viewer');
+        expect(editorOption(ADD_ROLE).disabled).toBe(false);
+        await choose(ADD_ROLE, 'editor');
+        await press('Enter');
+        await type('frodo');
+        await press('Enter');
+
+        expect(select('Role for sam.id').value).toBe('editor');
+        expect(select('Role for frodo.id').value).toBe('viewer');
+        await act(async () => { await latestRef.current!.save(); });
+        expect(mocks.share).toHaveBeenCalledWith('n1', { circles: [], viewerCircles: [], editorOdinIds: ['sam.id'], odinIds: ['frodo.id'] });
+    });
+
+    it.each([
+        ['Viewer to Editor', { odinIds: ['sam.id'] }, 'editor', { editorOdinIds: ['sam.id'], odinIds: [] }],
+        ['Editor to Viewer', { editorOdinIds: ['sam.id'], recipients: ['sam.id'] }, 'viewer', { editorOdinIds: [], odinIds: ['sam.id'] }],
+    ])('changes from %s on a private note', async (_label, sharing, role, saved) => {
+        await mount(true, { isCollaborative: true, ...sharing });
+        await choose('Role for sam.id', role);
+        await act(async () => { await latestRef.current!.save(); });
+
+        expect(mocks.share).toHaveBeenCalledWith('n1', { circles: [], viewerCircles: [], ...saved });
+    });
+
+    it('is disabled on a journal-drive note, with what the owner can do, in the search and on the row', async () => {
+        await mount(false, { isCollaborative: true, odinIds: ['sam.id'] });
+        await type('frodo');
+
+        for (const label of [ADD_ROLE, 'Role for sam.id']) {
+            expect(editorOption(label).disabled).toBe(true);
+            expect(editorOption(label).textContent).toBe('Editor (turn on private notes first)');
+        }
+    });
+
+    it('is a Viewer on a journal-drive note even when Editor was picked for a circle', async () => {
+        await mount(false);
+        await type('friends');
+        await choose(ADD_ROLE, 'editor');
+        await type('sam');
+        await press('Enter');
+
+        expect(select('Role for sam.id').value).toBe('viewer');
     });
 });

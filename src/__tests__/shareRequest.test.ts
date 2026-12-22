@@ -3,6 +3,7 @@ import { describeRequest, requestDraft } from '@/lib/share/shareRequest';
 import { noteShareUrl } from '@/lib/share/sharedFolder';
 import { EMPTY_GRANTS, parseGrants, setFolderAccess } from '@/lib/agent/grants';
 import { targetsFromAccess } from '@/lib/share/shareAccess';
+import { personEditorRefusal } from '@/lib/homebase/noteDrive';
 import { isViewOnly } from '@/lib/homebase/shareTargets';
 import type { ShareRequest } from '@/types';
 
@@ -25,6 +26,7 @@ describe('share request → Share dialog draft (#325)', () => {
                 ],
             }),
             circles,
+            undefined,
         );
         expect(draft).toEqual({
             entries: [
@@ -46,12 +48,13 @@ describe('share request → Share dialog draft (#325)', () => {
                 ],
             }),
             circles,
+            undefined,
         );
         expect(draft.entries).toEqual([]);
         expect(draft.refused).toEqual(['No circle named “Work”', 'Empty: no members', 'Old: circle is disabled']);
     });
 
-    it('shares with a person as a viewer only, read-only on their side, and refuses a person as an editor', () => {
+    it('shares with a person as a viewer, read-only on their side, and refuses one as an editor where the note can\'t have one (#1656)', () => {
         const draft = requestDraft(
             request({
                 with: [
@@ -60,12 +63,18 @@ describe('share request → Share dialog draft (#325)', () => {
                 ],
             }),
             circles,
+            personEditorRefusal(false),
         );
-        expect(draft.refused).toEqual(['boss.dotyou.cloud: people can only view notes for now']);
+        expect(draft.refused).toEqual(["boss.dotyou.cloud can't be an editor: turn on private notes first"]);
         const targets = targetsFromAccess(draft.entries, (id) => id);
         // A named person goes to odinIds, which the share enrolls Read-only, never among the editors' circles
-        expect(targets).toEqual({ circles: [], viewerCircles: [], odinIds: ['friend.dotyou.cloud'] });
+        expect(targets).toEqual({ circles: [], viewerCircles: [], editorOdinIds: [], odinIds: ['friend.dotyou.cloud'] });
         expect(isViewOnly({ authorOdinId: 'me.dotyou.cloud', odinIds: targets.odinIds }, 'friend.dotyou.cloud')).toBe(true);
+    });
+
+    it('keeps a person as an editor of a private note (#1656)', () => {
+        const boss = { kind: 'person' as const, id: 'boss.dotyou.cloud', role: 'editor' as const };
+        expect(requestDraft(request({ with: [boss] }), circles, personEditorRefusal(true))).toEqual({ entries: [boss], refused: [] });
     });
 
     it('describes what the agent asks for', () => {

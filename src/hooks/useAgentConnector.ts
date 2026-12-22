@@ -11,12 +11,13 @@ import { useNotes } from '@/hooks/useNotes';
 import { setNoteShared } from '@/hooks/useFolderSharing';
 import { openSettings } from '@/hooks/useSettingsOpener';
 import { useHasConnectorDrive } from '@/hooks/securityContext/useHasConnectorDrive';
-import { getNotesByIds } from '@/lib/db';
+import { getNotesByIds, getSyncRecord } from '@/lib/db';
 import { getFileHeaderByUniqueId } from '@homebase-id/js-lib/core';
 import { BlogConfig, getPostByGlobalTransitId } from '@homebase-id/js-lib/public';
 import { sourceNoteMarker, type SourcedArticle } from '@/lib/share/feedArticle';
 import { JOURNAL_DRIVE, JOURNAL_PRIVATE_DRIVE } from '@/lib/homebase/config';
 import { isZkEnabled } from '@/lib/homebase/zk';
+import { onZkDrive, personEditorRefusal } from '@/lib/homebase/noteDrive';
 import { ConnectorDriveProvider, type StoredRequest } from '@/lib/homebase/ConnectorDriveProvider';
 import {
     coalesced,
@@ -84,7 +85,7 @@ export function useAgentConnector(): void {
             }
             if (isPublic) return 'The note is public. Ask to make it private first.';
             const circles = (await getCircles(client, true)).flatMap((c) => (c.id ? [{ id: c.id, name: c.name, disabled: c.disabled }] : []));
-            const { entries, refused } = requestDraft(request, circles);
+            const { entries, refused } = requestDraft(request, circles, personEditorRefusal(onZkDrive(await getSyncRecord(id), note.metadata)));
             if (refused.length > 0) return refused.join('; ');
             const result = await share(id, targetsFromAccess(entries, (circleId) => circles.find((c) => c.id === circleId)?.name ?? circleId));
             return result.shared ? undefined : "Journal couldn't share the note.";

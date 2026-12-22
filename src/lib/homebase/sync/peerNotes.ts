@@ -311,6 +311,7 @@ export async function bootstrapCollaborativeNote(
         isCollaborative: true,
         circleIds: content?.circleIds,
         odinIds: content?.odinIds,
+        editorOdinIds: content?.editorOdinIds,
         recipients: content?.recipients,
         viewerCircleIds: content?.viewerCircleIds,
         viewerRecipients: content?.viewerRecipients,
@@ -355,7 +356,7 @@ export async function removeLocalPeerNote(noteId: string): Promise<void> {
 
 export const DISMISSED_PEER_NOTES_KEY = 'dismissedPeerNotes';
 
-type Sharing = Pick<DocumentMetadata, 'circleIds' | 'odinIds' | 'recipients' | 'viewerCircleIds' | 'viewerRecipients'>;
+type Sharing = Pick<DocumentMetadata, 'circleIds' | 'odinIds' | 'editorOdinIds' | 'recipients' | 'viewerCircleIds' | 'viewerRecipients'>;
 
 /** A note the receiver removed from their list (#682): its owner and who it was shared with then. */
 interface DismissedNote {
@@ -364,7 +365,8 @@ interface DismissedNote {
 }
 
 const sharingKey = (s: Sharing) =>
-    JSON.stringify([s.circleIds, s.odinIds, s.recipients, s.viewerCircleIds, s.viewerRecipients]
+    // Named editors only when there are any, so a note dismissed before #1656 stays dismissed
+    JSON.stringify([s.circleIds, s.odinIds, s.recipients, s.viewerCircleIds, s.viewerRecipients, ...(s.editorOdinIds?.length ? [s.editorOdinIds] : [])]
         .map((ids) => [...(ids ?? [])].sort()));
 
 async function loadDismissed(): Promise<Record<string, DismissedNote>> {

@@ -15,6 +15,7 @@
  * which makes a local note read as shared with the identity (#947), and driveFiles and the MCP and
  * anonymous header reads, which show what the server holds and refuses for private notes (#1554).
  */
+import type { DotYouClient, TargetDrive } from '@homebase-id/js-lib/core';
 import { getBootError, getBootProgress, PHASE_PROGRESS, subscribeBootProgress } from '@/lib/bootProgress';
 import { e2eSwitches } from './switches';
 
@@ -535,9 +536,9 @@ async function journalNotifications(): Promise<{ id: string; senderId: string; u
 }
 
 /** The ids a peer update of one of this identity's notes addresses, and its stored ACL, from its server. */
-async function noteHeader(docId: string): ReturnType<JournalE2EHooks['noteHeader']> {
+async function noteHeader(docId: string, drive: 'journal' | 'private' = 'journal'): ReturnType<JournalE2EHooks['noteHeader']> {
     const { NotesDriveProvider } = await import('@/lib/homebase/NotesDriveProvider');
-    const header = await new NotesDriveProvider(await appClient()).getNote(docId, undefined, { decrypt: false });
+    const header = await new NotesDriveProvider(await appClient(), await targetDrive(drive)).getNote(docId, undefined, { decrypt: false });
     if (!header) return null;
     const acl = header.serverMetadata?.accessControlList;
     return {
@@ -548,15 +549,39 @@ async function noteHeader(docId: string): ReturnType<JournalE2EHooks['noteHeader
 }
 
 /**
+ * A note the provider reads as gone: `notfound` when the server has nothing for this identity, `gone`
+ * when it answers with an ended share's deleted file, holding nothing of the note, and refuses the
+ * note's body. Anything else is `leaked`.
+ */
+async function probeEndedShare(client: DotYouClient, authorOdinId: string, target: TargetDrive, docId: string): Promise<string> {
+    const [{ getFileHeaderBytesOverPeerByUniqueId, getPayloadBytesOverPeer }, { httpStatus }, { PAYLOAD_KEY_CONTENT }] = await Promise.all([
+        import('@homebase-id/js-lib/peer'),
+        import('@/lib/homebase/httpStatus'),
+        import('@/lib/homebase/config'),
+    ]);
+    const file = await getFileHeaderBytesOverPeerByUniqueId(client, authorOdinId, target, docId, { decrypt: false });
+    if (!file) return 'notfound';
+    const { appData, payloads } = file.fileMetadata;
+    const body = await getPayloadBytesOverPeer(client, authorOdinId, target, file.fileId, PAYLOAD_KEY_CONTENT, { decrypt: false }).then(
+        (payload) => (payload ? 'read' : 'refused'),
+        (err: unknown) => ([403, 404].includes(httpStatus(err) ?? 0) ? 'refused' : `unknown: ${(err as Error).message}`),
+    );
+    const held = { content: appData.content, tags: appData.tags, groupId: appData.groupId, payloads };
+    const empty = Object.values(held).every((value) => !value || value.length === 0);
+    return empty && body === 'refused' ? 'gone' : `leaked ${JSON.stringify({ ...held, body })}`;
+}
+
+/**
  * As this identity, reads and then patches another identity's note over peer with the
  * requests a collaborator's app sends (NotesDriveProvider.getNote and updateNote), and
  * reports what each got. The read reports PeerNoteFallback's status names. A patch that
  * goes through retitles the note to "Security probe". This identity may not hold the
  * note's key, so the patch is encrypted with a key of its own: a well-formed update,
- * which only the owner's access checks can refuse.
+ * which only the owner's access checks can refuse. On the private drive (#1656) the patch goes
+ * through the note's share, with its real key when this identity can open it.
  */
 async function probePeerNote(
-    ...[authorOdinId, docId, globalTransitId, versionTag]: Parameters<JournalE2EHooks['probePeerNote']>
+    ...[authorOdinId, docId, globalTransitId, versionTag, drive = 'journal']: Parameters<JournalE2EHooks['probePeerNote']>
 ): Promise<{ read: string; patch: string }> {
     const [{ NotesDriveProvider }, { classifyPeerFetchError }, { httpStatus }, { getRandom16ByteArray }, { COLLABORATIVE_FOLDER_ID }] = await Promise.all([
         import('@/lib/homebase/NotesDriveProvider'),
@@ -565,12 +590,15 @@ async function probePeerNote(
         import('@homebase-id/js-lib/helpers'),
         import('@/lib/homebase/config'),
     ]);
-    const provider = new NotesDriveProvider(await appClient());
+    const [client, target] = await Promise.all([appClient(), targetDrive(drive)]);
+    const provider = new NotesDriveProvider(client, target);
     const refused = (err: unknown) => `refused ${httpStatus(err) ?? 'without a response'}: ${(err as Error).message}`;
 
     let read: string;
+    let header: Awaited<ReturnType<typeof provider.getNote>> = null;
     try {
-        read = (await provider.getNote(docId, authorOdinId, { decrypt: false })) ? 'read' : 'notfound';
+        header = await provider.getNote(docId, authorOdinId, { decrypt: false });
+        read = header ? 'read' : await probeEndedShare(client, authorOdinId, target, docId);
     } catch (err) {
         read = `${classifyPeerFetchError(err)} (${refused(err)})`;
     }
@@ -578,6 +606,37 @@ async function probePeerNote(
     const now = new Date().toISOString();
     const ownKey = { aesKey: getRandom16ByteArray(), iv: getRandom16ByteArray() };
     let patch: string;
+    if (drive === 'private') {
+        // Not updateNote: it reads the note first, so someone refused the read would never send the patch
+        const [{ decryptKeyHeaderOverPeer, patchFile, SecurityGroupType }, { JOURNAL_FILE_TYPE, JOURNAL_DATA_TYPE }] = await Promise.all([
+            import('@homebase-id/js-lib/core'),
+            import('@/lib/homebase/config'),
+        ]);
+        try {
+            const key = header ? await decryptKeyHeaderOverPeer(client, authorOdinId, target, header) : ownKey;
+            const result = await patchFile(
+                client,
+                key,
+                { locale: 'peer', file: { globalTransitId, targetDrive: target }, recipients: [authorOdinId], versionTag },
+                {
+                    versionTag,
+                    allowDistribution: true,
+                    appData: {
+                        uniqueId: docId,
+                        fileType: JOURNAL_FILE_TYPE,
+                        dataType: JOURNAL_DATA_TYPE,
+                        content: JSON.stringify({ title: 'Security probe', tags: [], isCollaborative: true, lastEditedBy: client.getHostIdentity() }),
+                    },
+                    isEncrypted: true,
+                    accessControlList: { requiredSecurityGroup: SecurityGroupType.Owner },
+                },
+                [], undefined, undefined, undefined, { throughShare: true },
+            );
+            return { read, patch: `accepted (versionTag ${result?.newVersionTag})` };
+        } catch (err) {
+            return { read, patch: refused(err) };
+        }
+    }
     try {
         const result = await provider.updateNote(docId, '', versionTag, {
             title: 'Security probe',

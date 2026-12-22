@@ -19,6 +19,12 @@ export const onZkDrive = (
     metadata?: Pick<DocumentMetadata, 'isCollaborative'>,
 ): boolean => !!record?.zkDrive || (!record?.remoteFileId && !metadata?.isCollaborative && isZkEnabled());
 
+/** Why a person can't be an editor of a note: only one on the private drive can have person editors (#1656). */
+export const personEditorRefusal = (onPrivateDrive: boolean): string | undefined => {
+    if (onPrivateDrive) return undefined;
+    return isZkEnabled() ? "this note hasn't moved to private notes yet" : 'turn on private notes first';
+};
+
 export const noteDrive = (record: NoteRecord): TargetDrive =>
     onZkDrive(record) ? JOURNAL_PRIVATE_DRIVE : JOURNAL_DRIVE;
 

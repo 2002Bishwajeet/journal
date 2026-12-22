@@ -198,6 +198,17 @@ describe('moving the notes from before the opt-in to the zero-knowledge drive', 
         expect((await getSyncRecord(id(1)))?.zkDrive).toBe(true);
     });
 
+    it('carries the named editors to the copy (#1656)', async () => {
+        const named = { recipients: ['sam.dotyou.cloud'], editorOdinIds: ['sam.dotyou.cloud'] };
+        await seed(1, { isCollaborative: true, ...named });
+        remote.journal[id(1)] = header('old-1', id(1), { title: 'Diary', isCollaborative: true, ...named });
+        mockCanShare.mockResolvedValue(true);
+
+        await sync().moveNotesToZk();
+
+        expect(mockShare).toHaveBeenCalledWith(id(1), expect.objectContaining(named), expect.any(String), 'zk-1');
+    });
+
     it('keeps the old file of a shared note whose copy couldn\'t be shared with everyone, for a retry', async () => {
         await seed(1, { isCollaborative: true });
         remote.journal[id(1)] = header('old-1', id(1), SHARED);

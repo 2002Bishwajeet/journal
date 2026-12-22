@@ -46,13 +46,14 @@ interface JournalE2EHooks {
   /** The newest entries of the signed-in identity's Journal notification list (#745). */
   journalNotifications(): Promise<{ id: string; senderId: string; unread: boolean; typeId: string; tagId: string }[]>;
   /** This identity's note as its server has it: the ids a peer update addresses, and the stored ACL (#897). */
-  noteHeader(docId: string): Promise<{ globalTransitId?: string; versionTag: string; acl?: { odinIdList?: string[] | null; circleIdList?: string[] | null } } | null>;
-  /** The #897 security check: reads, then patches, another identity's note over peer, and says what each got. */
+  noteHeader(docId: string, drive?: 'journal' | 'private'): Promise<{ globalTransitId?: string; versionTag: string; acl?: { odinIdList?: string[] | null; circleIdList?: string[] | null } } | null>;
+  /** The #897 security check: reads, then patches, another identity's note over peer, and says what each got. On the private drive through its share (#1656). */
   probePeerNote(
     authorOdinId: string,
     docId: string,
     globalTransitId: string,
     versionTag: string,
+    drive?: 'journal' | 'private',
   ): Promise<{ read: string; patch: string }>;
   /** The files on a drive with these unique ids, as the app's token finds them; a note's title read with its key (#1554). */
   driveFiles(
