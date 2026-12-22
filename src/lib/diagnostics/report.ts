@@ -1,3 +1,4 @@
+import type { BootStart } from '@/lib/bootProgress';
 import type { PendingSyncItem } from '@/lib/db/queries/diagnostics';
 import type { LogEntry } from './logBuffer';
 
@@ -74,6 +75,19 @@ export interface ReportInput {
     /** Off unless the owner turns it on: note and folder titles are theirs. */
     includeTitles: boolean;
     now?: number;
+    starts?: readonly BootStart[];
+}
+
+/** One recorded start in words, for the Diagnostics list and the copied report (#1655). */
+export function describeStart({ why, steps }: BootStart): { why: string; result: string; steps: string } {
+    // The database worker's steps arrive late, so order by time.
+    const ordered = [...steps].sort((a, b) => a[1] - b[1]);
+    const usable = ordered.find(([step]) => step === 'ui');
+    return {
+        why: why === 'open' ? 'Opened' : why === 'reload' ? 'Reloaded' : `Reloaded: ${why}`,
+        result: usable ? `usable after ${usable[1]} ms` : `never finished, last step ${ordered.at(-1)?.[0] ?? 'none'}`,
+        steps: ordered.map(([step, ms]) => `${step} ${ms} ms`).join(', '),
+    };
 }
 
 /**
@@ -81,7 +95,7 @@ export interface ReportInput {
  * metadata: it has no field for note content, tokens, keys or cookies, and the
  * free text it does carry (errors, log lines) goes through redactText.
  */
-export function buildReport({ status, items, log, includeTitles, now = Date.now() }: ReportInput): string {
+export function buildReport({ status, items, log, includeTitles, starts = [], now = Date.now() }: ReportInput): string {
     const titles = items.flatMap((item) => (item.title ? [item.title] : []));
     const scrub = (text: string) => redactText(text, includeTitles ? [] : titles);
 
@@ -103,6 +117,13 @@ export function buildReport({ status, items, log, includeTitles, now = Date.now(
             lines.push(`   failing since: ${formatTime(item.error.since)}`);
         }
     });
+
+    lines.push('', `== Recent starts (newest first) ==`);
+    if (starts.length === 0) lines.push('None');
+    for (const start of [...starts].reverse()) {
+        const { why, result, steps } = describeStart(start);
+        lines.push(`${formatTime(start.at)} ${why}, ${result}`, `   ${steps}`);
+    }
 
     const recent = log.slice(-REPORT_LOG_LINES);
     lines.push('', `== Recent log (last ${recent.length}) ==`);

@@ -30,7 +30,7 @@ vi.mock('idb-keyval', () => ({ del: vi.fn(async (key: string) => { mocks.calls.p
 vi.mock('@/lib/homebase/zk', () => ({ forgetZkKeys: vi.fn(async () => { mocks.calls.push('zk-forget'); }) }));
 
 import { useAuth } from '@/hooks/auth/useAuth';
-import { OWNER_PHOTO_KEY } from '@/lib/storage';
+import { OWNER_PHOTO_KEY, BOOT_STARTS_KEY } from '@/lib/storage';
 
 async function renderLogout() {
     let logout: (() => Promise<void>) | undefined;
@@ -69,6 +69,16 @@ describe('logout', () => {
         finishFlush();
         await done;
         expect(mocks.calls).toEqual(['zk-forget', 'clear', 'flush', 'idb-delete:journal-query-cache', 'navigate']);
+        await unmount();
+    });
+
+    it('clears the recorded starts', async () => {
+        mocks.flush.mockResolvedValue();
+        localStorage.setItem(BOOT_STARTS_KEY, '[{"at":1,"why":"open","steps":[]}]');
+        const { logout, unmount } = await renderLogout();
+
+        await logout();
+        expect(localStorage.getItem(BOOT_STARTS_KEY)).toBeNull();
         await unmount();
     });
 

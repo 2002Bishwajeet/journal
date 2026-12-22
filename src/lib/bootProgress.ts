@@ -6,6 +6,10 @@
  * bar backwards. The splash never reaches 100% via a phase: the app UI
  * replacing the splash IS the completion signal.
  */
+import type { ReloadReason } from '@/lib/reloadReason';
+import { isPublicSharePath } from '@/lib/sharePath';
+import { BOOT_STARTS_KEY, readJson, writeJson } from '@/lib/storage';
+
 export type BootPhase = 'react' | 'db-start' | 'db-worker' | 'db-ready';
 
 // Weights reflect real cost: PGlite's WASM fetch/compile (db-worker) is the
@@ -64,6 +68,74 @@ export function getOpenProgress(): OpenProgress | null {
     return openProgress;
 }
 
+/** One page load that was on its way into the app, as Settings → Diagnostics lists it (#1655). */
+export interface BootStart {
+    /** When the page began to load. */
+    at: number;
+    /** `open` is a fresh start; `reload` a reload that no code recorded a reason for. */
+    why: 'open' | 'reload' | ReloadReason;
+    /** Each step reached and its milliseconds since `at`. `ui` is the app being usable. */
+    steps: [string, number][];
+}
+
+const MAX_BOOT_STARTS = 10;
+// Pages that never show the app would be listed as starts that never finished.
+const NO_APP_PATH = /^\/(welcome|auth|capture|voice|share-target|save-shared|open-shared)(\/|$)/;
+
+/** This page's start: undefined before its first step, null when it isn't recorded. */
+let bootStart: BootStart | null | undefined;
+let reloadedBecause: ReloadReason | undefined;
+
+export function readBootStarts(): BootStart[] {
+    const starts = readJson<BootStart[]>(BOOT_STARTS_KEY);
+    return Array.isArray(starts) ? starts : [];
+}
+
+function newBootStart(): BootStart | null {
+    if (typeof window === 'undefined') return null;
+    const { pathname } = window.location;
+    if (isPublicSharePath(pathname) || NO_APP_PATH.test(pathname)) return null;
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return {
+        at: Math.round(performance.timeOrigin),
+        why: reloadedBecause ?? (navigation?.type === 'reload' ? 'reload' : 'open'),
+        steps: [],
+    };
+}
+
+// localStorage, so a start that hangs is already on disk and no database write delays the app.
+function saveBootStart(start: BootStart, isNew: boolean): void {
+    const starts = readBootStarts();
+    const index = starts.findIndex((other) => other.at === start.at);
+    // Gone since it was first saved: sign-out cleared the list, so leave it cleared.
+    if (index < 0 && !isNew) return;
+    if (index < 0) starts.push(start);
+    else starts[index] = start;
+    writeJson(BOOT_STARTS_KEY, starts.slice(-MAX_BOOT_STARTS));
+}
+
+function recordBootStep(step: string, time: number): void {
+    const isNew = bootStart === undefined;
+    if (isNew) bootStart = newBootStart();
+    if (!bootStart || bootStart.steps.some(([name]) => name === step)) return;
+    bootStart.steps.push([step, Math.round(time)]);
+    saveBootStart(bootStart, isNew);
+}
+
+/** Why this page was reloaded. The native app says so only after the page has started. */
+export function noteReloadReason(reason: ReloadReason): void {
+    reloadedBecause = reason;
+    if (!bootStart) return;
+    bootStart.why = reason;
+    saveBootStart(bootStart, false);
+}
+
+/** This page shows the sign-in instead of the app, so it is not a start to list. */
+export function dropBootStart(): void {
+    if (bootStart) writeJson(BOOT_STARTS_KEY, readBootStarts().filter((start) => start.at !== bootStart?.at));
+    bootStart = null;
+}
+
 /**
  * A boot timing mark, `journal-boot:<step>` in `performance.getEntriesByType('mark')`,
  * which the iOS Safari check reads to find the step a stuck boot stalls on (#806).
@@ -71,6 +143,7 @@ export function getOpenProgress(): OpenProgress | null {
  */
 export function markBoot(step: string, startTime?: number): void {
     performance.mark(`journal-boot:${step}`, startTime === undefined ? undefined : { startTime });
+    recordBootStep(step, startTime ?? performance.now());
 }
 
 export function reportBootPhase(phase: BootPhase): void {
