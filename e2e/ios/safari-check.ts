@@ -81,6 +81,66 @@ void (async () => {
 );
 appendFileSync('src/main.tsx', `\nif (!localStorage.getItem('proof')) void import('./proofSeed');\n`);
 
+// Traces what the native side decides, into the app's Documents folder.
+function patch(file: string, changes: [string, string][]) {
+  let source = readFileSync(file, 'utf8');
+  for (const [from, to] of changes) {
+    if (source.split(from).length !== 2) throw new Error(`not once in ${file}: ${from}`);
+    source = source.replace(from, () => to);
+  }
+  writeFileSync(file, source);
+}
+patch('src-tauri/src/last_screen.rs', [
+  [
+    '    const JPEG_QUALITY',
+    `    pub fn trace(text: String) {
+        use std::io::Write;
+        let path = std::path::Path::new(&std::env::var("HOME").unwrap_or_default()).join("Documents/trace.log");
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_millis());
+            let _ = writeln!(file, "{at} {text}");
+        }
+    }
+
+    const JPEG_QUALITY`,
+  ],
+  ['        PAGE_ALLOWS.store(keep, Ordering::SeqCst);\n', '        trace(format!("keep {keep}"));\n        PAGE_ALLOWS.store(keep, Ordering::SeqCst);\n'],
+  ['RunEvent::Opened { .. } => uncover(false)', 'RunEvent::Opened { .. } => { trace("opened".into()); uncover(false) }'],
+  ['if cover_was_resized() => uncover(false)', 'if cover_was_resized() => { trace("resized".into()); uncover(false) }'],
+  ['        let sealed = seal(&picture_key(&key), look, &jpeg', '        trace(format!("save {look:?} image {:?}", unsafe { image.size() }));\n        let sealed = seal(&picture_key(&key), look, &jpeg'],
+  ['            let covered = cover(', '            trace("show".into());\n            let covered = cover('],
+  ['            if let Err(e) = path(&app)', '            trace("active".into());\n            if let Err(e) = path(&app)'],
+  [
+    '        let key = picture_key(&db_key::last_screen_key(app)?);\n        let (then, jpeg) = read(&path(app).ok()?, &key)?;\n',
+    `        let raw = db_key::last_screen_key(app);
+        trace(format!("cover: key {:?} file {:?}", raw.as_ref().map(Vec::len), path(app).map(|p| p.exists())));
+        let key = picture_key(&raw?);
+        let picture = read(&path(app).ok()?, &key);
+        trace(format!("cover: then {:?} now {:?}", picture.as_ref().map(|p| &p.0), look(app, web_view)));
+        let (then, jpeg) = picture?;
+`,
+  ],
+  ['        COVER.with(|cover| cover.replace(Some(view)));', '        trace(format!("covered: frame {:?} window {}", view.frame(), web_view.window().is_some()));\n        COVER.with(|cover| cover.replace(Some(view)));'],
+  ['    fn uncover(fade: bool) {\n', '    fn uncover(fade: bool) {\n        trace(format!("uncover fade {fade}, covered {}", COVER.with(|cover| cover.borrow().is_some())));\n'],
+]);
+patch('src-tauri/src/db_key.rs', [
+  [
+    '    match read_secrets(state.secrets.lock().unwrap().as_ref()) {\n        Ok(AuthSecrets::Secrets(secrets)) if',
+    `    #[cfg(target_os = "ios")]
+    crate::last_screen::trace(format!(
+        "key: lock {} secrets {:?} key {:?}",
+        state.files.lock.exists(),
+        read_secrets(state.secrets.lock().unwrap().as_ref()).map(|s| match s {
+            AuthSecrets::Secrets(s) => s.into_keys().collect::<Vec<_>>(),
+            _ => vec!["unavailable".into()],
+        }),
+        state.keychain.get().map(|k| k.map(|k| k.len())).map_err(|_| "error"),
+    ));
+    match read_secrets(state.secrets.lock().unwrap().as_ref()) {
+        Ok(AuthSecrets::Secrets(secrets)) if`,
+  ],
+]);
+
 note('build the page');
 run('npx', ['vite', 'build', '--mode', 'e2e']);
 writeFileSync('dist/index.html', readFileSync('dist/index.html', 'utf8').replace('<head>', `<head>${page}`));
@@ -204,6 +264,9 @@ try {
   expect(String(error), false);
 }
 await shot('99-last').catch(() => {});
+if (existsSync(`${data}/Documents/trace.log`)) copyFileSync(`${data}/Documents/trace.log`, `${OUT}/trace.log`);
+// The next step's own Appium check would wait for this Simulator until the job times out.
+for (const pid of execFileSync('sh', ['-c', 'lsof -ti tcp:4723 -sTCP:LISTEN || true'], { encoding: 'utf8' }).split('\n').filter(Boolean)) process.kill(Number(pid));
 writeFileSync(`${OUT}/files.log`, execFileSync('find', [data, '-not', '-path', '*WebKit*'], { encoding: 'utf8' }));
 const crashes = `${homedir()}/Library/Logs/DiagnosticReports`;
 for (const file of existsSync(crashes) ? readdirSync(crashes).filter((name) => /journal/i.test(name)) : []) copyFileSync(`${crashes}/${file}`, `${OUT}/${file}`);
