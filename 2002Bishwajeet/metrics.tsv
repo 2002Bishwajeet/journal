@@ -27,3 +27,5 @@ run	kind	issue	pr	rounds	attempts	wall_min	published	stalls	false_rejections	idl
 2026-12-23T06:00:39+05:30	pr	1670	1678	1	1	23								
 2026-12-23T06:00:39+05:30	pr	1667	1679	1	1	24								
 2026-12-23T06:00:39+05:30	wave						2	0	0	1	100237	0	2	0
+2026-12-23T06:00:39+05:30	pr	1664	1681	1	1	15								
+2026-12-23T06:00:39+05:30	wave						1	0	0	0	63612	0	1	0
