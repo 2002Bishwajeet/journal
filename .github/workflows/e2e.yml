@@ -95,12 +95,10 @@ jobs:
         timeout-minutes: 3
         run: .github/scripts/playwright-deps.sh chromium
 
-      # Each weight is the number of tests (skipped ones left out) in one shard's run of consecutive spec
-      # files, chosen from per-test times in CI logs so the shards take about as long as
-      # each other (about 7 min of tests). They scale as specs are added. Every spec runs
-      # once whatever they are; retune them, with one weight per shard, when one shard
-      # drifts well past the rest. The variable is Playwright-internal: should an upgrade
-      # drop it, the split falls back to equal counts.
+      # Each weight is the number of tests (skipped ones left out) in one shard's run of consecutive
+      # spec files, chosen from per-test times in CI logs for about 7 min of tests per shard. Every
+      # spec runs once whatever they are; retune them when one shard drifts well past the rest. The
+      # variable is Playwright-internal: should an upgrade drop it, the split falls back to equal counts.
       - name: Run E2E (hermetic)
         timeout-minutes: 16
         run: npm run e2e -- --shard=${{ matrix.shard }}/6
@@ -108,7 +106,6 @@ jobs:
           CI: true
           PWTEST_SHARD_WEIGHTS: '77:89:60:117:56:40'
 
-      # Half on shard 1 and half on shard 3.
       - name: Run mobile E2E (chromium)
         if: matrix.mobile
         # Hit 8 minutes on PRs #955 and #956 on 2026-11-02, with every test passing so far.
