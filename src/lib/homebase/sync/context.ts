@@ -2,6 +2,7 @@ import type { FolderDriveProvider } from '../FolderDriveProvider';
 import type { NotesDriveProvider } from '../NotesDriveProvider';
 import type { InboxProcessor } from '../InboxProcessor';
 import type { SyncErrorInfo } from './syncErrorInfo';
+import type { SyncErrorEntity } from '@/types';
 
 /** What the sync modules need from SyncService; built once in its constructor. */
 export interface SyncContext {
@@ -19,7 +20,7 @@ export interface SyncContext {
     /** Calls SyncService.logSyncError on the instance. */
     logSyncError: (
         entityId: string,
-        entityType: 'folder' | 'note' | 'image',
+        entityType: SyncErrorEntity,
         operation: 'push' | 'pull' | 'upload',
         error: unknown,
     ) => Promise<SyncErrorInfo>;

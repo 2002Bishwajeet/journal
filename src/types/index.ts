@@ -192,11 +192,14 @@ export interface AppState {
     lastSyncAt?: Date;
 }
 
+/** What a sync error can belong to; `search` is a saved search. */
+export type SyncErrorEntity = 'folder' | 'note' | 'image' | 'search';
+
 // Sync error tracking
 export interface SyncError {
     id?: number;
     entityId: string;
-    entityType: 'folder' | 'note' | 'image';
+    entityType: SyncErrorEntity;
     operation: 'push' | 'pull' | 'upload';
     errorMessage: string;
     errorCode?: string;

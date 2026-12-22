@@ -41,7 +41,7 @@ vi.mock('@/hooks/useLiveQuery', async (importOriginal) => ({
     },
 }));
 
-import { clearAllLocalData, countUnsyncedChanges, getPendingSyncCount } from '@/lib/db';
+import { clearAllLocalData, clearRetryBackoff, countUnsyncedChanges, getPendingSyncCount, getPendingSyncItems } from '@/lib/db';
 import { useSavedSearches } from '@/hooks/useSavedSearches';
 import { InboxProcessor } from '@/lib/homebase/InboxProcessor';
 import { SyncService } from '@/lib/homebase/SyncService';
@@ -108,7 +108,7 @@ beforeEach(async () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
     vi.spyOn(Date, 'now').mockReturnValue(T0);
-    for (const device of [phone, laptop]) await device.exec('DELETE FROM saved_searches');
+    for (const device of [phone, laptop]) await device.exec('DELETE FROM saved_searches; DELETE FROM sync_errors');
     driveLists();
     drive.upload.mockImplementation(async (_c: unknown, _i: unknown, metadata: { appData: { uniqueId: string } }) => ({
         file: { fileId: `file-${metadata.appData.uniqueId}` },
@@ -245,6 +245,8 @@ describe('two devices', () => {
 
         await syncOn(phone);
         expect(await listOn(phone)).toEqual([]);
+        expect(await getPendingSyncItems()).toMatchObject([{ kind: 'search', isDelete: true }]);
+        await clearRetryBackoff();
         await syncOn(phone);
 
         expect(await listOn(phone)).toEqual([]);
@@ -290,10 +292,33 @@ describe('sync', () => {
         const result = await syncOn(phone);
         expect(result.errors).toEqual([]);
         expect(result.failed).toBeUndefined();
+        expect(result.nextRetryAt).toBeGreaterThan(T0);
         expect((await getPendingSyncCount()).savedSearches).toBe(1);
 
+        await clearRetryBackoff();
         await syncOn(phone);
         expect((await getPendingSyncCount()).savedSearches).toBe(0);
+        expect(await getPendingSyncItems()).toEqual([]);
+    });
+
+    it('stops retrying one the server refuses, lists it with the reason, and sends it again once it changes', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        await searches.createSearch('Work', 'a');
+        drive.upload.mockRejectedValueOnce(Object.assign(new Error('refused'), { response: { status: 400, data: { title: 'Too long' } } }));
+
+        await syncOn(phone);
+        await syncOn(phone);
+        expect(drive.upload).toHaveBeenCalledTimes(1);
+        expect(await getPendingSyncCount()).toMatchObject({ savedSearches: 0, failed: 1 });
+        expect(await getPendingSyncItems()).toMatchObject([
+            { kind: 'search', status: 'failed', title: 'Work', isDelete: false, error: { message: 'HTTP 400: Too long' } },
+        ]);
+
+        const [{ id }] = await listOn(phone);
+        await searches.changeQuery(id, 'b');
+        await syncOn(phone);
+        expect(drive.upload).toHaveBeenCalledTimes(2);
+        expect(await getPendingSyncCount()).toMatchObject({ savedSearches: 0, failed: 0 });
     });
 
     it('counts an unsent search as unsynced, and sign-out clears it', async () => {

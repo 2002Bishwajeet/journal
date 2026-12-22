@@ -184,7 +184,7 @@ export function useDiagnostics() {
             if (item.kind === 'image') {
                 await retryPendingImageUploadNow(item.id);
                 await sync();
-            } else if (item.isDelete) {
+            } else if (item.isDelete || item.kind === 'search') {
                 await sync();
             } else if (item.kind === 'note') {
                 await syncNote(item.id);

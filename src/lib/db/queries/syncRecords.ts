@@ -246,11 +246,16 @@ export async function getPendingSyncCount(): Promise<{ notes: number; folders: n
                             AND e.operation = 'push' AND e.permanent) AS stopped
              FROM sync_records r
              WHERE r.entity_type IN ('note', 'folder') AND r.sync_status IN ('pending', 'pending_delete')
+             UNION ALL
+             SELECT 'search',
+                    EXISTS (SELECT 1 FROM sync_errors e WHERE e.entity_id = v.id AND e.resolved_at IS NULL
+                            AND e.operation = 'push' AND e.permanent)
+             FROM saved_searches v WHERE v.pending
          )
          SELECT (SELECT COUNT(*)::int FROM records WHERE entity_type = 'note' AND NOT stopped) AS notes,
                 (SELECT COUNT(*)::int FROM records WHERE entity_type = 'folder' AND NOT stopped) AS folders,
                 (SELECT COUNT(*)::int FROM pending_image_uploads WHERE status NOT IN ('synced', 'failed_permanent', 'discarded')) AS images,
-                (SELECT COUNT(*)::int FROM saved_searches WHERE pending) AS "savedSearches",
+                (SELECT COUNT(*)::int FROM records WHERE entity_type = 'search' AND NOT stopped) AS "savedSearches",
                 (SELECT COUNT(*)::int FROM records WHERE stopped)
                   + (SELECT COUNT(*)::int FROM pending_image_uploads WHERE status = 'failed_permanent') AS failed`
     );

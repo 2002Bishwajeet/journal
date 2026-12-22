@@ -1,5 +1,5 @@
 import { getDatabase } from '../pglite';
-import type { SyncError } from '@/types';
+import type { SyncError, SyncErrorEntity } from '@/types';
 
 // ============================================
 // Sync Error Tracking
@@ -18,7 +18,7 @@ import type { SyncError } from '@/types';
  */
 export async function recordSyncError(
     entityId: string,
-    entityType: 'folder' | 'note' | 'image',
+    entityType: SyncErrorEntity,
     operation: 'push' | 'pull' | 'upload',
     errorMessage: string,
     { code = null, permanent = false }: { code?: string | null; permanent?: boolean } = {},
@@ -74,7 +74,7 @@ export async function getEntityIdsInBackoff(operation: 'push' | 'pull'): Promise
  * to pull as confirmed gone (#259).
  */
 export async function getEntityIdsWithUnresolvedError(
-    entityType: 'folder' | 'note' | 'image',
+    entityType: SyncErrorEntity,
     operation: 'push' | 'pull' | 'upload',
 ): Promise<Set<string>> {
     const db = await getDatabase();
@@ -94,9 +94,9 @@ export async function getNextPushRetryAt(): Promise<number | undefined> {
     const db = await getDatabase();
     const result = await db.query<{ next_retry_at: string | Date | null }>(
         `SELECT MIN(e.next_retry_at) AS next_retry_at FROM sync_errors e
-         JOIN sync_records r ON r.local_id = e.entity_id
          WHERE e.resolved_at IS NULL AND e.operation = 'push' AND e.next_retry_at > CURRENT_TIMESTAMP
-           AND r.sync_status IN ('pending', 'pending_delete')`
+           AND (EXISTS (SELECT 1 FROM sync_records r WHERE r.local_id = e.entity_id AND r.sync_status IN ('pending', 'pending_delete'))
+             OR EXISTS (SELECT 1 FROM saved_searches v WHERE v.id = e.entity_id AND v.pending))`
     );
     const nextRetryAt = result.rows[0]?.next_retry_at;
     return nextRetryAt ? new Date(nextRetryAt).getTime() : undefined;
@@ -110,7 +110,7 @@ export async function getUnresolvedSyncErrors(): Promise<SyncError[]> {
     const result = await db.query<{
         id: number;
         entity_id: string;
-        entity_type: 'folder' | 'note' | 'image';
+        entity_type: SyncErrorEntity;
         operation: 'push' | 'pull' | 'upload';
         error_message: string;
         error_code: string | null;

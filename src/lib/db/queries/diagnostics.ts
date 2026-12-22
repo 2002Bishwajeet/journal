@@ -4,7 +4,7 @@ import { getDatabase } from '../pglite';
 // Settings → Diagnostics (#800)
 // ============================================
 
-export type PendingItemKind = 'note' | 'folder' | 'image';
+export type PendingItemKind = 'note' | 'folder' | 'image' | 'search';
 export type PendingItemStatus = 'pending' | 'retrying' | 'failed';
 
 export interface PendingItemError {
@@ -19,9 +19,9 @@ export interface PendingSyncItem {
     id: string;
     kind: PendingItemKind;
     status: PendingItemStatus;
-    /** A note or folder deleted here whose delete has not reached the server. */
+    /** A note, folder or saved search deleted here whose delete has not reached the server. */
     isDelete: boolean;
-    /** Note or folder title; for an image, the title of the note it belongs to. Null when unknown. */
+    /** Its title or name; for an image, the title of the note it belongs to. Null when unknown. */
     title: string | null;
     /** The note to open when the row is tapped (the image's note for an image). */
     noteId: string | null;
@@ -82,10 +82,10 @@ function errorOf(row: ErrorColumns): PendingItemError | null {
 }
 
 /**
- * Everything the sync badge counts except saved searches, with the story behind each item: notes and
- * folders with a pending change or delete (sync_records), and images still
+ * Everything the sync badge counts, with the story behind each item: notes, folders
+ * (sync_records) and saved searches with a pending change or delete, and images still
  * waiting to upload (pending_image_uploads), each joined to its newest
- * unresolved sync_errors row. Notes and folders first, newest failures on top.
+ * unresolved sync_errors row. Images last, newest failures on top.
  */
 export async function getPendingSyncItems(now = Date.now()): Promise<PendingSyncItem[]> {
     const db = await getDatabase();
@@ -93,7 +93,7 @@ export async function getPendingSyncItems(now = Date.now()): Promise<PendingSync
     const records = await db.query<
         ErrorColumns & {
             id: string;
-            kind: 'note' | 'folder';
+            kind: 'note' | 'folder' | 'search';
             sync_status: string;
             last_synced_at: Timestamp;
             title: string | null;
@@ -103,15 +103,20 @@ export async function getPendingSyncItems(now = Date.now()): Promise<PendingSync
         }
     >(
         `SELECT r.local_id AS id, r.entity_type AS kind, r.sync_status, r.last_synced_at,
-                COALESCE(s.title, f.name) AS title,
+                COALESCE(r.search_name, s.title, f.name) AS title,
                 CASE WHEN r.entity_type = 'note' THEN s.metadata->>'folderId' END AS folder_id,
                 e.error_permanent, e.error_message, e.error_code, e.error_operation, e.error_since,
                 e.error_retry_count, e.error_next_retry_at
-         FROM sync_records r
+         FROM (
+             SELECT local_id, entity_type, sync_status, last_synced_at, NULL AS search_name FROM sync_records
+             WHERE entity_type IN ('note', 'folder') AND sync_status IN ('pending', 'pending_delete')
+             UNION ALL
+             SELECT id, 'search', CASE WHEN deleted THEN 'pending_delete' ELSE 'pending' END, NULL, name FROM saved_searches
+             WHERE pending
+         ) r
          LEFT JOIN search_index s ON r.entity_type = 'note' AND s.doc_id = r.local_id
          LEFT JOIN folders f ON r.entity_type = 'folder' AND f.id = r.local_id
          ${LATEST_ERROR_JOIN.replace('ENTITY_ID', 'r.local_id')}
-         WHERE r.entity_type IN ('note', 'folder') AND r.sync_status IN ('pending', 'pending_delete')
          ORDER BY e.error_since DESC NULLS LAST, r.local_id`,
     );
 
@@ -138,7 +143,7 @@ export async function getPendingSyncItems(now = Date.now()): Promise<PendingSync
          ORDER BY u.created_at`,
     );
 
-    const noteAndFolderItems = records.rows.map((row): PendingSyncItem => {
+    const recordItems = records.rows.map((row): PendingSyncItem => {
         const error = errorOf(row);
         const nextRetryAt = toIso(row.error_next_retry_at);
         const retryCount = row.error_retry_count ?? 0;
@@ -183,7 +188,7 @@ export async function getPendingSyncItems(now = Date.now()): Promise<PendingSync
         };
     });
 
-    return [...noteAndFolderItems, ...imageItems];
+    return [...recordItems, ...imageItems];
 }
 
 /**

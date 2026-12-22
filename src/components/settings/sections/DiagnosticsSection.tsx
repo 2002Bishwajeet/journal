@@ -27,7 +27,7 @@ const STATUS_STYLE: Record<PendingItemStatus, string> = {
   failed: "bg-red-100 text-red-900 dark:bg-red-400/15 dark:text-red-300",
 };
 
-const KIND_LABEL = { note: "Note", folder: "Folder", image: "Image" } as const;
+const KIND_LABEL = { note: "Note", folder: "Folder", image: "Image", search: "Saved search" } as const;
 
 function retryIn(nextRetryAt: string): string {
   const seconds = Math.round((new Date(nextRetryAt).getTime() - Date.now()) / 1000);
@@ -100,7 +100,7 @@ function PendingRow({
     item.contentType,
     item.retryCount > 0 ? `${item.retryCount} ${item.retryCount === 1 ? "retry" : "retries"}` : null,
     item.nextRetryAt ? `next retry ${retryIn(item.nextRetryAt)}` : null,
-    item.lastSyncedAt ? `last synced ${formatRelativeTime(item.lastSyncedAt)}` : "never synced",
+    item.lastSyncedAt ? `last synced ${formatRelativeTime(item.lastSyncedAt)}` : item.kind === "search" ? null : "never synced",
   ].filter(Boolean);
   const heading = (
     <>

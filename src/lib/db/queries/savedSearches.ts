@@ -1,5 +1,6 @@
 import { getDatabase } from '../pglite';
 import type { SavedSearch } from '@/types';
+import { resolveSyncErrorsForEntity } from './syncErrors';
 
 /** A row with its sync state. `deleted` rows wait for the remote delete. */
 export interface SavedSearchRow extends SavedSearch {
@@ -17,7 +18,10 @@ export async function createSavedSearch({ id, name, query }: SavedSearch): Promi
     await db.query('INSERT INTO saved_searches (id, name, query, modified) VALUES ($1, $2, $3, $4)', [id, name, query, Date.now()]);
 }
 
-/** `modified` always moves forward, so a change made after a pull wins even if this device's clock is behind. */
+/**
+ * `modified` always moves forward, so a change made after a pull wins even if this device's clock is behind.
+ * A change is new content to send, so it goes up even if sync had stopped retrying the old one.
+ */
 export async function updateSavedSearch(id: string, change: Partial<Omit<SavedSearch, 'id'>>): Promise<void> {
     const db = await getDatabase();
     await db.query(
@@ -26,12 +30,14 @@ export async function updateSavedSearch(id: string, change: Partial<Omit<SavedSe
          WHERE id = $1`,
         [id, change.name ?? null, change.query ?? null, Date.now()]
     );
+    await resolveSyncErrorsForEntity(id);
 }
 
 /** Hides it here; the next sync deletes its file, then the row. */
 export async function deleteSavedSearch(id: string): Promise<void> {
     const db = await getDatabase();
     await db.query('UPDATE saved_searches SET deleted = TRUE, pending = TRUE WHERE id = $1', [id]);
+    await resolveSyncErrorsForEntity(id);
 }
 
 export async function getSavedSearchRows(): Promise<SavedSearchRow[]> {
@@ -69,4 +75,5 @@ export async function markSavedSearchPushed(id: string, fileId: string, versionT
 export async function removeSavedSearch(id: string): Promise<void> {
     const db = await getDatabase();
     await db.query('DELETE FROM saved_searches WHERE id = $1', [id]);
+    await resolveSyncErrorsForEntity(id);
 }
