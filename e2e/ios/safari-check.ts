@@ -353,7 +353,6 @@ try {
 
   await browser.url(`${BASE}/welcome`);
   assertTestOrigin(await browser.execute(() => location.origin));
-  // A fresh simulator opens on the welcome step (#1282).
   await tap('button=I have an identity');
   await browser.pause(500); // the form's 300 ms slide in
   await tap('#identity');
