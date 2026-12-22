@@ -16,7 +16,7 @@ const server = createServer((_, res) => {
 <h1>Lisbon trip plan</h1><button style="font-size:24px" onclick="navigator.share({ text: '${TEXT}' })">Share text</button>`);
 }).listen(4174, '127.0.0.1');
 
-const browser = await remote({
+const startSession = () => remote({
   hostname: '127.0.0.1',
   port: 4723,
   logLevel: 'warn',
@@ -33,6 +33,8 @@ const browser = await remote({
     'appium:newCommandTimeout': 300,
   },
 });
+// The first launch of WebDriverAgent on a new Simulator can hang, as in safari-check.ts.
+const browser = await startSession().catch(startSession);
 
 let shots = 0;
 const screenshot = (name: string) => browser.saveScreenshot(`${OUT}/${String(++shots).padStart(2, '0')}-${name}.png`);
