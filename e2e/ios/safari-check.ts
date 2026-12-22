@@ -98,55 +98,6 @@ void (async () => {
 );
 appendFileSync('src/main.tsx', `\nif (!localStorage.getItem('proof')) void import('./proofSeed');\n`);
 
-// Traces what the native side decides, into the app's Documents folder.
-function patch(file: string, changes: [string, string][]) {
-  let source = readFileSync(file, 'utf8');
-  for (const [from, to] of changes) {
-    if (source.split(from).length !== 2) throw new Error(`not once in ${file}: ${from}`);
-    source = source.replace(from, () => to);
-  }
-  writeFileSync(file, source);
-}
-patch('src-tauri/src/last_screen.rs', [
-  [
-    '        std::thread::spawn(move || {\n            let _ = window.with_webview(|_| {\n                if cover_was_resized() {',
-    `        trace("resized", sizes());
-        std::thread::spawn(move || {
-            let _ = window.with_webview(|_| {
-                trace("after a turn", sizes());
-                if cover_was_resized() {`,
-  ],
-  [
-    '    fn cover_was_resized() -> bool {',
-    `    fn trace(what: &str, text: String) {
-        use std::io::Write;
-        let path = std::path::Path::new(&std::env::var("HOME").unwrap_or_default()).join("Documents/trace.log");
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_millis());
-            let _ = writeln!(file, "{at} {what}: {text}");
-        }
-    }
-
-    fn sizes() -> String {
-        COVER.with(|cover| {
-            let cover = cover.borrow();
-            let Some(view) = cover.as_ref() else { return "no cover".into() };
-            let parent = view.superview();
-            format!(
-                "cover {:?} parent {:?} {:?} safe area {:?} window {:?}",
-                view.bounds().size,
-                parent.as_ref().map(|p| p.class().name().to_owned()),
-                parent.as_ref().map(|p| p.frame()),
-                parent.as_ref().map(|p| p.safeAreaInsets()),
-                view.window().map(|w| w.bounds()),
-            )
-        })
-    }
-
-    fn cover_was_resized() -> bool {`,
-  ],
-]);
-
 note('build the page');
 run('npx', ['vite', 'build', '--mode', 'e2e']);
 writeFileSync('dist/index.html', readFileSync('dist/index.html', 'utf8').replace('<head>', `<head>${page}`));
