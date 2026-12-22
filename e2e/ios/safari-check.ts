@@ -106,7 +106,43 @@ patch('src-tauri/src/last_screen.rs', [
   ],
   ['        PAGE_ALLOWS.store(keep, Ordering::SeqCst);\n', '        trace(format!("keep {keep}"));\n        PAGE_ALLOWS.store(keep, Ordering::SeqCst);\n'],
   ['RunEvent::Opened { .. } => uncover(false)', 'RunEvent::Opened { .. } => { trace("opened".into()); uncover(false) }'],
-  ['if cover_was_resized() => uncover(false)', 'if cover_was_resized() => { trace("resized".into()); uncover(false) }'],
+  [
+    '        let Some(window) = app.get_webview_window("main") else {\n            return;\n        };\n        std::thread::spawn(move || {\n',
+    `        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        trace(format!("resized: {}", sizes()));
+        let sampled = window.clone();
+        std::thread::spawn(move || {
+            for _ in 0..60 {
+                let _ = sampled.with_webview(|_| trace(format!("sample: {}", sizes())));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        std::thread::spawn(move || {
+`,
+  ],
+  ['                if cover_was_resized() {', '                trace(format!("after a turn: {}", sizes()));\n                if cover_was_resized() {'],
+  [
+    '    fn cover_was_resized() -> bool {',
+    `    fn sizes() -> String {
+        COVER.with(|cover| {
+            let cover = cover.borrow();
+            let Some(view) = cover.as_ref() else { return "no cover".into() };
+            let parent = view.superview();
+            format!(
+                "cover {:?} parent {:?} {:?} safe area {:?} window {:?}",
+                view.bounds().size,
+                parent.as_ref().map(|p| p.class().name().to_owned()),
+                parent.as_ref().map(|p| p.frame()),
+                parent.as_ref().map(|p| p.safeAreaInsets()),
+                view.window().map(|w| w.bounds()),
+            )
+        })
+    }
+
+    fn cover_was_resized() -> bool {`,
+  ],
   ['        let sealed = seal(&picture_key(&key), look, &jpeg', '        trace(format!("save {look:?} image {:?}", unsafe { image.size() }));\n        let sealed = seal(&picture_key(&key), look, &jpeg'],
   ['            let covered = cover(', '            trace("show".into());\n            let covered = cover('],
   ['            if let Err(e) = path(&app)', '            trace("active".into());\n            if let Err(e) = path(&app)'],
