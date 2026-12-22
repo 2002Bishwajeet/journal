@@ -1,3 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-23T01:05:45+05:30	implement	guard sent queries in a hook ref, cleared once listed or on failed save	a ref in the component fails react-hooks/refs; a state guard is stale on double-click	23366af8	searchModal 17 passed, eslint and build ok
-2026-12-23T01:05:45+05:30	implement	no release note	saved searches are unreleased, no user saw the duplicate	release-notes/1646-saved-searches.md	-
