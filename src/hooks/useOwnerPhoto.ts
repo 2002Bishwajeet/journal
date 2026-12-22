@@ -1,19 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ApiType, DotYouClient } from '@homebase-id/js-lib/core';
+import { blobToDataUri } from '@/lib/utils';
 import { OWNER_PHOTO_KEY, readJson, removeKey, writeJson } from '@/lib/storage';
 
 interface SavedPhoto {
   identity: string;
   photo: string;
 }
-
-const toDataUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
 
 /**
  * The identity's public photo as a data: URL (the CSP's img-src blocks a direct load), saved
@@ -35,8 +28,7 @@ export function useOwnerPhoto(identity: string) {
       try {
         // no-cache: revalidate, so a changed or removed photo is seen
         const response = await fetch(url, { cache: 'no-cache' });
-        const next = response.ok ? await toDataUrl(await response.blob()) : undefined;
-        // Any other failure keeps the copy
+        const next = response.ok ? await blobToDataUri(await response.blob()) : undefined;
         if (cancelled || (!next && response.status !== 404)) return;
         // Remove first: a photo over the storage quota must not leave the old one behind
         removeKey(OWNER_PHOTO_KEY);
