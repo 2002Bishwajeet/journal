@@ -29,7 +29,7 @@ const SECTIONS = {
         text: part('## Editing one block', '## Writing a good note'),
     },
     writing: {
-        about: 'Writing a good note: structure, choosing a block, tone, editing etiquette, recipes, traps.',
+        about: 'Writing a good note: structure, choosing a block, tone, editing etiquette, recipes (a report, a decision to ask for), traps.',
         text: part('## Writing a good note', '## Scripts: `run_script`'),
     },
     script: {

@@ -4,7 +4,7 @@
  * one command, the "Your Homebase address" field writes the address into every command, Claude Desktop
  * is the first tab, the config snippets are only the journal entry, and the reference lists every tool.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from '../../site/vite.config';
@@ -268,6 +268,7 @@ describe('connecting online (#1512)', () => {
         expect(market.plugins.map((p: { name: string; source: string }) => [p.name, p.source])).toEqual([
             ['journal', './plugins/journal'],
             ['journal-online', './plugins/journal-online'],
+            ['journal-writing', './plugins/journal-writing'],
         ]);
         expect(JSON.parse(read('plugins/journal-online/.mcp.json'))).toEqual({ mcpServers: { journal: { type: 'http', url: URL } } });
         expect(JSON.parse(read('plugins/journal-online/.claude-plugin/plugin.json')).name).toBe('journal-online');
@@ -279,6 +280,26 @@ describe('connecting online (#1512)', () => {
         expect(read('plugins/journal-online/skills/journal-notes/SKILL.md')).toBe(skill);
         expect(skill).toMatch(/^---\nname: journal-notes\ndescription: .+\n---\n/);
         expect(skill).toContain('get_authoring_guide');
+    });
+
+    it('makes Journal the default only through the journal-writing skill, which has no server of its own (#1626)', () => {
+        const descriptionOf = (skill: string) => /^description: (.+)$/m.exec(skill)![1];
+        const byDefault = read('plugins/journal-writing/skills/journal-writing/SKILL.md');
+        expect(byDefault).toMatch(/^---\nname: journal-writing\ndescription: .+\n---\n/);
+        for (const trigger of ["even when they don't name Journal", 'report', 'plan', 'explainer', 'dashboard', 'decide between options']) {
+            expect(descriptionOf(byDefault)).toContain(trigger);
+        }
+        expect(byDefault).toContain('Their choice always wins');
+        expect(byDefault).toContain('Never share or publish a note unless your user asks.');
+        expect(existsSync(resolve(import.meta.dirname, '../../plugins/journal-writing/.mcp.json'))).toBe(false);
+
+        const notes = read('plugins/journal/skills/journal-notes/SKILL.md');
+        expect(descriptionOf(notes)).toMatch(/in Journal with the journal MCP tools \([\w, ]+\)\.$/);
+        expect(read('mcp/AUTHORING.md')).toContain('\n#### A decision\n');
+        for (const skill of [byDefault, notes]) {
+            expect(skill).toMatch(/"A decision" in the\s+guide's `writing` section/);
+            for (const copied of ['submittedAt', 'includeState', '```']) expect(skill).not.toContain(copied);
+        }
     });
 });
 

@@ -20,6 +20,12 @@ use it in. Don't write from memory: read the guide sections you need each time.
 5. For a live block, go through the checklist at the end of the `design` section (390px,
    light and dark theme, tap without hover) before you finish.
 
+## A decision
+
+When your user wants a decision put in a note, follow the recipe "A decision" in the
+guide's `writing` section: the note to write, how to read the answer, and what the answer
+does not allow you to do.
+
 ## Existing note
 
 1. `get_note` with `format: "outline"` for the block ids.
