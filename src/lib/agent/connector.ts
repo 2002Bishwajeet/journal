@@ -48,6 +48,8 @@ export interface ConnectorIndex {
     notes: Record<string, IndexEntry>;
     /** "Let agents ask to share notes" (#325), as in the grants. */
     allowShareRequests?: true;
+    /** Private notes are on (#1664). Left out: written by an app that didn't say. */
+    privateNotes?: boolean;
     /** Each note's last share request the app refused, kept here (not as a file) so get_sharing can say why. */
     refused?: Record<string, Refusal>;
 }
@@ -113,6 +115,7 @@ export function parseIndex(json: unknown): ConnectorIndex {
         folders,
         notes: wellFormed<IndexEntry>(json.notes),
         ...(json.allowShareRequests === true && { allowShareRequests: true }),
+        ...(typeof json.privateNotes === 'boolean' && { privateNotes: json.privateNotes }),
         ...(refused && { refused }),
     };
 }
@@ -144,11 +147,18 @@ export function parseState(json: unknown): MirrorState {
 }
 
 /** The index the MCP reads, from the app's state: each copy's access, original file, its drive and merge error only. */
-export function publicIndex(folders: ConnectorIndex['folders'], state: MirrorState, allowShareRequests: boolean | undefined): ConnectorIndex {
+export function publicIndex(folders: ConnectorIndex['folders'], state: MirrorState, allowShareRequests: boolean | undefined, privateNotes?: boolean): ConnectorIndex {
     const notes = Object.fromEntries(
         Object.entries(state.notes).map(([id, { access, fileId, onJournalDrive, mergeError }]) => [id, { access, fileId, ...(onJournalDrive && { onJournalDrive }), ...(mergeError && { mergeError }) }])
     );
-    return { version: 1, folders, notes, ...(allowShareRequests && { allowShareRequests: true }), ...(state.refused && { refused: state.refused }) };
+    return {
+        version: 1,
+        folders,
+        notes,
+        ...(allowShareRequests && { allowShareRequests: true }),
+        ...(privateNotes !== undefined && { privateNotes }),
+        ...(state.refused && { refused: state.refused }),
+    };
 }
 
 /**

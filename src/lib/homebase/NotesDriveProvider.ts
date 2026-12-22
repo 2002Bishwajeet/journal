@@ -1289,7 +1289,7 @@ export class NotesDriveProvider {
                     // An empty list is left out, so a circle-only share stores what it did before #897
                     circleIds: circleIds.length > 0 ? circleIds : undefined,
                     odinIds: odinIds.length > 0 ? odinIds : undefined,
-                    editorOdinIds: editorOdinIds?.length ? editorOdinIds : undefined,
+                    editorOdinIds,
                     recipients,
                     viewerCircleIds: viewerCircleIds.length > 0 ? viewerCircleIds : undefined,
                     viewerRecipients: viewerRecipients.length > 0 ? viewerRecipients : undefined,

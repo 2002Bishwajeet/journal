@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T02:41:46+05:30	start	fresh branch from origin/main	no earlier branch	9cb8ec2a	ok
+2026-12-23T02:41:46+05:30	implement	staleTime 0 on the drive lookup	dialog remounts on each open	src/hooks/useNoteOnZkDrive.ts	tests pass
+2026-12-23T02:41:46+05:30	implement	[] marks a removed last editor; a missing list is restored from local recipients	separates an old app drop from a removal of a circle member	src/lib/homebase/sync/pull.ts	tests pass
+2026-12-23T02:41:46+05:30	implement	privateNotes flag in the connector index, message only	MCP cannot know the app state otherwise	src/lib/agent/connector.ts	tests, lint, tsc pass
+2026-12-23T02:41:46+05:30	implement	noteHeaderTransitions #1656 case omits the empty list instead of passing []	[] now means removed; same assertion kept, new case added	src/__tests__/noteHeaderTransitions.test.ts	25 pass

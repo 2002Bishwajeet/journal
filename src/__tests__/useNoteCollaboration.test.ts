@@ -750,7 +750,7 @@ describe('share: a person as an editor (#1656)', () => {
 
         expect(mocks.makeNoteCollaborative.mock.calls[0][1]).toMatchObject({ recipients: [], odinIds });
         expect(mocks.unenrollPrivate).toHaveBeenCalledWith(['sam.id'], 'editors');
-        expect(mocks.updateNote.mock.calls[0][0].metadata.editorOdinIds).toBeUndefined();
+        expect(mocks.updateNote.mock.calls[0][0].metadata.editorOdinIds).toEqual([]);
         await unmount();
     });
 

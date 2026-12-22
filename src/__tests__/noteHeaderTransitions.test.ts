@@ -274,11 +274,19 @@ describe('note header transitions (#161)', () => {
     it('makeNoteCollaborative without named editors uploads the content it did before (#1656)', async () => {
         serveNote(noteHeader('object'));
 
-        await provider.makeNoteCollaborative(NOTE_ID, { ...CIRCLE_SHARE, editorOdinIds: [] }, 'me.id');
+        await provider.makeNoteCollaborative(NOTE_ID, CIRCLE_SHARE, 'me.id');
 
         expect(mockPatchFile.mock.calls[0][3].appData.content).toBe(JSON.stringify({
             ...CONTENT, isPublic: false, isCollaborative: true, circleIds: ['circle-1'], recipients: ['friend.id'], lastEditedBy: 'me.id',
         }));
+    });
+
+    it('makeNoteCollaborative writes [] when the last named editor is removed (#1664)', async () => {
+        serveNote(noteHeader('object'));
+
+        await provider.makeNoteCollaborative(NOTE_ID, { ...CIRCLE_SHARE, editorOdinIds: [] }, 'me.id');
+
+        expect(JSON.parse(mockPatchFile.mock.calls[0][3].appData.content)).toHaveProperty('editorOdinIds', []);
     });
 
     it('revokeNoteCollaboration drops the named viewers', async () => {
