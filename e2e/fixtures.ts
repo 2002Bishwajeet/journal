@@ -13,6 +13,8 @@ export const LIVE_OUTSIDER_STORAGE_STATE = 'e2e/.auth/live-outsider.json';
 export const LIVE_OWNER_PASSWORD_FILE = 'e2e/.auth/live-owner-password.txt';
 // The peer's, for its own consent pages (private notes, #1542)
 export const LIVE_PEER_PASSWORD_FILE = 'e2e/.auth/live-peer-password.txt';
+// The outsider's, likewise (#1656)
+export const LIVE_OUTSIDER_PASSWORD_FILE = 'e2e/.auth/live-outsider-password.txt';
 export const LIVE_CIRCLE_NAME = 'E2E collaborators';
 
 // The other two dev identities the e2e/sharing specs need (#676), next to the

@@ -49,7 +49,7 @@ export function SharedAccessPopover({ noteId, metadata, isOwner, owner }: Shared
     // The owner lists the people they named; a receiver lists everyone, editors first
     const people = new Map<string, Role>();
     people.set(owner, 'Owner');
-    if (!isOwner) for (const odinId of metadata.recipients ?? []) if (!people.has(odinId)) people.set(odinId, 'Editor');
+    for (const odinId of (isOwner ? metadata.editorOdinIds : metadata.recipients) ?? []) if (!people.has(odinId)) people.set(odinId, 'Editor');
     for (const odinId of [...(metadata.odinIds ?? []), ...(isOwner ? [] : metadata.viewerRecipients ?? [])]) {
         if (!people.has(odinId)) people.set(odinId, 'Viewer');
     }

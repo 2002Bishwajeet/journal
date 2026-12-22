@@ -7,6 +7,7 @@ import {
     withFencedPage,
     LIVE_OWNER_PASSWORD_FILE,
     LIVE_PEER_PASSWORD_FILE,
+    LIVE_OUTSIDER_PASSWORD_FILE,
     SIGNED_OUT,
 } from '../fixtures';
 import {
@@ -22,7 +23,7 @@ import {
 } from '../support/actions';
 import { assertTestOrigin } from '../support/origin-guard';
 import { makeSolidPng } from '../support/png';
-import { addToShare, openShareDialog, saveShare, shareDialog, stopSharing } from '../support/shareDialog';
+import { addToShare, openShareDialog, saveShare, shareDialog, shareRole, stopSharing } from '../support/shareDialog';
 
 // #1554: private notes on the zero-knowledge drive (#1535), end to end on a real Homebase server.
 // 1. The owner turns on private notes: one more sign-in, with the app's ZK key.
@@ -30,8 +31,9 @@ import { addToShare, openShareDialog, saveShare, shareDialog, stopSharing } from
 // 3. A private note made public gets a copy on the journal drive that anyone reads; its ZK file stays refused.
 // 4. A private note shared with the peer through Private Share (#1542): read and edited both ways.
 // 5. An MCP token reads the connector drive's copies, and the server refuses it the rest (#1543).
+// 6. A person named as Editor on a private note, then Viewer, then removed (#1656).
 // Every refusal is the server's, asserted on the HTTP status. Docker tier only (liveSharing needs
-// the peer ci-bootstrap.ts sets up). The last live spec to run: the owner and peer stay opted in.
+// the peer ci-bootstrap.ts sets up). The last live spec to run: the three identities stay opted in.
 
 type Drive = 'journal' | 'private' | 'connector';
 const hooks = (page: Page) => ({
@@ -112,6 +114,9 @@ async function turnOnPrivateNotes(page: Page, identity: string, passwordFile: st
     await page.reload();
     await waitForAppReady(page);
 }
+
+// The second test needs the private notes the first one turned on
+test.describe.configure({ mode: 'serial' });
 
 const stamp = Date.now();
 const seeded = [
@@ -287,5 +292,109 @@ test('private notes on the ZK drive: opt in, move, public copy, Private Share an
         expect(REFUSED).toContain(await files.mcpRead('private', zkFile(granted)));
         expect(REFUSED).toContain(await files.mcpRead('journal', grants));
         expect(REFUSED).toContain(await files.mcpRead('journal', mirrorState));
+    });
+});
+
+test('a person named as Editor on a private note edits it; the server refuses everyone it is not shared with', async ({ liveRun, liveSharing }) => {
+    // A sign-in, hand-offs across three Homebase hosts, and a minute for each write that must not land
+    test.setTimeout(900_000);
+    const { owner, peer, outsider } = liveSharing;
+    const page = owner.page;
+    const named = { title: `Named editor ${stamp}`, body: `Named body ${stamp}` };
+    const control = { title: `Outsider editor ${stamp}`, body: `Control body ${stamp}` };
+    const sentences = { peer: ` Named peer was here ${stamp}.`, owner: ` Owner replied ${stamp}.` };
+
+    const header = (id: string) => page.evaluate((docId) => window.__journalE2E!.noteHeader(docId, 'private'), id);
+    /** The note's header once the owner's app has pushed what it had left: a stale versionTag would be refused as a conflict. */
+    const settled = async (id: string) => {
+        let last = await header(id);
+        await expect(async () => {
+            const before = last?.versionTag;
+            await page.waitForTimeout(10_000);
+            last = await header(id);
+            expect(last?.versionTag).toBe(before);
+        }).toPass({ timeout: 120_000 });
+        return last!;
+    };
+    const probe = async (who: Page, id: string) => {
+        const { globalTransitId, versionTag } = await settled(id);
+        expect(globalTransitId, 'the note has a globalTransitId to address a peer update by').toBeTruthy();
+        const result = await who.evaluate(
+            ([author, docId, transitId, tag]) => window.__journalE2E!.probePeerNote(author, docId, transitId, tag, 'private'),
+            [owner.identity, id, globalTransitId!, versionTag] as const,
+        );
+        test.info().annotations.push({ type: 'private drive probe', description: JSON.stringify(result) });
+        return { ...result, versionTag };
+    };
+    /** A refused peer update shows nowhere: a minute later the note is still the version that was probed. */
+    const expectNotWritten = async (id: string, versionTag: string) => {
+        await page.waitForTimeout(60_000);
+        expect((await header(id))?.versionTag, 'a patch went through').toBe(versionTag);
+    };
+    const REFUSED_READ = /^notfound$|refused 40[34]/;
+
+    const ids = { named: '', control: '' };
+    await test.step('the owner names the peer as Editor, and the outsider as Editor of another note', async () => {
+        await turnOnPrivateNotes(outsider.page, outsider.identity, LIVE_OUTSIDER_PASSWORD_FILE);
+        await page.reload();
+        await waitForAppReady(page);
+        await selectFolder(page, liveRun.folderName);
+        for (const [key, note, person] of [['control', control, outsider], ['named', named, peer]] as const) {
+            await createNote(page, note);
+            await waitForNoteSaved(page);
+            ids[key] = noteId(page);
+            await expect.poll(async () => (await hooks(page).files('private', [ids[key]])).length, { timeout: 60_000 }).toBe(1);
+            await openShareDialog(page, note.title);
+            await addToShare(page, person.identity, 'Editor');
+            await expect(shareRole(page, person.identity)).toHaveValue('editor');
+            await saveShare(page);
+            await expect(page.getByText(/once they turn on private notes/)).toHaveCount(0);
+        }
+    });
+
+    await test.step('both edit it', async () => {
+        await reloadUntil(peer.page, async () => {
+            await sharedWithMe(peer.page).click({ timeout: 5_000 });
+            await expect(noteRow(peer.page, named.title)).toBeVisible({ timeout: 5_000 });
+        });
+        await noteRow(peer.page, named.title).click();
+        await expect(activeEditor(peer.page)).toContainText(named.body, { timeout: 30_000 });
+        await expect(activeEditor(peer.page)).toHaveAttribute('contenteditable', 'true');
+        await typeInEditor(peer.page, sentences.peer);
+        await waitForNoteSaved(peer.page);
+
+        await reloadUntil(page, () => expect(activeEditor(page)).toContainText(sentences.peer.trim(), { timeout: 5_000 }));
+        await typeInEditor(page, sentences.owner);
+        await waitForNoteSaved(page);
+        await reloadUntil(peer.page, () => expect(activeEditor(peer.page)).toContainText(sentences.owner.trim(), { timeout: 5_000 }));
+    });
+
+    await test.step('after the peer\'s edit, the outsider is refused a read and a write of it', async () => {
+        const result = await probe(outsider.page, ids.named);
+        expect(result.read).toMatch(REFUSED_READ);
+        await expectNotWritten(ids.named, result.versionTag);
+
+        // The same requests work on the note the outsider does edit, so the refusal was this note's
+        const allowed = await probe(outsider.page, ids.control);
+        expect(allowed.read).toBe('read');
+        await expect.poll(async () => (await header(ids.control))?.versionTag, { timeout: 60_000 }).not.toBe(allowed.versionTag);
+    });
+
+    await test.step('changed to Viewer, the peer still reads it and is refused a write', async () => {
+        await openShareDialog(page, named.title);
+        await shareRole(page, peer.identity).selectOption('viewer');
+        await saveShare(page);
+
+        const result = await probe(peer.page, ids.named);
+        expect(result.read).toBe('read');
+        await expectNotWritten(ids.named, result.versionTag);
+    });
+
+    await test.step('removed, the peer is refused the read too', async () => {
+        await openShareDialog(page, named.title);
+        await shareRole(page, peer.identity).selectOption('remove');
+        await saveShare(page);
+
+        expect((await probe(peer.page, ids.named)).read).toMatch(REFUSED_READ);
     });
 });

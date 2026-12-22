@@ -108,6 +108,7 @@ async function moveNote(ctx: SyncContext, svc: Pick<SyncService, 'handleRemoteNo
             const { failed = [], unsealed = [] } = await ctx.zkNotesProvider.makeNoteCollaborative(id, {
                 circleIds: content.circleIds ?? [],
                 odinIds: content.odinIds ?? [],
+                editorOdinIds: content.editorOdinIds,
                 recipients: content.recipients ?? [],
                 viewerCircleIds: content.viewerCircleIds,
                 viewerRecipients: content.viewerRecipients,

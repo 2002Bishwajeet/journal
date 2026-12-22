@@ -271,6 +271,16 @@ describe('note header transitions (#161)', () => {
         expect(JSON.parse(mockPatchFile.mock.calls[0][3].appData.content)).not.toHaveProperty('odinIds');
     });
 
+    it('makeNoteCollaborative without named editors uploads the content it did before (#1656)', async () => {
+        serveNote(noteHeader('object'));
+
+        await provider.makeNoteCollaborative(NOTE_ID, { ...CIRCLE_SHARE, editorOdinIds: [] }, 'me.id');
+
+        expect(mockPatchFile.mock.calls[0][3].appData.content).toBe(JSON.stringify({
+            ...CONTENT, isPublic: false, isCollaborative: true, circleIds: ['circle-1'], recipients: ['friend.id'], lastEditedBy: 'me.id',
+        }));
+    });
+
     it('revokeNoteCollaboration drops the named viewers', async () => {
         const header = noteHeader('object');
         serveNote({

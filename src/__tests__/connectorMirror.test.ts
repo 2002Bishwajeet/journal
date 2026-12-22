@@ -173,10 +173,21 @@ describe('connector pass: what the drive holds', () => {
 
         expect([...drive.copies.keys()]).toEqual([NOTE]);
         expect(Object.keys(drive.index().notes)).toEqual([NOTE]);
-        expect(drive.index().notes[NOTE]).toEqual({ access: 'write', fileId: `file-${NOTE}` });
+        expect(drive.index().notes[NOTE]).toEqual({ access: 'write', fileId: `file-${NOTE}`, onJournalDrive: true });
         expect(drive.state().notes[NOTE]).toMatchObject({ access: 'write', fileId: `file-${NOTE}`, source: 'v1' });
         // The locked folder isn't listed either
         expect(drive.index().folders.map((f) => f.id)).toEqual([WORK]);
+    });
+
+    it('stops saying a note is on the journal drive once it moved to the private one (#1656)', async () => {
+        await addNote(NOTE, 'Plans', WORK);
+        const drive = fakeDrive();
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+        expect(drive.index().notes[NOTE].onJournalDrive).toBe(true);
+
+        await upsertSyncRecord({ localId: NOTE, entityType: 'note', syncStatus: 'synced', remoteFileId: 'zk-file', versionTag: 'z1', zkDrive: true });
+        await runConnectorPass(drive.store, fakeActions(), grants(), HOST);
+        expect(drive.index().notes[NOTE]).toEqual({ access: 'write', fileId: 'zk-file' });
     });
 
     it('keeps a locked note off the drive as it moves into and out of a granted folder', async () => {
@@ -329,7 +340,7 @@ describe("connector pass: agents' writes", () => {
         expect(drive.copies.get(NOTE)).toBe(agentCopy);
         expect(drive.written).toEqual([NOTE]);
         expect(drive.state().notes[NOTE]).toEqual({ ...copied, mergeError: MERGE_ERROR });
-        expect(drive.index().notes[NOTE]).toEqual({ access: 'write', fileId: `file-${NOTE}`, mergeError: MERGE_ERROR });
+        expect(drive.index().notes[NOTE]).toEqual({ access: 'write', fileId: `file-${NOTE}`, onJournalDrive: true, mergeError: MERGE_ERROR });
 
         drive.store.readCopy = readCopy;
         const { changed } = await runConnectorPass(drive.store, fakeActions(), grants(), HOST);

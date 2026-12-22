@@ -696,3 +696,71 @@ describe('revoke', () => {
         await unmount();
     });
 });
+
+describe('share: a person as an editor (#1656)', () => {
+    const onPrivateDrive = () => mocks.getSyncRecord.mockResolvedValue({ remoteFileId: 'zk-file', zkDrive: true });
+
+    it('on a private note is named in a list of their own and among the recipients', async () => {
+        onPrivateDrive();
+        mocks.notes = [note('n1', { folderId: 'f1' })];
+        const { api, unmount } = await mountHook();
+        let shared = false;
+        await act(async () => {
+            shared = (await api().share('n1', { circles: [CIRCLES[0]], editorOdinIds: [' Sam.ID '], odinIds: ['pip.id', 'sam.id'] })).shared;
+        });
+
+        expect(shared).toBe(true);
+        const sharing = { circleIds: ['c1'], editorOdinIds: ['sam.id'], odinIds: ['pip.id'], recipients: ['a.id', 'b.id', 'sam.id'] };
+        expect(mocks.makeNoteCollaborative.mock.calls[0][1]).toMatchObject(sharing);
+        expect(mocks.updateNote.mock.calls[0][0].metadata).toMatchObject(sharing);
+        await unmount();
+    });
+
+    it('on a journal-drive note is refused, with nothing shared', async () => {
+        mocks.notes = [note('n1', { folderId: 'f1' })];
+        const { api, unmount } = await mountHook();
+        let shared = true;
+        await act(async () => { shared = (await api().share('n1', { circles: [], editorOdinIds: ['sam.id'], odinIds: [] })).shared; });
+
+        expect(shared).toBe(false);
+        expect(mocks.toastError).toHaveBeenCalledWith("sam.id can't be an editor: turn on private notes first.");
+        expect(mocks.makeNoteCollaborative).not.toHaveBeenCalled();
+        expect(mocks.updateNote).not.toHaveBeenCalled();
+        await unmount();
+    });
+
+    it('refuses the owner', async () => {
+        onPrivateDrive();
+        const { api, unmount } = await mountHook();
+        await act(async () => { await api().share('n1', { circles: [], editorOdinIds: ['me.id'], odinIds: [] }); });
+
+        expect(mocks.toastError).toHaveBeenCalledWith("You can't share a note with yourself");
+        expect(mocks.makeNoteCollaborative).not.toHaveBeenCalled();
+        await unmount();
+    });
+
+    it.each([
+        ['changed to Viewer', ['sam.id']],
+        ['removed', ['pip.id']],
+    ])('%s, leaves the private editors\' circle, which has Write', async (_label, odinIds) => {
+        onPrivateDrive();
+        mocks.notes = [note('n1', { folderId: 'f1', isCollaborative: true, editorOdinIds: ['sam.id'], recipients: ['sam.id'] })];
+        const { api, unmount } = await mountHook();
+        await act(async () => { await api().share('n1', { circles: [], editorOdinIds: [], odinIds }); });
+
+        expect(mocks.makeNoteCollaborative.mock.calls[0][1]).toMatchObject({ recipients: [], odinIds });
+        expect(mocks.unenrollPrivate).toHaveBeenCalledWith(['sam.id'], 'editors');
+        expect(mocks.updateNote.mock.calls[0][0].metadata.editorOdinIds).toBeUndefined();
+        await unmount();
+    });
+
+    it('is forgotten when sharing stops', async () => {
+        onPrivateDrive();
+        const { api, unmount } = await mountHook();
+        await act(async () => { await api().revoke(note('n1', { isCollaborative: true, editorOdinIds: ['sam.id'], recipients: ['sam.id'] })); });
+
+        expect(mocks.updateNote.mock.calls[0][0].metadata).toMatchObject({ editorOdinIds: undefined, recipients: undefined });
+        expect(mocks.unenrollPrivate).toHaveBeenCalledWith(['sam.id'], 'editors');
+        await unmount();
+    });
+});

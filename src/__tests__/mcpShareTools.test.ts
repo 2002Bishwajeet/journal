@@ -152,7 +152,6 @@ describe('share_note', () => {
     });
 
     it.each([
-        ['a person as editor', [{ kind: 'person' as const, id: 'friend.dotyou.cloud', role: 'editor' as const }], /only be a viewer/],
         ["the owner's own identity", [{ kind: 'person' as const, id: OWNER.toUpperCase() }], /owner/],
         ['an invalid identity', [{ kind: 'person' as const, id: 'not an identity' }], /not a Homebase identity/],
         ['an empty set', [], /at least one/],
@@ -162,6 +161,36 @@ describe('share_note', () => {
         store.set('n', metadataFor('FW'));
         await expect(shareNote(deps, { id: 'n', access: 'people', with: entries })).rejects.toThrow(error);
         expect(uploads).toEqual([]);
+    });
+
+    describe('a person as editor (#1656)', () => {
+        const friend = { kind: 'person' as const, id: 'friend.dotyou.cloud', role: 'editor' as const };
+
+        it.each([
+            ['a private note', async () => false],
+            ['a note whose drive is not known: the app decides', undefined],
+        ])('is asked for on %s', async (_label, onJournalDrive) => {
+            const { deps, store } = makeDrive();
+            store.set('n', metadataFor('FW'));
+            const result = await shareNote({ ...deps, onJournalDrive }, { id: 'n', access: 'people', with: [friend] });
+            expect(result).toMatchObject({ status: 'pending', with: [friend] });
+            expect(store.get('n')!.shareRequest).toMatchObject({ access: 'people', with: [friend] });
+        });
+
+        it('is refused on a journal-drive note, saying what to do, while a viewer is not', async () => {
+            const { deps, store, uploads } = makeDrive();
+            store.set('n', metadataFor('FW'));
+            const onJournal = { ...deps, onJournalDrive: async () => true };
+            await expect(shareNote(onJournal, { id: 'n', access: 'people', with: [friend] })).rejects.toThrow(/turn on private notes.*make friend\.dotyou\.cloud a viewer/);
+            expect(uploads).toEqual([]);
+            expect((await shareNote(onJournal, { id: 'n', access: 'people', with: [{ ...friend, role: 'viewer' }] })).status).toBe('pending');
+        });
+
+        it('is listed by get_sharing', async () => {
+            const { deps, store } = makeDrive();
+            store.set('n', metadataFor('FW', { isCollaborative: true, editorOdinIds: [friend.id], recipients: [friend.id] }));
+            expect((await getSharing(deps, { id: 'n' })).with).toEqual([friend]);
+        });
     });
 
     it('refuses `with` for anything but people', async () => {

@@ -8,7 +8,7 @@
  */
 import { agentEditor } from '@/lib/agent/attribution';
 import { isOdinId, normalizeOdinId } from '@/lib/homebase/shareTargets';
-import { accessFromMetadata, PERSON_EDITORS_SUPPORTED, sameAccess, type AccessEntry, type ShareRole } from '@/lib/share/shareAccess';
+import { accessFromMetadata, sameAccess, type AccessEntry, type ShareRole } from '@/lib/share/shareAccess';
 import type { DocumentMetadata, ShareRequest } from '@/types';
 import { noteAccess } from './read';
 import { assertWritable, editWithRetry, type NoteForEdit, type WriteDeps } from './write';
@@ -79,9 +79,6 @@ function targetEntries(owner: string, entries: ShareEntryInput[]): AccessEntry[]
         const odinId = normalizeOdinId(id);
         if (!isOdinId(odinId)) throw new Error(`share_note: ${id} is not a Homebase identity`);
         if (odinId === owner) throw new Error("share_note: a note can't be shared with its owner");
-        if (role === 'editor' && !PERSON_EDITORS_SUPPORTED) {
-            throw new Error(`share_note: a person can only be a viewer for now; share with a circle to let ${odinId} edit`);
-        }
         return { kind, id: odinId, role };
     });
 }
@@ -105,6 +102,14 @@ export async function shareNote(
     const { metadata } = note;
     if (metadata.authorOdinId && normalizeOdinId(metadata.authorOdinId) !== owner) {
         throw new Error(`share_note: only the owner can share a note shared with them: ${id}`);
+    }
+
+    const editor = target.find((e) => e.kind === 'person' && e.role === 'editor');
+    // Not known: the app decides when it carries out the request
+    if (editor && (await deps.onJournalDrive?.(id))) {
+        throw new Error(
+            `share_note: a person can only edit a private note, and this one isn't. Ask the owner to turn on private notes in Journal → Settings → Account, make ${editor.id} a viewer, or share with a circle as editor`
+        );
     }
 
     const current = kindOf(metadata);

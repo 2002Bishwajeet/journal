@@ -270,6 +270,7 @@ function sharingOf(from: Partial<NoteFileContent> | undefined) {
         isCollaborative: from?.isCollaborative,
         circleIds: from?.circleIds,
         odinIds: from?.odinIds,
+        editorOdinIds: from?.editorOdinIds,
         recipients: from?.recipients,
         viewerCircleIds: from?.viewerCircleIds,
         viewerRecipients: from?.viewerRecipients,
@@ -345,11 +346,12 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
     const lastModified = remoteFile.fileMetadata.updated;
 
     // Without its named viewers the owner's note is open to everyone with access to the
-    // drive: put them back at once. Throws, so the pull retries, if that fails.
+    // drive: put them back at once. Throws, so the pull retries, if that fails. Not on the
+    // zero-knowledge drive: its ACL stays Owner, and the shares say who reads and writes (#1542).
     const isOwnNote = !authorOdinId || authorOdinId === ctx.hostIdentity;
     // The receiver removed this shared note from their list (#682)
     if (!existingRecord && !isOwnNote && await isDismissedPeerNote(uniqueId, content)) return;
-    if (isOwnNote && lostNamedViewers(content, remoteFile.serverMetadata?.accessControlList)) {
+    if (isOwnNote && !zk && lostNamedViewers(content, remoteFile.serverMetadata?.accessControlList)) {
         console.warn(`[SyncService] Note ${uniqueId} lost the people it is shared with from its ACL; restoring it`);
         await notesProvider.restoreNoteAcl(uniqueId, remoteFile.fileId, content);
     }
@@ -391,6 +393,7 @@ export async function handleRemoteNote(ctx: SyncContext, remoteFile: HomebaseFil
             isCollaborative: content?.isCollaborative,
             circleIds: content?.circleIds,
             odinIds: content?.odinIds,
+            editorOdinIds: content?.editorOdinIds,
             recipients: content?.recipients,
             viewerCircleIds: content?.viewerCircleIds,
             viewerRecipients: content?.viewerRecipients,

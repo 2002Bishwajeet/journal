@@ -4,6 +4,7 @@ import { fetchMembersOfCircle } from '@homebase-id/js-lib/network';
 import { useDotYouClientContext } from '@/components/auth';
 import { useCircles } from '@/hooks/circles/useCircles';
 import { useNotes } from '@/hooks/useNotes';
+import { useNoteOnZkDrive } from '@/hooks/useNoteOnZkDrive';
 import { useNoteCollaboration, type ShareResult } from '@/hooks/useNoteCollaboration';
 import { usePersonSharingSupported } from '@/hooks/usePersonSharingSupported';
 import { getAllConnectionIds } from '@/hooks/usePeerPushSubscriptions';
@@ -19,6 +20,7 @@ import {
     type ShareCircle,
     type ShareRole,
 } from '@/lib/share/shareAccess';
+import { personEditorRefusal } from '@/lib/homebase/noteDrive';
 import { requestDraft } from '@/lib/share/shareRequest';
 
 export const PEOPLE_UNSUPPORTED = 'Your Homebase server is too old to share a note with a person. Update it to use this.';
@@ -34,6 +36,8 @@ export function useShareAccess(noteId: string, enabled: boolean) {
     const { share, revoke } = useNoteCollaboration();
     const note = useNotes().get.data?.find((n) => n.docId === noteId);
     const personSharing = usePersonSharingSupported();
+    const onPrivateDrive = useNoteOnZkDrive(noteId, note?.metadata, enabled);
+    const editorRefusal = personEditorRefusal(!!onPrivateDrive);
 
     const { fetch: circlesFetch } = useCircles(true);
     const circleDefs = enabled ? (circlesFetch.data ?? []).filter((c): c is typeof c & { id: string } => !!c.id) : [];
@@ -63,7 +67,9 @@ export function useShareAccess(noteId: string, enabled: boolean) {
     // An agent's request to share with people, or to stop, starts as the draft (#325). One that
     // names no circle or person the owner has is shown refused, never as "stop sharing".
     const request = note?.metadata.shareRequest;
-    const requested = enabled && request && request.access !== 'public' && !circlesFetch.isLoading ? requestDraft(request, circles) : null;
+    const requested = enabled && request && request.access !== 'public' && !circlesFetch.isLoading && onPrivateDrive !== undefined
+        ? requestDraft(request, circles, editorRefusal)
+        : null;
     const requestedEntries = requested && (request?.access === 'private' || requested.entries.length > 0) ? requested.entries : null;
     const [draft, setDraft] = useState<AccessEntry[] | null>(null);
     const entries = draft ?? requestedEntries ?? saved;
@@ -88,13 +94,16 @@ export function useShareAccess(noteId: string, enabled: boolean) {
         : Math.max(candidates.findIndex((c) => !c.disabledReason), 0);
     const active: ShareCandidate | undefined = candidates[activeIndex];
     const roleFor = (kind: AccessEntry['kind']): ShareRole =>
-        kind === 'person' ? 'viewer' : (pickedRole ?? defaultRole(kind));
+        kind === 'person' && editorRefusal ? 'viewer' : (pickedRole ?? defaultRole(kind));
 
     const circleName = (id: string) => circles.find((c) => c.id === id)?.name ?? 'Unknown circle';
 
     const add = (candidate: ShareCandidate | undefined = active) => {
         if (!candidate || candidate.disabledReason) return;
-        setDraft([...entries, { kind: candidate.kind, id: candidate.id, role: roleFor(candidate.kind) }]);
+        const role = roleFor(candidate.kind);
+        setDraft([...entries, { kind: candidate.kind, id: candidate.id, role }]);
+        // The next person starts as a Viewer again (#1656)
+        if (role === 'editor') setPickedRole(undefined);
         setQuery('');
         setActiveIndex(null);
     };
@@ -155,6 +164,8 @@ export function useShareAccess(noteId: string, enabled: boolean) {
         refusal: refusalFor(query, candidates, owner, entries),
         role: active ? roleFor(active.kind) : (pickedRole ?? 'viewer'),
         setPickedRole,
+        /** Why a person can't be an editor of this note (#1656), if they can't. */
+        personEditorRefusal: editorRefusal,
         add,
         setRole,
         remove,

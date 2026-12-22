@@ -225,6 +225,7 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
             isCollaborative: content.isCollaborative,
             circleIds: content.circleIds,
             odinIds: content.odinIds,
+            editorOdinIds: content.editorOdinIds,
             recipients: content.recipients,
             viewerCircleIds: content.viewerCircleIds,
             viewerRecipients: content.viewerRecipients,
@@ -346,6 +347,7 @@ export function createDriveDeps(creds: McpCredentials): McpDriveDeps {
             await Promise.all((await shareRequestsOf(id)).map((stored) => connector.deleteRequest(stored.fileId)));
             if (request) await connector.saveRequest({ kind: 'share', noteId: id, share: request });
         },
+        onJournalDrive: async (id) => !!(await loadIndex()).notes[id]?.onJournalDrive,
         pendingShare: async (id) => {
             const [[stored], index] = await Promise.all([shareRequestsOf(id), loadIndex()]);
             if (stored) return { ...stored.request.share, ...(stored.request.refused && { refused: stored.request.refused }) };

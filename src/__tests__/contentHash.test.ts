@@ -65,4 +65,11 @@ describe('computeContentHash', () => {
         );
         expect(laterTimestamps).toBe(original);
     });
+
+    it('changes when a person becomes an editor, and only then (#1656)', async () => {
+        const shared = { isCollaborative: true, recipients: ['sam.id'] };
+        const before = await computeContentHash(meta(shared), blob);
+        expect(await computeContentHash(meta({ ...shared, editorOdinIds: [] }), blob)).toBe(before);
+        expect(await computeContentHash(meta({ ...shared, editorOdinIds: ['sam.id'] }), blob)).not.toBe(before);
+    });
 });

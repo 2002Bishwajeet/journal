@@ -21,6 +21,8 @@ export interface IndexEntry {
     access: CopyAccess;
     /** The original's file: a copy keeps the original's image srcs, and its images by the same keys. */
     fileId: string;
+    /** The original is on the journal drive, where a person can't be an editor (#1656). Left out: not known. */
+    onJournalDrive?: true;
     /** The agent's last write to the copy couldn't be taken in yet: get_note reports it. */
     mergeError?: string;
 }
@@ -141,10 +143,10 @@ export function parseState(json: unknown): MirrorState {
     };
 }
 
-/** The index the MCP reads, from the app's state: each copy's access, original file and merge error only. */
+/** The index the MCP reads, from the app's state: each copy's access, original file, its drive and merge error only. */
 export function publicIndex(folders: ConnectorIndex['folders'], state: MirrorState, allowShareRequests: boolean | undefined): ConnectorIndex {
     const notes = Object.fromEntries(
-        Object.entries(state.notes).map(([id, { access, fileId, mergeError }]) => [id, { access, fileId, ...(mergeError && { mergeError }) }])
+        Object.entries(state.notes).map(([id, { access, fileId, onJournalDrive, mergeError }]) => [id, { access, fileId, ...(onJournalDrive && { onJournalDrive }), ...(mergeError && { mergeError }) }])
     );
     return { version: 1, folders, notes, ...(allowShareRequests && { allowShareRequests: true }), ...(state.refused && { refused: state.refused }) };
 }

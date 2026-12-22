@@ -268,3 +268,69 @@ describe('isViewOnly', () => {
         expect(isViewOnly({ authorOdinId: OWNER, viewerRecipients: [VIEWER], recipients: [VIEWER] }, VIEWER)).toBe(false);
     });
 });
+
+describe('named editors (#1656)', () => {
+    const EDITOR = 'pip.dotyou.cloud';
+    const named = { editorOdinIds: [EDITOR], recipients: [EDITOR] };
+    const content: NoteFileContent = { ...SHARED_CONTENT, odinIds: undefined, ...named };
+    const stored = async () => (await getSearchIndexEntry(NOTE_ID))?.metadata;
+    beforeEach(() => mockDsr.mockResolvedValue(content));
+
+    it('#1656 pull keeps them, for a note new to this device and one it has', async () => {
+        const owner = new SyncService(fakeDotYouClient(OWNER), fakeOnlineContext());
+        await owner.handleRemoteNote(header('v1'), true);
+        expect(await stored()).toMatchObject(named);
+
+        await seed(local(), { zkDrive: true });
+        await owner.handleRemoteNote(header('v2'), true);
+        expect(await stored()).toMatchObject(named);
+    });
+
+    it("#1656 pull of an editor's save without them keeps the owner's, to push back", async () => {
+        await seed(local({ isCollaborative: true, ...named }), { zkDrive: true });
+        mockDsr.mockResolvedValue({ ...content, editorOdinIds: undefined, lastEditedBy: EDITOR });
+
+        await new SyncService(fakeDotYouClient(OWNER), fakeOnlineContext()).handleRemoteNote(header('v2'), true);
+
+        expect(await stored()).toMatchObject(named);
+        expect((await getSyncRecord(NOTE_ID))?.syncStatus).toBe('pending');
+    });
+
+    // Its ACL names nobody: one that did would let in someone whose share was narrowed to Read or withdrawn
+    it('#1656 pull never writes an ACL over the Owner one of a private-drive note', async () => {
+        mockDsr.mockResolvedValue(SHARED_CONTENT);
+        await seed(local({ isCollaborative: true, odinIds: [VIEWER] }), { zkDrive: true });
+
+        await new SyncService(fakeDotYouClient(OWNER), fakeOnlineContext())
+            .handleRemoteNote(header('v2', { requiredSecurityGroup: SecurityGroupType.Owner }), true);
+
+        expect(mockRestoreAcl).not.toHaveBeenCalled();
+    });
+
+    it('#1656 peer import keeps them, and the person may edit', async () => {
+        const invite = { fileId: 'invite-1', fileMetadata: { senderOdinId: OWNER } };
+        mockDsr.mockImplementation(async (file: unknown) => file === invite
+            ? { authorOdinId: OWNER, noteUniqueId: NOTE_ID, noteTitle: 'Shared', notePreview: '', sharedAt: '2026-12-22T00:00:00.000Z' }
+            : content);
+        mockGetNote.mockResolvedValue(header('v1'));
+
+        await new SyncService(fakeDotYouClient(EDITOR), fakeOnlineContext()).handleInvitation(invite as never);
+
+        expect(await stored()).toMatchObject(named);
+        expect(isViewOnly((await stored())!, EDITOR)).toBe(false);
+    });
+
+    it('#1656 MCP edit reads them and uploads them back', async () => {
+        const file = header('v1') as { fileMetadata: { appData: object } };
+        mockGetNote.mockResolvedValue({
+            ...file,
+            fileMetadata: { ...file.fileMetadata, appData: { ...file.fileMetadata.appData, content: 'encrypted' } },
+        });
+        const deps = createDriveDeps({} as McpCredentials);
+
+        const note = (await deps.fetchNoteForEdit(NOTE_ID))!;
+        await deps.uploadNoteEdit(NOTE_ID, { fileId: note.fileId, versionTag: note.versionTag, metadata: note.metadata, yjsBlob: new Uint8Array([0, 0]) });
+
+        expect(mockUpdateNote.mock.calls[0][3]).toMatchObject(named);
+    });
+});

@@ -279,7 +279,7 @@ export const TOOLS: AnyJournalTool[] = [
         title: 'Share note',
         description:
             'Set who can see a Journal note with Read+write access, one call for every kind: access "private", "public" (anyone with the link can read it) or "people". ' +
-            'For "people", `with` is the full set (not a change): { kind: "person", id: their Homebase identity } or { kind: "circle", id: the circle\'s id or name }, role "viewer" (default) or "editor" (circles only). ' +
+            'For "people", `with` is the full set (not a change): { kind: "person", id: their Homebase identity } or { kind: "circle", id: the circle\'s id or name }, role "viewer" (default) or "editor" (a person can edit only a private note; Journal refuses it on any other). ' +
             'Leave someone out of `with` to remove them. A note is public or shared with people, never both. ' +
             'Every change is a request (status "pending") that Journal carries out as soon as it is open on one of the owner\'s devices; get_sharing shows it until then, or why Journal refused it. ' +
             'Anything but making a public note private needs the owner to turn on "Let agents ask to share notes" in Settings → Agent access; ' +

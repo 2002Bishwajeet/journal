@@ -247,3 +247,19 @@ describe('addImageToNote — full upload metadata', () => {
         expect(mockPatch.mock.calls[0][5]).toEqual([{ key: 'jrnl_img3', pixelWidth: 2400, pixelHeight: 1260, payload: file }]);
     });
 });
+
+describe('named editors (#1656 push)', () => {
+    it('are uploaded with a shared note, never in a public note\'s plaintext', async () => {
+        vi.clearAllMocks();
+        mockPatch.mockResolvedValue({ newVersionTag: 'v2' });
+        const provider = new NotesDriveProvider(fakeClient);
+        const named = { editorOdinIds: ['sam.dotyou.cloud'], recipients: ['sam.dotyou.cloud'] };
+        const uploaded = () => JSON.parse(mockPatch.mock.calls.at(-1)![3].appData.content);
+
+        await provider.updateNote(NOTE_ID, 'file-1', 'v1', { ...meta('collaborative'), ...named });
+        expect(uploaded()).toMatchObject(named);
+
+        await provider.updateNote(NOTE_ID, 'file-1', 'v1', { ...meta('public'), ...named });
+        expect(uploaded()).not.toHaveProperty('editorOdinIds');
+    });
+});
