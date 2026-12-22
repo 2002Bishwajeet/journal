@@ -63,8 +63,10 @@ await step('signal', async () => {
 });
 
 await step('hidden', async () => {
-  await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
-  await tap(`type == 'XCUIElementTypeButton' AND label == 'Settings'`);
+  // The note opened from a link, so Back goes through the notes open before it. The tab bar shows past the last.
+  const settings = `type == 'XCUIElementTypeButton' AND label == 'Settings'`;
+  while (!(await find(settings, 2000).catch(() => null))) await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
+  await tap(settings);
   await tap(`label CONTAINS 'Security'`);
   await find(`label == 'Show notes outside the app'`);
   const before = snapshot();

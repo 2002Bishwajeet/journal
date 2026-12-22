@@ -116,6 +116,11 @@ describe('the passphrase key (a Linux without a keychain)', () => {
 });
 
 describe('notesVisibleOutsideApp and the app lock', () => {
+    // The purge goes to the native bridge, which only the iOS app has yet (#1097).
+    beforeEach(() => {
+        window.__JOURNAL_NATIVE__ = { platform: 'ios', plugins: ['journal-bridge'] };
+    });
+
     it('turning the lock on hides the notes and purges once', async () => {
         answers.set_app_lock = null;
         await expect(setAppLock(true)).resolves.toBe('done');
