@@ -102,6 +102,8 @@ await step('photo', async () => {
     await tap(`type == 'XCUIElementTypeButton' AND label == 'Continue'`, 90_000);
   };
   await start().catch(start);
+  // It asks to send notifications, though not always.
+  await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Don'`, 20_000).catch(() => {});
   await tap(`type == 'XCUIElementTypeImage' AND label BEGINSWITH 'Photo'`, 60_000);
   await tap(`label == 'Share'`);
   await shareToJournal();
