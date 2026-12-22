@@ -10,7 +10,7 @@ import { MAIN_FOLDER_ID } from '../homebase/config';
 import { REQUEUE_THUMBNAIL_FAILURE_UPLOADS_SQL, SYNC_ERRORS_ACTIVE_INDEX_SQL } from './syncErrorsSchema';
 
 // Bump whenever a new statement is added to runMigrations().
-export const SCHEMA_VERSION = '13';
+export const SCHEMA_VERSION = '14';
 
 // pg_trgm and its GIN indexes. Run on demand by ensureTrigramSearch() in
 // pglite.ts, not at boot (loading the extension costs ~1–2s). The title index is
@@ -530,4 +530,18 @@ async function runMigrations(database: PGliteInterface): Promise<void> {
   } catch (error) {
     console.warn('[DB Migration] Could not create document_snapshots table:', error);
   }
+
+  // Saved searches (#1645). `modified` is ms since epoch; a deleted row waits for its remote delete.
+  await database.exec(`
+    CREATE TABLE IF NOT EXISTS saved_searches (
+      id UUID PRIMARY KEY,
+      name TEXT NOT NULL,
+      query TEXT NOT NULL,
+      modified BIGINT NOT NULL,
+      deleted BOOLEAN NOT NULL DEFAULT FALSE,
+      pending BOOLEAN NOT NULL DEFAULT TRUE,
+      file_id TEXT,
+      version_tag TEXT
+    );
+  `);
 }

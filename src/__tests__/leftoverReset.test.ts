@@ -74,7 +74,7 @@ describe('countUnsyncedChanges', () => {
 });
 
 describe('leftoverPushFailed', () => {
-    const pending = (total: number, failed = 0) => ({ notes: total, folders: 0, images: 0, total, failed });
+    const pending = (total: number, failed = 0) => ({ notes: total, folders: 0, images: 0, savedSearches: 0, total, failed });
     const result = (errors: string[] = [], failed = false): SyncResult => ({
         pulled: { folders: 0, notes: 0 },
         pushed: { folders: 0, notes: 0 },

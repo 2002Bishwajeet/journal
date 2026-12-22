@@ -21,7 +21,7 @@ vi.mock('@/hooks/useSyncService', () => ({
     useSyncService: () => ({
         syncStatus: 'idle',
         lastSyncedAt: new Date(),
-        pendingCount: { notes: pending.total, folders: 0, images: 0, total: pending.total, failed: pending.failed },
+        pendingCount: { notes: pending.total, folders: 0, images: 0, savedSearches: 0, total: pending.total, failed: pending.failed },
         sync,
     }),
 }));

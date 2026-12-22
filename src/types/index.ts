@@ -146,6 +146,13 @@ export interface CollaborationInviteContent {
     sharedAt: string;
 }
 
+/** A named search; `query` is in the search dialog's syntax, as typed (#1645). */
+export interface SavedSearch {
+    id: string;
+    name: string;
+    query: string;
+}
+
 // Sync tracking for local ↔ remote mapping
 export interface SyncRecord {
     localId: string;

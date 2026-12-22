@@ -82,7 +82,7 @@ function errorOf(row: ErrorColumns): PendingItemError | null {
 }
 
 /**
- * Everything the sync badge counts, with the story behind each item: notes and
+ * Everything the sync badge counts except saved searches, with the story behind each item: notes and
  * folders with a pending change or delete (sync_records), and images still
  * waiting to upload (pending_image_uploads), each joined to its newest
  * unresolved sync_errors row. Notes and folders first, newest failures on top.

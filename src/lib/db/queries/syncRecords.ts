@@ -234,12 +234,12 @@ export async function deleteSyncRecord(localId: string): Promise<void> {
 
 /**
  * Count the sync items for UI display: changes a sync will still send (notes,
- * folders, images), and `failed` ones it has stopped retrying (a permanent
+ * folders, images, saved searches), and `failed` ones it has stopped retrying (a permanent
  * error or an image given up on) until the user retries or discards them (#874).
  */
-export async function getPendingSyncCount(): Promise<{ notes: number; folders: number; images: number; failed: number }> {
+export async function getPendingSyncCount(): Promise<{ notes: number; folders: number; images: number; savedSearches: number; failed: number }> {
     const db = await getDatabase();
-    const result = await db.query<{ notes: number; folders: number; images: number; failed: number }>(
+    const result = await db.query<{ notes: number; folders: number; images: number; savedSearches: number; failed: number }>(
         `WITH records AS (
              SELECT r.entity_type,
                     EXISTS (SELECT 1 FROM sync_errors e WHERE e.entity_id = r.local_id AND e.resolved_at IS NULL
@@ -250,16 +250,17 @@ export async function getPendingSyncCount(): Promise<{ notes: number; folders: n
          SELECT (SELECT COUNT(*)::int FROM records WHERE entity_type = 'note' AND NOT stopped) AS notes,
                 (SELECT COUNT(*)::int FROM records WHERE entity_type = 'folder' AND NOT stopped) AS folders,
                 (SELECT COUNT(*)::int FROM pending_image_uploads WHERE status NOT IN ('synced', 'failed_permanent', 'discarded')) AS images,
+                (SELECT COUNT(*)::int FROM saved_searches WHERE pending) AS "savedSearches",
                 (SELECT COUNT(*)::int FROM records WHERE stopped)
                   + (SELECT COUNT(*)::int FROM pending_image_uploads WHERE status = 'failed_permanent') AS failed`
     );
     const row = result.rows[0];
-    return { notes: row?.notes ?? 0, folders: row?.folders ?? 0, images: row?.images ?? 0, failed: row?.failed ?? 0 };
+    return { notes: row?.notes ?? 0, folders: row?.folders ?? 0, images: row?.images ?? 0, savedSearches: row?.savedSearches ?? 0, failed: row?.failed ?? 0 };
 }
 
 /**
  * Changes in `db` that no sync has sent, the ones sync stopped retrying included: notes and
- * folders not synced or without a sync record yet, and images not uploaded. Takes the
+ * folders not synced or without a sync record yet, images not uploaded, and saved searches. Takes the
  * database, as the desktop app counts the plain one an older build left (#1362).
  */
 export async function countUnsyncedChanges(db: PGliteInterface): Promise<number> {
@@ -267,7 +268,8 @@ export async function countUnsyncedChanges(db: PGliteInterface): Promise<number>
         `SELECT (SELECT COUNT(*)::int FROM sync_records WHERE entity_type IN ('note', 'folder') AND sync_status <> 'synced')
               + (SELECT COUNT(*)::int FROM search_index s WHERE NOT EXISTS (SELECT 1 FROM sync_records r WHERE r.local_id = s.doc_id))
               + (SELECT COUNT(*)::int FROM folders f WHERE NOT EXISTS (SELECT 1 FROM sync_records r WHERE r.local_id = f.id))
-              + (SELECT COUNT(*)::int FROM pending_image_uploads WHERE status NOT IN ('synced', 'discarded')) AS unsynced`
+              + (SELECT COUNT(*)::int FROM pending_image_uploads WHERE status NOT IN ('synced', 'discarded'))
+              + (SELECT COUNT(*)::int FROM saved_searches WHERE pending) AS unsynced`
     );
     return result.rows[0]?.unsynced ?? 0;
 }
@@ -303,6 +305,8 @@ export async function clearAllLocalData(): Promise<void> {
 
         -- Clear version history
         DELETE FROM document_snapshots;
+
+        DELETE FROM saved_searches;
         
         -- Clear job queue
         DELETE FROM job_queue;

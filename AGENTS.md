@@ -161,6 +161,7 @@ src/
 │   ├── useSidebarCollapse.ts
 │   ├── useStorageInfo.ts       # Settings → Data storage used
 │   ├── useSyncIndicator.ts     # Phone sync pill state (syncing/offline/error/failed, #1162)
+│   ├── useSavedSearches.ts     # Saved searches: list, create, rename, change query, delete
 │   ├── useSyncService.ts       # SyncContext consumer
 │   ├── useTabManager.ts        # Multi-tab state (max 10, persisted)
 │   ├── useTabRouting.ts        # Tabs kept in sync with the URL
@@ -197,6 +198,7 @@ src/
 │   │   ├── config.ts           # App IDs and slugs, drive, file/data types, payload keys
 │   │   ├── AgentGrantsDriveProvider.ts # Agent grants file on JOURNAL_DRIVE
 │   │   ├── FolderDriveProvider.ts
+│   │   ├── SavedSearchesDriveProvider.ts # One file per saved search on JOURNAL_DRIVE
 │   │   ├── NotesDriveProvider.ts
 │   │   ├── noteUploadMetadata.ts   # Note ACL / appData / header-content builders
 │   │   ├── noteImagePayloads.ts    # Yjs content + image payload/thumbnail builders
@@ -204,7 +206,7 @@ src/
 │   │   ├── InboxProcessor.ts   # Remote change processing
 │   │   ├── httpStatus.ts
 │   │   ├── SyncService.ts      # Pull/push orchestration
-│   │   └── sync/               # context, pull, push, merge (Yjs), imageUploads, peerNotes
+│   │   └── sync/               # context, pull, push, merge (Yjs), imageUploads, peerNotes, savedSearches
 │   ├── images/imageIngest.ts   # Downscale to 2560px, re-orient, strip EXIF before queueing
 │   ├── importexport/
 │   │   ├── ExportService.ts    # .md/.zip with YAML frontmatter and assets/ images
@@ -384,6 +386,7 @@ scripts/                        # check-precache, release-notes, check-doc-paths
 | Agent notes (connector) drive alias / type (#1543) | `a08796d3eed14a5ebf35b8af923f26a7` / `d542c8fc7cb941088205ad6b12035c96` | same |
 | Connector index file / data type, agent request file / data type | `608` / `709`, `609` / `710` | same |
 | Connector read log file / data type (#1559) | `618` / `719` | same |
+| Saved search file / data type (#1645) | `611` / `713` | same |
 | Main Folder ID | `06cf9262-4eae-4276-b0d1-8ca3cf5be6f4` | same |
 | Content Payload Key | `jrnl_txt` | same |
 | Image Payload Prefix | `jrnl_img` | same |
@@ -398,7 +401,7 @@ Older notes move after the opt-in (#1541): after each sync that worked, `src/lib
 
 Sharing a note on the ZK drive (#1542) uses Private Share, not the ACL: `makeNoteCollaborative` keeps the ACL Owner, deletes a public note's public copy, and shares the file with each person through their own individual app circle (`ShareCircleProvider.personalCircle`; the server shares only with the drive's app's circles, never the owner's, so a chosen circle just names its members): editors Read and Write, viewers Read (js-lib `shareFiles`), then seals that circle's key to the person's private drive (`sealCircleKeyToMembers`; someone who hasn't opted in is named in a toast and gets it when the owner shares again) and withdraws every other share of the file; revoking withdraws them all. A share row only narrows what the person's other circles grant, so the provider first enrolls them in Journal's private drive circles (`jrnl-zk-edit` Read and Write, `jrnl-zk-view` Read), and taken out once no note of the owner's names them. A member reads and patches the note over peer on the owner's private drive, picked by the sync record's `zk_drive`: the key header opens with the circle key sealed to them, and the patch keeps the file key (`patchFile` `throughShare`). An opened key header (a peer websocket notification carries one) is never stored (`serializeKeyHeader`). `pullOwnerNow` queries the owner's private drive too when both have private notes (this device holds the key, and the owner's drive public key says `selectiveShare`; a 403 on either drive means nothing shared there), and `usePeerNoteWebsocket` subscribes to the drive the note is on. A note shared before opting in keeps the ACL model until #1541 moves it. Nothing is re-keyed when someone is removed: the server refuses their reads from then on, and the Share dialog says removing someone doesn't take back what they already opened.
 
-## Database Schema (PGlite — 11 Tables)
+## Database Schema (PGlite — 12 Tables)
 
 Defined in `src/lib/db/schema.ts`: base tables in `initializeSchema()`, later columns and tables in `runMigrations()`. A data dir migrated from PGlite 0.4 also has the empty marker table `pglite_legacy_migrated` (see PGlite Version Migration).
 
@@ -438,6 +441,10 @@ Defined in `src/lib/db/schema.ts`: base tables in `initializeSchema()`, later co
 
 ### `app_state` — Session persistence (key-value)
 - `key` TEXT PK, `value` JSONB, `updated_at` TIMESTAMPTZ
+
+### `saved_searches` — Named searches (#1645)
+- `id` UUID PK, `name` TEXT, `query` TEXT (the search dialog's syntax, as typed), `modified` BIGINT (ms), `deleted` BOOLEAN, `pending` BOOLEAN, `file_id` TEXT, `version_tag` TEXT
+- `pending` rows go up on the next sync; a `deleted` row stays, hidden, until its file is deleted
 
 ### `document_snapshots` — Version history (this device only, never synced)
 - `id` SERIAL PK, `doc_id` UUID, `state_blob` BYTEA, `state_vector` BYTEA, `preview` TEXT, `word_count` INT, `created_at` TIMESTAMPTZ
@@ -681,7 +688,8 @@ Editor (Yjs) ←→ PGliteProvider ←→ DocumentBroadcast ←→ SyncService �
 3. Merge Yjs documents for conflicts (CRDT)
 4. Push local pending changes (folders sequential, notes parallel ×5)
 5. Process pending image uploads (exponential backoff)
-6. Update sync status in UI
+6. Pull and push saved searches (`sync/savedSearches.ts`): all their files are listed each time, the newer `modified` wins, a delete always wins, and a failure never fails the sync
+7. Update sync status in UI
 
 ### DocumentBroadcast API
 

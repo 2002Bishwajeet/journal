@@ -96,6 +96,10 @@ export const WELCOME_SEEDED_FILE_TYPE = 617;
 export const WELCOME_SEEDED_DATA_TYPE = 718;
 export const WELCOME_SEEDED_UNIQUE_ID = '5b0e3a1c-8d27-4f6a-9c41-2e7d6b8f0a53'; // fixed: one marker per identity
 
+// Saved searches (#1645): one encrypted file each, its uniqueId the search's id
+export const SAVED_SEARCH_FILE_TYPE = 611;
+export const SAVED_SEARCH_DATA_TYPE = 713;
+
 export const JOURNAL_DRIVE: TargetDrive = {
     alias: 'd5f411fa83fd4854a3bd7e974cc9bca9',
     type: '30743710039d4b97bbd352f343d1c9df',
