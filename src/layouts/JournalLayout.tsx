@@ -568,9 +568,7 @@ export default function JournalLayout() {
         isOpen={showSearch}
         initialQuery={searchSeed}
         savedQueries={savedSearches.map((s) => s.query)}
-        onSaveSearch={canEdit ? (query) => {
-          createSearch(query, query).catch(() => toast.error("Couldn't save search"));
-        } : undefined}
+        onSaveSearch={canEdit ? (query) => createSearch(query, query) : undefined}
         onClose={() => {
           setShowSearch(false);
           setSearchSeed("");
