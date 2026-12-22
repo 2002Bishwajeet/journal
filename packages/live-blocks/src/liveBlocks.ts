@@ -183,8 +183,9 @@ export interface FrameTheme {
 export function frameRootStyle(theme: FrameTheme): string {
   const tokens = FRAME_TOKENS.map((name) => `${name}:${theme.tokens[name]};`).join('');
   // The font is also a variable, for a react block's `font-sans` (#427), and its shadows
-  // are softer in the dark theme (#559).
-  return `:root{${tokens}--font-sans:${theme.fontFamily};--shadow-strength:${theme.colorScheme === 'dark' ? 0.6 : 1};color-scheme:${theme.colorScheme}}`;
+  // are softer in the dark theme (#559). The colour scheme is the host's: a block that
+  // could change it would get an opaque white frame in WebKit (#1527).
+  return `:root{${tokens}--font-sans:${theme.fontFamily};--shadow-strength:${theme.colorScheme === 'dark' ? 0.6 : 1};color-scheme:${theme.colorScheme}!important}`;
 }
 
 /**
@@ -316,16 +317,13 @@ const MERMAID_STYLE =
 // its labels as svg text, which mermaid measures the way it draws them: its HTML labels were
 // reported out of place there and spilling out of the block (#1525). Other diagrams keep HTML
 // labels, as svg text breaks a state's name mid-word and sets it off centre (#1624).
-// This runs on the app's main thread on any note's source: no two parts may match the same text, or
-// backtracking freezes the tab. So a directive's body stops at its first `}%%`.
-const FLOWCHART_SOURCE = /^(?:\s*---\n[\s\S]*?\n---)?(?:\s|%%\{(?:(?!\}%%)[\s\S])*\}%%|%%(?!\{)[^\n]*(?![^\n]))*(?:flowchart|graph)\b/;
 const mermaidScript = (source: string) =>
   '(function () {' +
   "var box = document.getElementById('journal-mermaid'), style = document.getElementById('journal-mermaid-look');" +
   'var drawing = Promise.resolve(), drawn = 0;' +
   // The page reports no height while it is the placeholder, so a reloaded block keeps its box until the drawing (or the error) is there.
   "document.documentElement.setAttribute('data-journal-pending', '');" +
-  `var htmlLabels = !${FLOWCHART_SOURCE.test(source)} || !/AppleWebKit/.test(navigator.userAgent) || /Chrom/.test(navigator.userAgent);` +
+  'var webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrom/.test(navigator.userAgent);' +
   'function draw() {' +
   'var look = journal.look;' +
   'if (!look) return;' +
@@ -334,6 +332,7 @@ const mermaidScript = (source: string) =>
   "var id = 'mermaid-' + ++drawn, themeVariables = JSON.parse(look.themeVariables);" +
   'try {' +
   "await document.fonts.load('14px ' + themeVariables.fontFamily);" +
+  `var htmlLabels = !webkit || !/^flowchart/.test((await mermaid.parse(${JSON.stringify(source)})).diagramType);` +
   `mermaid.initialize(Object.assign(${JSON.stringify({ startOnLoad: false, securityLevel: 'strict', look: 'classic', theme: 'base' })}, { themeVariables: themeVariables, htmlLabels: htmlLabels }));` +
   `box.innerHTML = (await mermaid.render(id, ${JSON.stringify(source)})).svg;` +
   '} catch (error) {' +

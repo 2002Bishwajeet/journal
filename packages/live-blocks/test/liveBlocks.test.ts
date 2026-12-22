@@ -29,14 +29,14 @@ describe('mermaidBlockDocument (#946)', () => {
     const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
     const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
     const FIREFOX = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0';
-    const htmlLabels = async (userAgent: string, source = 'graph TD; A-->B') => {
-      const built = page(source);
+    const htmlLabels = async (userAgent: string, diagramType = 'flowchart-v2') => {
+      const built = page('graph TD; A-->B');
       const start = built.lastIndexOf('<script>') + '<script>'.length;
       const script = built.slice(start, built.indexOf('</script>', start));
       const initialize = vi.fn();
       const element = { innerHTML: '', textContent: '', setAttribute() {}, removeAttribute() {} };
       const document = { getElementById: () => element, documentElement: element, fonts: { load: async () => [] } };
-      const mermaid = { initialize, render: async () => ({ svg: '<svg></svg>' }) };
+      const mermaid = { initialize, parse: async () => ({ diagramType }), render: async () => ({ svg: '<svg></svg>' }) };
       const run = new Function('document', 'journal', 'mermaid', 'navigator', 'addEventListener', 'dispatchEvent', 'Event', script);
       run(document, { look: { style: '', themeVariables: '{}' } }, mermaid, { userAgent }, () => {}, () => {}, class {});
       await vi.waitFor(() => expect(initialize).toHaveBeenCalled());
@@ -45,19 +45,9 @@ describe('mermaidBlockDocument (#946)', () => {
     expect(await htmlLabels(SAFARI)).toBe(false);
     expect(await htmlLabels(CHROME)).toBe(true);
     expect(await htmlLabels(FIREFOX)).toBe(true);
-    for (const flowchart of ['flowchart LR\n  A-->B', '---\ntitle: T\n---\n%%{init: {}}%%\n%% a comment\n  graph TD\n  A-->B']) {
-      expect(await htmlLabels(SAFARI, flowchart), flowchart).toBe(false);
-    }
-    for (const other of ['classDiagram\n  class A', 'stateDiagram-v2\n  [*] --> A', 'erDiagram\n  A ||--o{ B : has', '%% graph\nsequenceDiagram\n  A->>B: flowchart']) {
+    for (const other of ['classDiagram', 'stateDiagram', 'er', 'sequence']) {
       expect(await htmlLabels(SAFARI, other), other).toBe(true);
     }
-  });
-
-  it('should tell a flowchart from another diagram without backtracking over a long source (#1624)', () => {
-    const started = performance.now();
-    page(`${'%%{init: {}}%%\n'.repeat(40)}sequenceDiagram`);
-    page(`${'\n'.repeat(40_000)}sequenceDiagram`);
-    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it('should report no height until the diagram or its error is drawn, so a reloaded block keeps its box (#1611)', () => {
@@ -218,8 +208,15 @@ describe('buildSrcdoc', () => {
   });
 
   it("should declare the app's colour scheme, which is what lets the frame be transparent", () => {
-    expect(head('')).toContain('color-scheme:dark}');
-    expect(head('', { ...THEME, colorScheme: 'light' })).toContain('color-scheme:light}');
+    expect(head('')).toContain('color-scheme:dark!important}');
+    expect(head('', { ...THEME, colorScheme: 'light' })).toContain('color-scheme:light!important}');
+  });
+
+  it("should keep the frame's color scheme over a block's own, in light and dark (#1527)", () => {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      const srcdoc = head('<style>:root{color-scheme:light dark}</style>', { ...THEME, colorScheme });
+      expect(srcdoc).toMatch(new RegExp(`<style>:root\\{[^}]*;color-scheme:${colorScheme}!important\\}`));
+    }
   });
 
   it("should make the page transparent, in the note's text colour, font and line height", () => {

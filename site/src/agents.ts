@@ -38,6 +38,10 @@ export function startInstallCard(root: ParentNode): void {
       // A click to open a new tab or window keeps the plain link.
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      if (link.hasAttribute('aria-busy')) return;
+      const label = link.textContent;
+      link.setAttribute('aria-busy', 'true');
+      link.textContent = 'Preparing download…';
       let url = link.href;
       try {
         const res = await fetch(RELEASES_API);
@@ -45,6 +49,9 @@ export function startInstallCard(root: ParentNode): void {
       } catch {
         // Offline or rate-limited: the releases page still has the file.
       }
+      // A download leaves the page where it is, so the button goes back to how it was.
+      link.removeAttribute('aria-busy');
+      link.textContent = label;
       location.assign(url);
     });
   });

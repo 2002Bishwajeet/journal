@@ -188,6 +188,39 @@ describe('the Claude Desktop extension (#1457)', () => {
         expect(panel.querySelector('details.alt-setup #install-desktop-login')).not.toBeNull();
     });
 
+    it('says what to do when the sign-in page does not show, and where to fix a mistyped address (#1470)', () => {
+        const steps = $$('#local-desktop > ol.cmds > li').map((li) => li.textContent!.replace(/\s+/g, ' '));
+        expect(steps[1]).toContain('click Save');
+        expect(steps[1]).toContain('Claude → Settings → Extensions → Journal → Homebase address');
+        expect(steps[2]).toContain('A sign-in page opens in your browser. Approve Journal MCP there.');
+        expect(steps[2]).toContain('If you don’t see it, ask Claude: “Connect Journal”.');
+    });
+
+    it('shows the download button busy while it looks up the release, ignores a second click, then restores it (#1470)', async () => {
+        const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+        let fail: (err: Error) => void = () => {};
+        const fetch = vi.fn(() => new Promise<Response>((_resolve, reject) => (fail = reject)));
+        vi.stubGlobal('fetch', fetch);
+        startInstallCard(document);
+        const link = $<HTMLAnchorElement>('a[data-mcpb]');
+
+        link.click();
+        expect(link.getAttribute('aria-busy')).toBe('true');
+        expect(link.textContent).toBe('Preparing download…');
+        const second = new MouseEvent('click', { bubbles: true, cancelable: true });
+        link.dispatchEvent(second);
+        expect(second.defaultPrevented).toBe(true);
+        expect(fetch).toHaveBeenCalledTimes(1);
+
+        fail(new Error('offline'));
+        await vi.waitFor(() => expect(assign).toHaveBeenCalledWith(link.href));
+        expect(assign).toHaveBeenCalledTimes(1);
+        expect(link.hasAttribute('aria-busy')).toBe(false);
+        expect(link.textContent).toBe('Download for Claude Desktop');
+        vi.unstubAllGlobals();
+        assign.mockRestore();
+    });
+
     it('finds the newest published MCP release with a .mcpb', () => {
         expect(latestMcpbUrl(RELEASES)).toBe('https://github.com/dl/mcp-v1.14.0/journal-mcp-1.14.0.mcpb');
         expect(latestMcpbUrl([release('v2.80.0', ['x.dmg'])])).toBeNull();

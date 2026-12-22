@@ -64,6 +64,7 @@ async function main(): Promise<void> {
         ? firstRunDeps(identity, {
               loadCredentials,
               login: async (id, onAuthUrl) => (await import('./login')).login(id, { onAuthUrl }),
+              openBrowser: async (url) => (await import('./login')).openBrowser(url),
               createDriveDeps,
           })
         : createDriveDeps(creds!);
