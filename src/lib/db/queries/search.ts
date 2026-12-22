@@ -181,6 +181,13 @@ async function listFiltered(db: Db, visible: string, filters?: SearchFilters): P
     return result.rows.map((row) => ({ docId: row.doc_id, title: row.title, metadata: row.metadata, score: 0, preview: row.preview }));
 }
 
+/** The same notes for the note list's live query (#1646), without the limit of 50. */
+export function filteredNotesQuery(filters?: SearchFilters): { sql: string; params: unknown[] } {
+    const params: unknown[] = [];
+    const matching = `SELECT s.doc_id FROM search_index s WHERE ${ACTIVE_NOTES_FILTER}${filterSql(filters, params)}`;
+    return { sql: `${NOTE_LIST_SELECT} WHERE doc_id IN (${matching}) ${MODIFIED_DESC}`, params };
+}
+
 /** The full-text query as tsquery text; '' when there is none (only stop words, or symbols). */
 async function fullTextQuery(db: Db, plan: SearchPlan): Promise<string> {
     if (plan.kind === 'symbols') return '';

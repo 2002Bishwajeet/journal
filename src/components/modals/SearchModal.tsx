@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { HighlightedText } from "@/components/ui/HighlightedText";
 import { Kbd } from "@/components/ui/kbd";
-import { Search, FileText, Loader2, Sparkles, Type, Tag, FileSearch, Wand2, Clock, X, Folder, Pin, Calendar } from "lucide-react";
+import { Search, FileText, Loader2, Sparkles, Type, Tag, FileSearch, Wand2, Clock, X, Folder, Pin, Calendar, Bookmark } from "lucide-react";
 import { cn, formatRelativeTime } from "@/lib/utils";
 import { COLLABORATIVE_FOLDER_ID } from "@/lib/homebase/config";
 import type { AdvancedSearchResult, DocumentMetadata } from "@/types";
@@ -27,6 +27,9 @@ interface SearchModalProps {
   onSelectNote: (docId: string, find?: string) => void;
   /** The query the search opens with (journal://search?q=). */
   initialQuery?: string;
+  /** Saves the query for the sidebar (#1646); not set when read-only. */
+  onSaveSearch?: (query: string) => void;
+  savedQueries?: string[];
 }
 
 // Icon component for match type
@@ -300,6 +303,8 @@ export default function SearchModal({
   onClose,
   onSelectNote,
   initialQuery,
+  onSaveSearch,
+  savedQueries = [],
 }: SearchModalProps) {
   const {
     query,
@@ -336,6 +341,16 @@ export default function SearchModal({
     else sections.push({ section: entry.section, start: index, items: [entry] });
   });
 
+  const queryToSave = query.trim();
+  const canSave = !!onSaveSearch && !!queryToSave;
+  const isSaved = canSave && savedQueries.includes(queryToSave);
+  const saveProps = {
+    type: "button",
+    "aria-disabled": isSaved,
+    ...keepInputFocus(() => { if (!isSaved) onSaveSearch?.(queryToSave); }),
+  } as const;
+  const saveLabel = <><Bookmark className={cn("h-3.5 w-3.5", isSaved && "fill-current")} aria-hidden="true" />{isSaved ? "Saved" : "Save search"}</>;
+
   // Portalled to body so the page behind can be made inert without disabling the dialog.
   return createPortal(
     <div
@@ -358,7 +373,7 @@ export default function SearchModal({
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleDialogKeyDown}
       >
-        <div role="status" aria-live="polite" className="sr-only">{status}</div>
+        <div role="status" aria-live="polite" className="sr-only">{[status, isSaved && "Search saved"].filter(Boolean).join(". ")}</div>
         {/* Search input - Large and clean */}
         <div className="flex items-center gap-3 px-4 py-4 border-b border-border shrink-0">
           {isLoading ? (
@@ -403,6 +418,13 @@ export default function SearchModal({
         {/* The query's filters as chips (#1230), then on a phone the buttons that add one: one row, scrolled sideways. */}
         {(chips.length > 0 || !palette) && (
           <div className="flex items-center gap-1.5 px-3 py-1 pointer-coarse:py-0.5 border-b border-border shrink-0 overflow-x-auto overscroll-x-contain scrollbar-hide">
+            {!palette && canSave && (
+              <button {...saveProps} className="group flex items-center h-11 shrink-0 touch-manipulation">
+                <span className="flex items-center gap-1.5 h-8 px-3 rounded-full border border-border text-xs font-medium text-foreground whitespace-nowrap">
+                  {saveLabel}
+                </span>
+              </button>
+            )}
             {chips.map((chip) => (
               <button
                 key={`${chip.token.start}:${chip.label}`}
@@ -523,7 +545,12 @@ export default function SearchModal({
                 select
               </span>
             </div>
-            <div>
+            <div className="flex items-center gap-4">
+              {canSave && (
+                <button {...saveProps} className="flex items-center gap-1 font-medium pointer-coarse:h-11 hover:text-foreground aria-disabled:hover:text-muted-foreground touch-manipulation">
+                  {saveLabel}
+                </button>
+              )}
               <span className="opacity-70">
                 {entries.filter((e) => e.kind === 'note').length} results
               </span>

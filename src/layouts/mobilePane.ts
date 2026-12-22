@@ -1,19 +1,21 @@
 /**
  * Which single pane a phone shows for a route (tablets show the list and the
- * editor together, #832). A tag filter (`/?tag=x`)
+ * editor together, #832). A tag filter (`/?tag=x`) or a saved search (`/?search=id`)
  * has no folder but still shows the note list.
  */
 export function getMobilePane({
     folderId,
     noteId,
     tag,
+    savedSearchId,
 }: {
     folderId?: string;
     noteId?: string;
     tag?: string | null;
+    savedSearchId?: string;
 }): 'sidebar' | 'list' | 'editor' {
     if (noteId) return 'editor';
-    if (folderId || tag) return 'list';
+    if (folderId || tag || savedSearchId) return 'list';
     return 'sidebar';
 }
 

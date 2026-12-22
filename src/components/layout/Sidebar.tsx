@@ -18,6 +18,7 @@ import {
   Trash2,
   Pencil,
   Archive,
+  Bookmark,
   Users,
   RefreshCw,
 } from "lucide-react";
@@ -43,7 +44,7 @@ import { ConfirmDialog, ShareFolderDialog, SignOutConfirmDialog } from "@/compon
 import { cn } from "@/lib/utils";
 import { TrialChip } from "@/components/license/License";
 import { APP_NAME } from "@/lib/native";
-import type { Folder } from "@/types";
+import type { Folder, SavedSearch } from "@/types";
 import { PullToRefresh } from "@/components/ui/PullToRefresh";
 import { useSyncService } from "@/hooks/useSyncService";
 import type { useSharedPull } from "@/hooks/useSharedPull";
@@ -73,6 +74,11 @@ interface SidebarProps {
   onSearch: () => void;
   onSettings: () => void;
   onLogout: () => void;
+  savedSearches?: SavedSearch[];
+  selectedSearchId?: string;
+  onSelectSearch?: (id: string) => void;
+  onRenameSearch?: (id: string) => void;
+  onDeleteSearch?: (id: string) => void;
   tags?: string[];
   /** Number of notes (trashed and archived included) carrying each tag. */
   tagCounts?: Record<string, number>;
@@ -109,6 +115,11 @@ export default function Sidebar({
   trashCount,
   onSelectArchive,
   archivedCount,
+  savedSearches = [],
+  selectedSearchId,
+  onSelectSearch,
+  onRenameSearch,
+  onDeleteSearch,
   tags,
   tagCounts,
   selectedTag,
@@ -129,6 +140,8 @@ export default function Sidebar({
   const [folderToDelete, setFolderToDelete] = useState<string | null>(null);
   const [shareFolderId, setShareFolderId] = useState<string | null>(null);
   const [tagToDelete, setTagToDelete] = useState<string | null>(null);
+  const [searchToDelete, setSearchToDelete] = useState<string | null>(null);
+  const selectedSearch = savedSearches.find((s) => s.id === selectedSearchId);
   const tagToDeleteCount = tagToDelete ? tagCounts?.[tagToDelete] ?? 0 : 0;
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const { sync, pendingCount } = useSyncService();
@@ -605,6 +618,68 @@ export default function Sidebar({
             </nav>
           </div>
 
+          {!isCollapsed && savedSearches.length > 0 && (
+            <>
+              <Separator className="my-2" />
+              <div className="px-2 py-2">
+                <div className="flex items-center justify-between px-2 mb-1">
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 min-w-0 flex-1 text-xs font-medium text-muted-foreground uppercase tracking-wide pointer-coarse:min-h-11"
+                    aria-expanded={!collapsed.searches}
+                    aria-controls="sidebar-searches"
+                    onClick={() => toggle("searches")}
+                  >
+                    <SectionChevron collapsed={collapsed.searches} />
+                    <span className="truncate">
+                      Saved searches{collapsed.searches && selectedSearch ? ` · ${selectedSearch.name}` : ""}
+                    </span>
+                  </button>
+                </div>
+                <nav
+                  id="sidebar-searches"
+                  aria-label="Saved searches"
+                  hidden={collapsed.searches}
+                  className="space-y-0.5"
+                >
+                  {savedSearches.map((search) => {
+                    const isSelected = search.id === selectedSearchId;
+                    const menuItems: ContextMenuItemConfig[] = !canEdit ? [] : [
+                      { label: "Rename search", icon: Pencil, action: () => onRenameSearch?.(search.id) },
+                      { label: "Delete search", icon: Trash2, action: () => setSearchToDelete(search.id), variant: "destructive" },
+                    ];
+                    return (
+                      <ContextMenuWrapper key={search.id} items={menuItems}>
+                        <div className="group flex w-full items-center">
+                          <Button
+                            variant={isSelected ? "secondary" : "ghost"}
+                            className={cn(
+                              "press-row min-w-0 flex-1 h-8 pointer-coarse:min-h-11 justify-start px-2 text-sm [-webkit-touch-callout:none]",
+                              isSelected && "bg-accent text-accent-foreground font-medium"
+                            )}
+                            aria-current={isSelected ? "page" : undefined}
+                            onClick={() => onSelectSearch?.(search.id)}
+                          >
+                            <Bookmark className="h-3.5 w-3.5 mr-2 text-muted-foreground" />
+                            <span className="truncate" title={search.name}>{search.name}</span>
+                          </Button>
+                          {canEdit && (
+                            // Shown on hover and focus with a mouse too: a Mac keyboard has no context menu key.
+                            <RowOptionsMenu
+                              items={menuItems}
+                              label={`Options for ${search.name}`}
+                              className="flex size-8 pointer-coarse:size-11 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+                            />
+                          )}
+                        </div>
+                      </ContextMenuWrapper>
+                    );
+                  })}
+                </nav>
+              </div>
+            </>
+          )}
+
           {!isCollapsed && tags && tags.length > 0 && (
             <>
               <Separator className="my-2" />
@@ -681,6 +756,17 @@ export default function Sidebar({
         />
 
         <ShareFolderDialog folder={folders.find((f) => f.id === shareFolderId) ?? null} onClose={() => setShareFolderId(null)} />
+
+        <ConfirmDialog
+          isOpen={!!searchToDelete}
+          onClose={() => setSearchToDelete(null)}
+          onConfirm={() => {
+            if (searchToDelete) onDeleteSearch?.(searchToDelete);
+          }}
+          title="Delete saved search?"
+          description="Only the saved search is deleted. The notes themselves are kept."
+          confirmText="Delete"
+        />
 
         <ConfirmDialog
           isOpen={!!tagToDelete}

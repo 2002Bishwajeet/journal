@@ -141,7 +141,7 @@ src/
 │   ├── useTabView.ts           # Scroll + selection of an unmounted desktop tab
 │   ├── useNoteActions.ts       # Open / trash / archive / delete actions for lists and dialogs
 │   ├── useNoteCollaboration.ts # Share a note with circles / revoke it (remote, invite, local metadata)
-│   ├── useNoteListView.ts      # Note list for the current route (folder, tag, Shared, Trash, Archive)
+│   ├── useNoteListView.ts      # Note list for the current route (folder, tag, saved search, Shared, Trash, Archive)
 │   ├── useNoteLock.ts          # Locked notes and folders (#1427): availability, Lock / Remove lock, Unlock
 │   ├── useNoteTitleMap.ts      # Live id → title map for note-link chips
 │   ├── useNotes.ts             # Note list + CRUD, pin, trash/archive, publish
@@ -162,6 +162,7 @@ src/
 │   ├── useStorageInfo.ts       # Settings → Data storage used
 │   ├── useSyncIndicator.ts     # Phone sync pill state (syncing/offline/error/failed, #1162)
 │   ├── useSavedSearches.ts     # Saved searches: list, create, rename, change query, delete
+│   ├── useSavedSearchNotes.ts  # A saved search's notes: live for filters, run on open for free text
 │   ├── useSyncService.ts       # SyncContext consumer
 │   ├── useTabManager.ts        # Multi-tab state (max 10, persisted)
 │   ├── useTabRouting.ts        # Tabs kept in sync with the URL

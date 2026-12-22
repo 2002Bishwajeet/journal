@@ -61,6 +61,7 @@ import { useMobileTabs } from "@/hooks/useMobileTabs";
 import { useDailyNote } from "@/hooks/useDailyNote";
 import { useWelcomeNote } from "@/hooks/useWelcomeNote";
 import { useTags } from "@/hooks/useTags";
+import { useSavedSearches } from "@/hooks/useSavedSearches";
 import { useSharedPull } from "@/hooks/useSharedPull";
 import { usePeerPushSubscriptions } from "@/hooks/usePeerPushSubscriptions";
 import { useSharePush } from "@/hooks/useSharePush";
@@ -183,6 +184,7 @@ export default function JournalLayout() {
   const settings = useSettingsOpener();
   const [showCreateFolder, setShowCreateFolder] = useState(false);
   const [folderToRename, setFolderToRename] = useState<string | null>(null);
+  const [searchToRename, setSearchToRename] = useState<string | null>(null);
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
   const [shareNote, setShareNote] = useState<NoteListEntry | null>(null);
   const [moveNote, setMoveNote] = useState<NoteListEntry | null>(null);
@@ -219,16 +221,21 @@ export default function JournalLayout() {
   });
 
   const selectedTag = searchParams.get("tag");
+  const searchId = searchParams.get("search");
+  const { savedSearches, isLoading: isSearchesLoading, createSearch, renameSearch, deleteSearch } = useSavedSearches();
+  const savedSearch = savedSearches.find((s) => s.id === searchId);
   const {
     notes: listNotes,
     isLoading: isListLoading,
     isManagementView,
     counts,
-  } = useNoteListView({ folderId, selectedTag });
+    refreshSearch,
+  } = useNoteListView({ folderId, selectedTag, savedSearch, folders });
   const noteActions = useNoteActions({
     folderId,
     noteId,
     selectedTag,
+    savedSearchId: savedSearch?.id,
     notes: listNotes,
     folders,
     closeTab,
@@ -302,11 +309,11 @@ export default function JournalLayout() {
   // Desktop keeps its Exit Focus button in the toolbar; narrower layouts reveal their chrome on demand (#1391).
   const focusChrome = useFocusChrome(inFocusMode && !isDesktop);
 
-  const currentViewLabel = viewLabel(folderId, selectedTag, folders);
+  const currentViewLabel = savedSearch?.name ?? viewLabel(folderId, selectedTag, folders);
   const { tags, tagCounts, deleteTag } = useTags();
   const sharedPull = useSharedPull();
 
-  const mobilePane = getMobilePane({ folderId, noteId, tag: selectedTag });
+  const mobilePane = getMobilePane({ folderId, noteId, tag: selectedTag, savedSearchId: savedSearch?.id });
   const isPhone = deviceType === "mobile";
   // The phone home's top is the sidebar; every other screen starts with --background (#893).
   const topSurface = isPhone && mobilePane === "sidebar" && !isNotesLoading && !isFolderLoading ? "--sidebar" : "--background";
@@ -341,7 +348,7 @@ export default function JournalLayout() {
 
   // With the app lock on, no note shows before the database opens (#1363).
   const locking = useAppLockGate();
-  const booting = isNotesLoading || isFolderLoading || locking;
+  const booting = isNotesLoading || isFolderLoading || (!!searchId && isSearchesLoading) || locking;
   // Boot timing mark (#901): the splash gave way to the app. The iOS check times a reload with
   // it on the page's own clock, as its polls can stall while Safari swaps the page.
   useEffect(() => {
@@ -381,7 +388,7 @@ export default function JournalLayout() {
           "h-full border-r bg-muted/10 transition-all duration-300 ease-in-out",
           // Desktop: Always visible
           isDesktop ? "flex static" : "hidden",
-          // Phone: Visible only at the root (no folder, tag or note)
+          // Phone: Visible only at the root (no folder, tag, saved search or note)
           isPhone &&
             mobilePane === "sidebar" &&
             "flex absolute inset-y-0 left-[env(safe-area-inset-left)] right-[env(safe-area-inset-right)] z-30 bg-background",
@@ -421,6 +428,21 @@ export default function JournalLayout() {
           onSearch={() => setShowSearch(true)}
           onSettings={settings.open}
           onLogout={logout}
+          savedSearches={savedSearches}
+          selectedSearchId={savedSearch?.id}
+          onSelectSearch={(id) => {
+            if (id === savedSearch?.id) {
+              refreshSearch();
+              // Already there: a push would make Back need two presses.
+              if (!noteId) return setSidebarRequested(false);
+            }
+            go(`/?search=${encodeURIComponent(id)}`);
+          }}
+          onRenameSearch={setSearchToRename}
+          onDeleteSearch={(id) => {
+            if (id === savedSearch?.id) go(folderId ? `/${folderId}` : "/");
+            deleteSearch(id).catch(() => toast.error("Couldn't delete search"));
+          }}
           tags={tags}
           tagCounts={tagCounts}
           selectedTag={selectedTag}
@@ -450,6 +472,7 @@ export default function JournalLayout() {
         folderId={folderId}
         noteId={noteId}
         selectedTag={selectedTag}
+        savedSearch={savedSearch}
         viewLabel={currentViewLabel}
         listNotes={listNotes}
         isListLoading={isListLoading}
@@ -544,6 +567,10 @@ export default function JournalLayout() {
       <SearchModal
         isOpen={showSearch}
         initialQuery={searchSeed}
+        savedQueries={savedSearches.map((s) => s.query)}
+        onSaveSearch={canEdit ? (query) => {
+          createSearch(query, query).catch(() => toast.error("Couldn't save search"));
+        } : undefined}
         onClose={() => {
           setShowSearch(false);
           setSearchSeed("");
@@ -578,6 +605,18 @@ export default function JournalLayout() {
         onCreate={(name) => {
           if (folderToRename) renameFolder({ id: folderToRename, name });
           setFolderToRename(null);
+        }}
+      />
+
+      <CreateFolderModal
+        key={`search:${searchToRename ?? "none"}`}
+        kind="Saved Search"
+        isOpen={!!searchToRename}
+        initialName={savedSearches.find((s) => s.id === searchToRename)?.name ?? ""}
+        onClose={() => setSearchToRename(null)}
+        onCreate={(name) => {
+          if (searchToRename) renameSearch(searchToRename, name).catch(() => toast.error("Couldn't rename search"));
+          setSearchToRename(null);
         }}
       />
 

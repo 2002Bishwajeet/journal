@@ -16,6 +16,8 @@ interface CreateFolderModalProps {
   onCreate: (name: string) => void;
   /** Rename mode: pre-fills the name. Pass a `key` so it resets per folder. */
   initialName?: string;
+  /** What rename mode names; a saved search uses the same dialog (#1646). */
+  kind?: "Folder" | "Saved Search";
 }
 
 export default function CreateFolderModal({
@@ -23,6 +25,7 @@ export default function CreateFolderModal({
   onClose,
   onCreate,
   initialName,
+  kind = "Folder",
 }: CreateFolderModalProps) {
   const isRename = initialName !== undefined;
   const [name, setName] = useState(initialName ?? "");
@@ -40,9 +43,9 @@ export default function CreateFolderModal({
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-106.25">
         <DialogHeader>
-          <DialogTitle>{isRename ? "Rename Folder" : "Create New Folder"}</DialogTitle>
+          <DialogTitle>{isRename ? `Rename ${kind}` : "Create New Folder"}</DialogTitle>
           <DialogDescription>
-            {isRename ? "Enter a new name for this folder." : "Enter a name for your new folder."}
+            {isRename ? `Enter a new name for this ${kind.toLowerCase()}.` : "Enter a name for your new folder."}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit}>
@@ -51,7 +54,8 @@ export default function CreateFolderModal({
               id="name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Folder Name"
+              placeholder={`${kind} Name`}
+              aria-label={`${kind} name`}
               autoFocus
               className="col-span-3"
             />

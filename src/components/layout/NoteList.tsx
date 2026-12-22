@@ -71,6 +71,8 @@ interface NoteListProps {
   viewKey?: string;
   /** Phone and tablet: the large title (#830), Back handler and trailing slot that replace the pane's own header. */
   title?: string;
+  /** Desktop: the header's text instead of "Notes" (a saved search's query, #1646). */
+  heading?: string;
   /** Phone and tablet: what an empty list shows instead of "No notes yet" (#830). */
   emptyState?: ReactNode;
   onBack?: () => void;
@@ -99,6 +101,7 @@ export default function NoteList({
   className = "",
   viewKey,
   title,
+  heading,
   emptyState,
   onBack,
   backLabel = "Back to notes",
@@ -278,7 +281,7 @@ export default function NoteList({
             <BarTitle show={largeTitle.collapsed}>{title}</BarTitle>
           </>
         ) : (
-          <span className="text-sm font-medium text-foreground">Notes</span>
+          <span className="min-w-0 truncate text-sm font-medium text-foreground" title={heading}>{heading ?? "Notes"}</span>
         )}
         <div className="flex items-center gap-1 shrink-0 ml-auto">
           <DropdownMenu>

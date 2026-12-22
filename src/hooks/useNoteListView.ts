@@ -7,17 +7,21 @@ import {
     useArchivedNotes,
 } from '@/hooks/useNotes';
 import { useNotesByTag } from '@/hooks/useTags';
+import { useSavedSearchNotes } from '@/hooks/useSavedSearchNotes';
+import type { SavedSearch } from '@/types';
 
 interface UseNoteListViewOptions {
     folderId: string | undefined;
     selectedTag: string | null;
+    savedSearch?: SavedSearch;
+    folders: ReadonlyArray<{ id: string; name: string }>;
 }
 
 /**
- * The note list for the current route: a tag filter, Shared, Trash, Archive or
+ * The note list for the current route: a saved search, a tag filter, Shared, Trash, Archive or
  * a folder, with its loading flag and the sidebar badge counts.
  */
-export function useNoteListView({ folderId, selectedTag }: UseNoteListViewOptions) {
+export function useNoteListView({ folderId, selectedTag, savedSearch, folders }: UseNoteListViewOptions) {
     // Trash/Archive are read-only management lists — their notes can't be opened
     // in the editor, so on desktop the list takes the full width and the editor
     // panel is hidden (otherwise the list is crammed into the 256px note column
@@ -37,13 +41,15 @@ export function useNoteListView({ folderId, selectedTag }: UseNoteListViewOption
     const { data: archivedNotes = [], isLoading: isArchivedLoading } =
         useArchivedNotes(folderId === PSEUDO_FOLDERS.archive);
     const { data: tagFilteredNotes } = useNotesByTag(selectedTag);
+    const { refresh: refreshSearch, ...searchList } = useSavedSearchNotes(savedSearch, folders);
 
     if (folderId === PSEUDO_FOLDERS.trash) {
-        return { notes: trashedNotes, isLoading: isTrashLoading, isManagementView, counts };
+        return { notes: trashedNotes, isLoading: isTrashLoading, isManagementView, counts, refreshSearch };
     }
     if (folderId === PSEUDO_FOLDERS.archive) {
-        return { notes: archivedNotes, isLoading: isArchivedLoading, isManagementView, counts };
+        return { notes: archivedNotes, isLoading: isArchivedLoading, isManagementView, counts, refreshSearch };
     }
+    if (savedSearch) return { ...searchList, isManagementView, counts, refreshSearch };
 
     const notesToShow = selectedTag
         ? (tagFilteredNotes ?? [])
@@ -53,5 +59,5 @@ export function useNoteListView({ folderId, selectedTag }: UseNoteListViewOption
     const isNotesToShowLoading =
         folderId === PSEUDO_FOLDERS.shared ? isCollaborativeLoading : isFilteredNotesLoading;
 
-    return { notes: notesToShow, isLoading: isNotesToShowLoading, isManagementView, counts };
+    return { notes: notesToShow, isLoading: isNotesToShowLoading, isManagementView, counts, refreshSearch };
 }
