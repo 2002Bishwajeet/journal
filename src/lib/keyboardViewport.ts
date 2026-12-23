@@ -1,6 +1,25 @@
 import { getCaretScrollDelta, getLayoutOffsetTop } from '@/lib/editor/keyboardOffset';
 
 /**
+ * Runs `update` now and whenever the viewport moves. The window counts too: Safari can give
+ * `innerHeight` back after undoing its page scroll with no visual viewport event (#1665).
+ */
+function followViewport(vv: VisualViewport, update: () => void): () => void {
+    update();
+    const targets = [vv, window];
+    for (const target of targets) {
+        target.addEventListener('resize', update);
+        target.addEventListener('scroll', update);
+    }
+    return () => {
+        for (const target of targets) {
+            target.removeEventListener('resize', update);
+            target.removeEventListener('scroll', update);
+        }
+    };
+}
+
+/**
  * Ref callback for a fixed, centred box (DialogContent). iOS Safari shrinks only the visual
  * viewport for the software keyboard, so `dvh` and fixed layouts ignore it. While the keyboard
  * is up this sets `--dialog-top` (the centre of what is left on screen) and `--dialog-max-h`
@@ -17,13 +36,7 @@ export function followKeyboard(el: HTMLElement | null): (() => void) | undefined
         el.style.setProperty('--dialog-top', up ? `${top + vv.height / 2}px` : '');
         el.style.setProperty('--dialog-max-h', up ? `${vv.height}px` : '');
     };
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => {
-        vv.removeEventListener('resize', update);
-        vv.removeEventListener('scroll', update);
-    };
+    return followViewport(vv, update);
 }
 
 /**
@@ -44,13 +57,7 @@ export function followKeyboardBottom(el: HTMLElement | null): (() => void) | und
         el.style.setProperty('--sheet-bottom', follow ? `${Math.max(0, window.innerHeight - top - vv.height)}px` : '');
         el.style.setProperty('--sheet-h', follow ? `${vv.height}px` : '');
     };
-    update();
-    vv.addEventListener('resize', update);
-    vv.addEventListener('scroll', update);
-    return () => {
-        vv.removeEventListener('resize', update);
-        vv.removeEventListener('scroll', update);
-    };
+    return followViewport(vv, update);
 }
 
 /**
