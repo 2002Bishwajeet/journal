@@ -15,6 +15,7 @@ class Scope {
   stopped = false;
   channels: BroadcastChannel[] = [];
   connections: IDBDatabase[] = [];
+  timers: NodeJS.Timeout[] = [];
   /** Null for a page, whose events are the window's. */
   readonly messages: { listeners: Listener[]; post(data: unknown): void } | null;
 
@@ -24,8 +25,11 @@ class Scope {
 
   end() {
     this.stopped = true;
-    this.channels.forEach((channel) => channel.close());
+    // Any of these would keep its engine, about 250 MB, in memory.
+    this.channels.splice(0).forEach((channel) => channel.close());
     this.connections.forEach((connection) => connection.close());
+    this.timers.forEach(clearTimeout);
+    this.messages?.listeners.splice(0);
     locks.releaseAll(this);
   }
 }
@@ -115,7 +119,7 @@ IDBFactory.prototype.open = function (...args) {
 // the whole index for each step: this one goes over the index once.
 IDBIndex.prototype.openKeyCursor = function () {
   const { records } = (this as unknown as { _rawIndex: { records: { values(): Iterable<{ key: IDBValidKey; value: IDBValidKey }> } } })._rawIndex;
-  const cursor = { result: null as object | null, onsuccess: (_event: object) => {} };
+  const cursor = { result: null as object | null, onsuccess: null as unknown as (event: object) => void };
   this.count().onsuccess = () => {
     for (const { key, value } of records.values()) {
       cursor.result = { key, primaryKey: value, continue() {} };
@@ -185,6 +189,7 @@ export class FakeWorker extends EventTarget {
 
 export let locks = new FakeLocks();
 const RealBroadcastChannel = globalThis.BroadcastChannel;
+const realSetTimeout = globalThis.setTimeout;
 let page = new EventTarget();
 /** This device's localStorage, which outlives a launch. */
 export const storage = new Map<string, string>();
@@ -202,7 +207,7 @@ export const inNativeApp = (platform: string) =>
 /** A device with nothing on it. */
 export function resetDevice() {
   closeTabs();
-  indexedDB = new IDBFactory();
+  globalThis.indexedDB = new IDBFactory();
   storage.clear();
   workerLog.length = 0;
   locks = new FakeLocks();
@@ -211,6 +216,11 @@ export function resetDevice() {
   page = new EventTarget();
   vi.stubGlobal('Worker', FakeWorker);
   vi.stubGlobal('navigator', { locks });
+  vi.stubGlobal('setTimeout', (...args: Parameters<typeof setTimeout>) => {
+    const timer = realSetTimeout(...args);
+    scopes.getStore()?.timers.push(timer);
+    return timer;
+  });
   vi.stubGlobal('postMessage', (data: unknown) => scopes.getStore()?.messages?.post(data));
   vi.stubGlobal('addEventListener', (type: string, listener: Listener, options?: { once?: boolean }) => {
     const listeners = scopes.getStore()?.messages?.listeners;

@@ -47,11 +47,11 @@ async function rowsOfPg18(key?: CryptoKey) {
   return rows;
 }
 /** One launch of the app, from the page load until it is closed. */
-async function launch<T>(use: (db: PGliteInterface, tab: Awaited<ReturnType<typeof openTab>>) => Promise<T>): Promise<T> {
+async function launch<T>(during: (db: PGliteInterface, tab: Awaited<ReturnType<typeof openTab>>) => Promise<T>): Promise<T> {
   const tab = await openTab();
   try {
     const db = await tab.getDatabase();
-    const result = await use(db, tab);
+    const result = await during(db, tab);
     await tab.flushToIndexedDb();
     return result;
   } finally {
@@ -107,7 +107,7 @@ describe('moving a PostgreSQL 18 database', () => {
     expect(started('journal-dump old engine')).toBe(1);
   }, 120_000);
 
-  it('never has the old and the new engine in memory together', async () => {
+  it('the old and the new engine are never in memory together', async () => {
     await seedPg18();
     await launch(async () => {
       expect(workerLog).toEqual([
