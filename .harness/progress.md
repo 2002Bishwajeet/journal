@@ -1,22 +1,22 @@
 # #1106 App Intents: state
 
-Done: the Swift code and its tests (branch of the same name in the private `native/` repo, main merged), the
-target script, the release and Simulator workflows, Siri names, docs, release note, and `e2e/ios/intents-check.ts`.
-Lint, `npm run build` (with `native/` and with it moved aside) and `.harness/verify.sh` pass.
+Done: the Swift code and its tests (branch of the same name in the private `native/` repo), the target script, the
+release and Simulator workflows, Siri names, docs, release note, and `e2e/ios/intents-check.ts`. Main, with the
+widgets (#1105), is merged into both repos. Lint, `npm run build` and the related Vitest files pass.
 
-Run 51247398143 (red) had three causes, all fixed after it: a launch link to a note lost to the restored last folder
-(`useSessionPersistence.ts`, a real bug), `simctl addmedia` outlasted the Appium session (photo step), and the list of
-actions in the Shortcuts editor stayed empty (`startShortcuts` now waits for the index, `journalActions` opens it again).
-"New note" and "Add to today" without text passed there.
+Run 51256780179 (red) had these causes, all fixed after it:
+
+- `search`: a real bug. On a phone the cleanup of `?action=search` replaced the history entry the search had just pushed,
+  which closed it (`useLayoutUrlActions.ts`; the same for the collaborate dialog).
+- `with-text`: iOS has the Shortcuts action as one element, so the check found no Text slot. `fillText` taps along the line.
+- `journal` in intents-check: only because the two `with-text` notes were missing.
+- `journal` in share-check: the tap on Main came as the page appeared and was lost. `openMain` taps again.
+
+In that run "without text", the list of actions and "Open note" passed. Siri only warns.
 
 Next: a green `ios-share` job (`gh workflow run ios-safari.yml --ref <branch> -f share_only=true`). Not yet seen in the
-Simulator: the steps after the list of actions (`runAction`: the Text slot, Run Shortcut), Search notes, Open note and
-Siri's question. If the list is still empty, read `shortcuts-index.log` in the artifact: "Reindex complete" should come
-before the editor opens.
-
-The probe run 51245843805 (branch `probe/1106`, artifact `ios-share-1`) has a screenshot and the element tree
-(`probe-*.xml`) of the app page, the full action list and Siri. A run of the probe branch with
-`-f app_run=51215970482` reuses a built app (without the link fix) and takes about 20 minutes instead of 40.
+Simulator: `fillText` (the slot, the typing, the tap that ends it), Search notes on its results, and the intents after
+`widgets-check.ts`, which has to run before them: its widgets start on a day without a note.
 
 Before the journal PR merges: merge the private repo's PR first, then point the `native` gitlink at its main. Delete
 the branch `probe/1106` when the check is green. Owner: register the App ID `com.biswa.journal.intents` with the App

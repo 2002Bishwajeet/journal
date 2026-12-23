@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { APP, APP_GROUP, OUT, UDID, browser, failures, find, screenshot, simctl, step, tap } from './app.ts';
+import { APP, APP_GROUP, OUT, UDID, browser, failures, find, openMain, screenshot, simctl, step, tap } from './app.ts';
 
 const PAGE = 'http://127.0.0.1:4174/';
 const TEXT = 'Pack the blue notebook';
@@ -76,8 +76,7 @@ await step('photo', async () => {
 });
 await step('journal', async () => {
   await browser.execute('mobile: launchApp', { bundleId: APP });
-  await tap(`label BEGINSWITH 'Main'`, 120_000);
-  await find(`label CONTAINS 'Lisbon trip plan'`);
+  await openMain('Lisbon trip plan');
   await browser.waitUntil(async () => (await browser.$$(`-ios predicate string:type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note'`).length) >= 2, {
     timeout: 30_000,
     timeoutMsg: 'the text and the photo are not two notes',

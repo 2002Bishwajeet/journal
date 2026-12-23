@@ -7,3 +7,4 @@
 ### Fixed
 
 - Native apps: a link to a note that starts the app now always opens the note. Before, the app could go to the last folder instead.
+- Phones: "Search" in the menu of the app icon now keeps the search open. Before, the search closed immediately.

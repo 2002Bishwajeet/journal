@@ -1,5 +1,6 @@
-// The Appium session of the ios-share job's checks (share-check.ts, widgets-check.ts, bridge-check.ts),
-// which drive the iOS app in the Simulator and read its App Group container from the Mac.
+// The Appium session of the ios-share job's checks (share-check.ts, widgets-check.ts,
+// intents-check.ts, bridge-check.ts), which drive the iOS app in the Simulator and read its App Group
+// container from the Mac.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { remote } from 'webdriverio';
@@ -40,6 +41,16 @@ export async function find(predicate: string, timeout = 30_000) {
 export const tap = async (predicate: string, timeout?: number) => (await find(predicate, timeout)).click();
 /** Every match, also those iOS says are not visible. */
 export const all = (predicate: string) => browser.$$(`-ios predicate string:${predicate}`);
+
+/** Opens the Main folder from the list of folders and waits for `note` in it. */
+export async function openMain(note: string) {
+  const open = async () => {
+    await tap(`type == 'XCUIElementTypeButton' AND label == 'Main'`, 120_000);
+    await find(`label CONTAINS '${note}'`);
+  };
+  // A page that just came up can lose the first tap.
+  await open().catch(open);
+}
 
 const pressHome = async () => {
   await browser.execute('mobile: pressButton', { name: 'home' });

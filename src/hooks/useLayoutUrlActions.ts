@@ -49,20 +49,24 @@ export function useLayoutUrlActions({
     const handledNewNoteRef = useRef(false);
     // Same for ?action=today (journal://today, #1093): opening it navigates away.
     const handledTodayRef = useRef(false);
+    // What to open once `action` clears. On a phone it pushes a history entry of its own, and
+    // the cleanup below would replace that one, which closes it again (#1106).
+    const openRef = useRef<(() => void) | null>(null);
 
     // Handle URL action params (PWA shortcuts, permission redirects)
     useEffect(() => {
         if (!action) {
             handledNewNoteRef.current = false;
             handledTodayRef.current = false;
+            openRef.current?.();
+            openRef.current = null;
             return;
         }
 
         const handleAction = async () => {
             if (action === 'search') {
                 const query = searchParams.get('q');
-                if (query) openSearch(true, query);
-                else openSearch(true);
+                openRef.current = () => (query ? openSearch(true, query) : openSearch(true));
             // Read-only (#1176): no note, only the cleanup below.
             } else if (action === 'new' && canEdit !== false) {
                 // Cold start: wait for folders, or resolveNoteFolderId falls back to Main.
@@ -93,7 +97,7 @@ export function useLayoutUrlActions({
                     if (currentNotes.length === 0) return;
                     const note = currentNotes.find((n) => n.docId === collaborateNoteId);
                     if (note) {
-                        openCollaborate(note);
+                        openRef.current = () => openCollaborate(note);
                     }
                 }
             }

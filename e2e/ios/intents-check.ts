@@ -1,10 +1,11 @@
 // The App Intents in the iOS Simulator (#1106): runs New note and Add to today from the Shortcuts app
 // without text and with it while Journal is closed, and asks Siri. Then opens Journal, checks that each
-// text is there once, and runs Search notes and Open note. Runs after share-check.ts, which leaves notes.
+// text is there once, and runs Search notes and Open note. Runs after widgets-check.ts, which needs a day
+// without a note.
 // CI only (the ios-share job in .github/workflows/ios-safari.yml).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { BridgeAction } from '../../src/lib/native/bridge.ts';
-import { APP, APP_GROUP, OUT, UDID, browser, failures, find, screenshot, simctl, step, tap } from './app.ts';
+import { APP, APP_GROUP, OUT, UDID, all, browser, failures, find, openMain, screenshot, simctl, step, tap } from './app.ts';
 
 const SHORTCUTS = 'com.apple.shortcuts';
 const SNAPSHOT = `${APP_GROUP}/Bridge/snapshot.json`;
@@ -17,7 +18,6 @@ const waitFor = (what: string, check: () => boolean | Promise<boolean>, timeout 
 
 const button = (label: string) => `type == 'XCUIElementTypeButton' AND label == '${label}'`;
 const text = (label: string) => `type == 'XCUIElementTypeStaticText' AND label == '${label}'`;
-const all = (predicate: string) => browser.$$(`-ios predicate string:${predicate}`);
 const shown = async (predicate: string) => (await all(`visible == true AND ${predicate}`).length) > 0;
 /** Taps the first match: Shortcuts often shows a button and its text with one label. */
 async function tapFirst(predicate: string, timeout?: number) {
@@ -87,14 +87,29 @@ async function journalActions(tries = 4) {
   await tapFirst(app);
 }
 
+/** Types into the Text slot of the open shortcut's action. */
+async function fillText(value: string) {
+  // iOS has the action as one element ("Add , Text,  to today"): tap along its line until a tap hits the slot.
+  const line = await find(`label CONTAINS ', Text,'`);
+  const [at, size] = [await line.getLocation(), await line.getSize()];
+  const y = at.y + size.height / 2;
+  const typing = () => shown(`type == 'XCUIElementTypeKeyboard'`);
+  for (let x = 120; x < 300 && !(await typing()); x += 35) {
+    await browser.execute('mobile: tap', { x, y });
+    await browser.pause(1500);
+  }
+  if (!(await typing())) throw new Error('no tap opened the Text slot');
+  await browser.keys(value);
+  await screenshot(`intents-typed-${value}`);
+  // An empty place ends the typing: the keyboard covers Run Shortcut.
+  await browser.execute('mobile: tap', { x: 200, y: 300 });
+}
+
 /** Runs one of Journal's actions in a new shortcut, with `value` in its Text slot if there is one. */
 async function runAction(action: string, value?: string) {
   await journalActions();
   await tapFirst(text(action));
-  if (value) {
-    await tapFirst(`label == 'Text'`);
-    await browser.execute('mobile: keys', { keys: [...value] });
-  }
+  if (value) await fillText(value);
   await screenshot(`intents-shortcut-${action}`);
   await tapFirst(button('Run Shortcut'));
 }
@@ -157,7 +172,9 @@ await step('journal', async () => {
   await launch(APP);
   await waitFor('Journal to take the actions', () => queued().length === 0, 60_000);
   await waitFor('the texts in snapshot.json', () => added.every((value) => times(value) > 0));
-  await tap(`label BEGINSWITH 'Main'`, 60_000);
+  // Journal starts on its last note. The folders are past the last Back.
+  while (!(await find(button('Main'), 2000).catch(() => null))) await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
+  await openMain('Oat milk');
   await screenshot('intents-journal');
   await close(APP);
   await launch(APP);

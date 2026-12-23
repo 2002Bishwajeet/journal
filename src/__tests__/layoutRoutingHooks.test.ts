@@ -2,8 +2,8 @@
 /**
  * The layout's tab ↔ URL sync and URL action params live in two hooks. These
  * pin the behaviour the layout relies on: closing the active tab lands on its
- * neighbour, and `?action=search|collaborate` opens the matching UI and then
- * drops the param.
+ * neighbour, and `?action=search|collaborate` drops the param and then opens
+ * the matching UI.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createElement as h, act, useState } from 'react';
@@ -121,13 +121,19 @@ describe('useLayoutUrlActions', () => {
     it('opens search for ?action=search and removes the param', async () => {
         mocks.search = '?action=search';
         const openSearch = vi.fn();
+        let rerender = () => {};
         const unmount = await mount(() => {
+            const [, setTick] = useState(0);
+            rerender = () => setTick((t) => t + 1);
             useLayoutUrlActions({ ...options, openSearch, openCollaborate: vi.fn() });
         });
 
-        expect(openSearch).toHaveBeenCalledWith(true);
         const update = mocks.setSearchParams.mock.calls[0][0] as (p: URLSearchParams) => URLSearchParams;
         expect(update(new URLSearchParams('?action=search&tag=x')).toString()).toBe('tag=x');
+        expect(openSearch).not.toHaveBeenCalled();
+        mocks.search = '?tag=x';
+        await act(async () => rerender());
+        expect(openSearch).toHaveBeenCalledExactlyOnceWith(true);
 
         await unmount();
     });
@@ -135,12 +141,17 @@ describe('useLayoutUrlActions', () => {
     it('opens the collaborate dialog for ?action=collaborate&noteId=', async () => {
         mocks.search = '?action=collaborate&noteId=c';
         const openCollaborate = vi.fn();
+        let rerender = () => {};
         const unmount = await mount(() => {
+            const [, setTick] = useState(0);
+            rerender = () => setTick((t) => t + 1);
             useLayoutUrlActions({ ...options, openSearch: vi.fn(), openCollaborate });
         });
 
-        expect(openCollaborate).toHaveBeenCalledWith(NOTES[2]);
         expect(mocks.setSearchParams).toHaveBeenCalled();
+        mocks.search = '';
+        await act(async () => rerender());
+        expect(openCollaborate).toHaveBeenCalledExactlyOnceWith(NOTES[2]);
 
         await unmount();
     });
@@ -159,6 +170,8 @@ describe('useLayoutUrlActions', () => {
         expect(openCollaborate).not.toHaveBeenCalled();
 
         notes = NOTES;
+        await act(async () => rerender());
+        mocks.search = '';
         await act(async () => rerender());
 
         expect(openCollaborate).toHaveBeenCalledWith(NOTES[2]);
