@@ -60,6 +60,7 @@ describe('the private notes copy', () => {
         expect(privacy).toContain('Effective 23 December 2026.');
         expect(privacy).toContain('Nothing goes through a server of ours.');
         expect(privacy).toContain('does not store or log their text');
+        expect(privacy).toContain('activating it sends us your license key');
         expect(built('agents.html')).toContain('Agents never get the key to your notes.');
         expect(read('site/llms.txt')).toContain('a second key that only the user\'s devices hold');
     });
