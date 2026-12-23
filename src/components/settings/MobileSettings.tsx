@@ -170,7 +170,6 @@ export default function MobileSettings({ sections, page, onPage, onClose }: Mobi
   );
 }
 
-/** Photo, name, then the address and sync status, as in iOS Settings (#1728). */
 function AccountRow({ identity, syncStatus, onClick }: { identity: string | null; syncStatus: string | null; onClick: () => void }) {
   const name = useOwnerName(useDotYouClientContext().getHostIdentity());
   return (

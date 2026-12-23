@@ -31,7 +31,6 @@ const PHOTO_URL = 'https://me.example.com/pub/image';
 const PROFILE_URL = 'https://me.example.com/pub/profile';
 const photo = `data:image/jpeg;base64,${btoa('jpeg')}`;
 
-/** What /pub/profile answers; a fresh Response each call. */
 let profile: () => Promise<Response>;
 const json = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status });
 const offline = async (): Promise<Response> => {
@@ -54,7 +53,6 @@ const list = () =>
 const render = (element = list()) => act(async () => root.render(element));
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 const row = () => container.querySelector('li button')!;
-/** The row's text lines, top to bottom. */
 const lines = () => [...row().querySelectorAll('.truncate')].map((line) => line.textContent);
 
 beforeEach(() => {
@@ -99,7 +97,6 @@ describe('account row (#1728)', () => {
     expect(lines()).toEqual(['me.example.com', '2 changes waiting']);
     expect(row().getAttribute('aria-label')).toBe('Account, me.example.com');
     expect(localStorage.getItem(OWNER_NAME_KEY)).toBeNull();
-    // No photo saved yet either way: the circle holds the photo or the initials
     expect(row().querySelector('img, .rounded-full')).not.toBeNull();
   });
 
