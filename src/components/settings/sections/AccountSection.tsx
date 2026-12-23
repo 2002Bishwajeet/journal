@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OwnerImage } from "@/components/author/AuthorImage";
+import { useDotYouClientContext } from "@/components/auth";
 import SignOutConfirmDialog from "@/components/modals/SignOutConfirmDialog";
+import { useOwnerName } from "@/hooks/useOwnerPhoto";
 import { useAccountSettings } from "@/hooks/useAccountSettings";
 import { openSettings } from "@/hooks/useSettingsOpener";
 import { useJournalPermissions } from "@/hooks/auth/useJournalPermissions";
@@ -15,6 +18,7 @@ export default function AccountSection() {
   const { identity, syncStatus, lastSyncedAt, pendingTotal, failedTotal, syncNow, signOut } =
     useAccountSettings();
   const permissions = useJournalPermissions();
+  const name = useOwnerName(useDotYouClientContext().getHostIdentity());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const isSyncing = syncStatus === "syncing";
   // A phone row is one truncated line, so it leads with when it last synced (#1182).
@@ -36,6 +40,10 @@ export default function AccountSection() {
 
   return (
     <>
+      <div className="mb-6 flex flex-col items-center gap-3">
+        <OwnerImage size="md" />
+        {name && <p className="max-w-full text-center text-xl font-semibold break-words">{name}</p>}
+      </div>
       <div className="overflow-hidden rounded-xl border bg-card">
         <SettingsRow
           id="account-identity"

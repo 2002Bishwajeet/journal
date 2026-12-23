@@ -9,6 +9,8 @@ import { createRoot, type Root } from 'react-dom/client';
 
 vi.mock('@/components/ui/dialog', () => ({ DialogTitle: ({ children }: { children: string }) => <h2>{children}</h2> }));
 vi.mock('@/hooks/useAccountSettings', () => ({ useAccountSettings: () => ({ identity: 'me.example.com' }) }));
+vi.mock('@/components/author/AuthorImage', () => ({ OwnerImage: () => null }));
+vi.mock('@/hooks/useOwnerPhoto', () => ({ useOwnerName: () => undefined }));
 vi.stubGlobal('__APP_VERSION__', '1.2.3');
 vi.mock('@/hooks/useThemePreference', () => ({ useThemePreference: () => ({ theme: 'dark' }) }));
 

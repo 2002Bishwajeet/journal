@@ -30,7 +30,7 @@ vi.mock('idb-keyval', () => ({ del: vi.fn(async (key: string) => { mocks.calls.p
 vi.mock('@/lib/homebase/zk', () => ({ forgetZkKeys: vi.fn(async () => { mocks.calls.push('zk-forget'); }) }));
 
 import { useAuth } from '@/hooks/auth/useAuth';
-import { OWNER_PHOTO_KEY, BOOT_STARTS_KEY } from '@/lib/storage';
+import { OWNER_NAME_KEY, OWNER_PHOTO_KEY, BOOT_STARTS_KEY } from '@/lib/storage';
 
 async function renderLogout() {
     let logout: (() => Promise<void>) | undefined;
@@ -100,6 +100,16 @@ describe('logout', () => {
 
         await logout();
         expect(localStorage.getItem(OWNER_PHOTO_KEY)).toBeNull();
+        await unmount();
+    });
+
+    it('deletes the saved owner name (#1728)', async () => {
+        mocks.flush.mockResolvedValue();
+        localStorage.setItem(OWNER_NAME_KEY, '{}');
+        const { logout, unmount } = await renderLogout();
+
+        await logout();
+        expect(localStorage.getItem(OWNER_NAME_KEY)).toBeNull();
         await unmount();
     });
 

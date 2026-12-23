@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+1798021570	start	new branch from origin/main	no remote branch	c7c0b184	ok
+1798021570	implement	one shared saved-public-file hook for photo and name; direct fetch of /pub/profile, not GetProfileCard	it swallows errors so cannot tell no name from offline	src/hooks/useOwnerPhoto.ts	lint, build, verify.sh and related vitest pass

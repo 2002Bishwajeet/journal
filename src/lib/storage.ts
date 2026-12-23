@@ -18,6 +18,8 @@ export const BOOT_STARTS_KEY = 'journal-boot-starts';
 export const DB_HANG_KEY = 'journal-db-hang';
 /** The signed-in identity's last public photo, for the next launch and offline (#1653, useOwnerPhoto.ts). */
 export const OWNER_PHOTO_KEY = 'journal-owner-photo';
+/** The signed-in identity's last public name, kept like the photo (#1728). */
+export const OWNER_NAME_KEY = 'journal-owner-name';
 export const RECENT_EMOJIS_KEY = 'journal-recent-emojis';
 export const RECENT_NOTES_KEY = 'journal-recent-notes';
 export const RECENT_SEARCHES_KEY = 'journal-recent-searches';
