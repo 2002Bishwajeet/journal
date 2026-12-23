@@ -42,6 +42,14 @@ export const tap = async (predicate: string, timeout?: number) => (await find(pr
 /** Every match, also those iOS says are not visible. */
 export const all = (predicate: string) => browser.$$(`-ios predicate string:${predicate}`);
 
+export const waitFor = (what: string, check: () => boolean | Promise<boolean>, timeout = 30_000) =>
+  browser.waitUntil(async () => check(), { timeout, interval: 100, timeoutMsg: `timed out waiting for ${what}` });
+
+/** Goes Back through the app's screens until one has `predicate`. */
+export async function backTo(predicate: string) {
+  while (!(await find(predicate, 2000).catch(() => null))) await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
+}
+
 /** Opens the Main folder from the list of folders and waits for `note` in it. */
 export async function openMain(note: string) {
   const open = async () => {

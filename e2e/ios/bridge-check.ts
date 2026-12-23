@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { BridgeAction, BridgeSnapshot } from '../../src/lib/native/bridge.ts';
-import { APP, APP_GROUP, OUT, UDID, browser, failures, find, home, lockScreen, screenshot, simctl, step, tap, widgetsShow } from './app.ts';
+import { APP, APP_GROUP, OUT, UDID, backTo, browser, failures, find, home, lockScreen, screenshot, simctl, step, tap, waitFor, widgetsShow } from './app.ts';
 
 const BRIDGE = `${APP_GROUP}/Bridge`;
 const ACTIONS = `${BRIDGE}/Actions`;
@@ -25,8 +25,6 @@ function queue(id: string, text: string) {
   writeFileSync(`${ACTIONS}/by-hand-${id}.json`, JSON.stringify(action));
 }
 
-const waitFor = (what: string, check: () => boolean, timeout: number) =>
-  browser.waitUntil(async () => check(), { timeout, interval: 100, timeoutMsg: `timed out waiting for ${what}` });
 const returnToApp = () => browser.execute('mobile: backgroundApp', { seconds: 3 });
 
 await step('edit', async () => {
@@ -88,7 +86,7 @@ await step('signal', async () => {
 await step('hidden', async () => {
   // The note opened from a link, so Back goes through the notes open before it. The tab bar shows past the last.
   const settings = `type == 'XCUIElementTypeButton' AND label == 'Settings'`;
-  while (!(await find(settings, 2000).catch(() => null))) await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
+  await backTo(settings);
   await tap(settings);
   await tap(`label CONTAINS 'Security'`);
   const toggle = `type == 'XCUIElementTypeSwitch' AND label == 'Show notes outside the app'`;

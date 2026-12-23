@@ -5,7 +5,7 @@
 // CI only (the ios-share job in .github/workflows/ios-safari.yml).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { BridgeAction } from '../../src/lib/native/bridge.ts';
-import { APP, APP_GROUP, OUT, UDID, all, browser, failures, find, openMain, screenshot, simctl, step, tap } from './app.ts';
+import { APP, APP_GROUP, OUT, UDID, all, backTo, browser, failures, find, openMain, screenshot, simctl, step, tap, waitFor } from './app.ts';
 
 const SHORTCUTS = 'com.apple.shortcuts';
 const SNAPSHOT = `${APP_GROUP}/Bridge/snapshot.json`;
@@ -13,8 +13,6 @@ const ACTIONS = `${APP_GROUP}/Bridge/Actions`;
 
 const queued = () =>
   (existsSync(ACTIONS) ? readdirSync(ACTIONS) : []).map((file) => JSON.parse(readFileSync(`${ACTIONS}/${file}`, 'utf8')) as BridgeAction);
-const waitFor = (what: string, check: () => boolean | Promise<boolean>, timeout = 30_000) =>
-  browser.waitUntil(async () => check(), { timeout, interval: 500, timeoutMsg: `timed out waiting for ${what}` });
 
 const button = (label: string) => `type == 'XCUIElementTypeButton' AND label == '${label}'`;
 const text = (label: string) => `type == 'XCUIElementTypeStaticText' AND label == '${label}'`;
@@ -175,7 +173,7 @@ await step('journal', async () => {
   await waitFor('Journal to take the actions', () => queued().length === 0, 60_000);
   await waitFor('the texts in snapshot.json', () => added.every((value) => times(value) > 0));
   // Journal starts on its last note. The folders are past the last Back.
-  while (!(await find(button('Main'), 2000).catch(() => null))) await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
+  await backTo(button('Main'));
   await openMain('Oat milk');
   await screenshot('intents-journal');
   await close(APP);
