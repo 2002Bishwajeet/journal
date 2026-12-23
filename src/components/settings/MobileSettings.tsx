@@ -2,8 +2,11 @@ import { useLayoutEffect } from "react";
 import { ChevronRight } from "lucide-react";
 import { BackButton } from "@/components/layout/BackButton";
 import { DialogTitle } from "@/components/ui/dialog";
+import { OwnerImage } from "@/components/author/AuthorImage";
+import { useDotYouClientContext } from "@/components/auth";
 import { TrialChip } from "@/components/license/License";
 import { useAccountSettings } from "@/hooks/useAccountSettings";
+import { useOwnerName } from "@/hooks/useOwnerPhoto";
 import { useThemePreference } from "@/hooks/useThemePreference";
 import { routeRendered, slideNavigate } from "@/lib/navDirection";
 import { isAndroidPhone } from "@/lib/settingsPlatform";
@@ -135,21 +138,7 @@ export default function MobileSettings({ sections, page, onPage, onClose }: Mobi
                       if (section.id === "account") {
                         return (
                           <li key={section.id}>
-                            <button
-                              type="button"
-                              onClick={() => goTo(section.id)}
-                              aria-label={identity ? `Account, ${identity}` : "Account"}
-                              className="flex min-h-[68px] w-full items-center gap-3 px-4 text-left active:bg-foreground/5"
-                            >
-                              <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-muted text-base font-semibold uppercase">
-                                {identity?.[0] ?? "?"}
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-base">{identity ?? section.label}</span>
-                                {syncStatus && <span className="block truncate text-sm text-muted-foreground">{syncStatus}</span>}
-                              </span>
-                              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                            </button>
+                            <AccountRow identity={identity} syncStatus={syncStatus} onClick={() => goTo(section.id)} />
                           </li>
                         );
                       }
@@ -178,5 +167,27 @@ export default function MobileSettings({ sections, page, onPage, onClose }: Mobi
         </>
       )}
     </div>
+  );
+}
+
+function AccountRow({ identity, syncStatus, onClick }: { identity: string | null; syncStatus: string | null; onClick: () => void }) {
+  const name = useOwnerName(useDotYouClientContext().getHostIdentity());
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={["Account", name, identity].filter(Boolean).join(", ")}
+      className="flex min-h-[68px] w-full items-center gap-3 px-4 py-2 text-left active:bg-foreground/5"
+    >
+      <span aria-hidden="true" className="shrink-0">
+        <OwnerImage size="custom" className="size-11" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-base">{name ?? identity ?? "Account"}</span>
+        {name && <span className="block truncate text-sm text-muted-foreground">{identity}</span>}
+        {syncStatus && <span className="block truncate text-sm text-muted-foreground">{syncStatus}</span>}
+      </span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </button>
   );
 }

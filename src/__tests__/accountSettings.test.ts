@@ -26,6 +26,8 @@ vi.mock('@/hooks/useSyncService', () => ({
     }),
 }));
 
+vi.mock('@/components/author/AuthorImage', () => ({ OwnerImage: () => null }));
+vi.mock('@/hooks/useOwnerPhoto', () => ({ useOwnerName: () => undefined }));
 vi.mock('@/hooks/auth/useJournalPermissions', () => ({ useJournalPermissions: () => null }));
 
 import AccountSection from '@/components/settings/sections/AccountSection';
