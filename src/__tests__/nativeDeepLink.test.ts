@@ -55,10 +55,11 @@ describe('parseNativeDeepLink', () => {
 });
 
 describe('nativeDeepLinkRoute', () => {
-    it('routes each form to a screen that never saves by itself', () => {
+    it('routes each form to its screen', () => {
         expect(nativeDeepLinkRoute({ kind: 'note', id: ID }, 'folder-1')).toBe(`/folder-1/${ID}`);
         expect(nativeDeepLinkRoute({ kind: 'today' }, 'x')).toBe('/?action=today');
-        expect(nativeDeepLinkRoute({ kind: 'new', title: '', text: '' }, 'x')).toBe('/share-target');
+        expect(nativeDeepLinkRoute({ kind: 'new', title: '', text: '' }, 'x')).toBe('/?action=new');
+        expect(nativeDeepLinkRoute({ kind: 'new', title: '', text: 'a' }, 'x')).toBe('/share-target?text=a');
         expect(nativeDeepLinkRoute({ kind: 'new', title: 'T', text: 'a&b' }, 'x')).toBe('/share-target?title=T&text=a%26b');
         expect(nativeDeepLinkRoute({ kind: 'search', query: '' }, 'x')).toBe('/?action=search');
         expect(nativeDeepLinkRoute({ kind: 'search', query: 'a b' }, 'x')).toBe('/?action=search&q=a+b');

@@ -63,7 +63,7 @@ async function tapLockWidget(kind: string, nth: number) {
   await touch(at.x + size.width / 2, at.y + size.height / 2);
 }
 const showsNote = (title: string) => find(`label == 'Note title' AND value == "${title}"`, 60_000);
-const showsNewNote = () => find(`label BEGINSWITH 'Save to Journal'`, 60_000);
+const showsNewNote = () => showsNote('Untitled');
 
 // Icons that jiggle never come to rest, which XCTest waits for.
 await browser.updateSettings({ waitForIdleTimeout: 0, animationCoolOffTimeout: 0 });
@@ -163,6 +163,13 @@ await step('widgets-lock-taps', async () => {
     await showsNewNote();
   }
   await screenshot('widgets-new-note');
+  // The new notes push today's out of "Recent notes": it goes back to the top.
+  queue('widgets-6', 'append_today', 'Then bread.');
+  simctl('spawn', UDID, 'notifyutil', '-p', 'group.id.biswa.journal.bridge-action');
+  await browser.waitUntil(async () => snapshot().recent[0]?.title === snapshot().localDate, {
+    timeout: 30_000,
+    timeoutMsg: `today's note is not the last one changed`,
+  });
 });
 
 await step('widgets-midnight', async () => {

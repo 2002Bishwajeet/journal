@@ -6,17 +6,19 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { useLayoutUrlActions } from '@/hooks/useLayoutUrlActions';
 import { setCanEdit, useCanEditAnswer } from '@/hooks/useCanEdit';
+import { takeNewNote } from '@/lib/newNoteFocus';
 
 let root: Root;
 
 async function mount(url: string, openSearch = vi.fn(), openToday = vi.fn(async () => {})) {
+    const createNote = vi.fn(async () => ({ docId: 'new-note', folderId: 'main' }));
     function Probe() {
         useLayoutUrlActions({
             folders: [],
             isFolderLoading: false,
             folderId: undefined,
             notes: [],
-            createNote: vi.fn(),
+            createNote,
             openSearch,
             openToday,
             canEdit: useCanEditAnswer(),
@@ -28,7 +30,7 @@ async function mount(url: string, openSearch = vi.fn(), openToday = vi.fn(async 
     await act(async () => {
         root.render(createElement(MemoryRouter, { initialEntries: [url] }, createElement(Probe)));
     });
-    return { openSearch, openToday };
+    return { openSearch, openToday, createNote };
 }
 
 afterEach(async () => {
@@ -48,6 +50,19 @@ describe('useLayoutUrlActions deep link actions', () => {
         expect(openToday).not.toHaveBeenCalled();
         await act(async () => setCanEdit(false));
         expect(openToday).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes one blank note, with its title focused (#1696)', async () => {
+        const { createNote } = await mount('/?action=new');
+        expect(createNote).toHaveBeenCalledTimes(1);
+        expect(takeNewNote('new-note')).toBe(true);
+    });
+
+    it('waits for the entitlement, and makes no note once the trial ended (#1696)', async () => {
+        setCanEdit(undefined);
+        const { createNote } = await mount('/?action=new');
+        await act(async () => setCanEdit(false));
+        expect(createNote).not.toHaveBeenCalled();
     });
 
     it('opens the search with the query', async () => {
