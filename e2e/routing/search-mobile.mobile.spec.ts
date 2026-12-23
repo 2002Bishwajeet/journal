@@ -12,6 +12,9 @@ const openSearch = async (page: Page) => {
   return dialog;
 };
 
+const settle = (page: Page) =>
+  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+
 test('search fills the screen, has a tall Cancel button, and opens a result', async ({ browser }) => {
   await withMobilePage(browser, async (page) => {
     await page.getByRole('complementary', { name: 'Sidebar' }).getByText('Main', { exact: true }).click();
@@ -28,8 +31,7 @@ test('search fills the screen, has a tall Cancel button, and opens a result', as
     }
 
     let dialog = await openSearch(page);
-    // Measure after the 200ms zoom-in, which scales the sheet to 95% at first.
-    await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await settle(page);
     const box = await dialog.boundingBox();
     expect(box!.x).toBe(0);
     expect(box!.y).toBe(0);
@@ -43,9 +45,12 @@ test('search fills the screen, has a tall Cancel button, and opens a result', as
     const input = dialog.getByPlaceholder('Search notes...');
     await inBothThemes(page, async (theme) => {
       await input.fill('');
+      expect(await dialog.evaluate((el) => getComputedStyle(el).backgroundColor === getComputedStyle(document.body).backgroundColor)).toBe(true);
+      await expect(dialog.locator('[role="option"][aria-selected="true"]')).toHaveCount(0);
       await page.screenshot({ path: test.info().outputPath(`search-empty-${theme}-393x852.png`) });
       await input.fill('Zebra');
       await expect(dialog.getByText('Zebra crossing')).toBeVisible();
+      await expect(dialog.getByText('Title', { exact: true })).toHaveCount(0);
       await page.screenshot({ path: test.info().outputPath(`search-results-${theme}-393x852.png`) });
       await input.fill('qqqxyz');
       await expect(dialog.getByText('No notes found')).toBeVisible();

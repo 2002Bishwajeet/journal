@@ -105,6 +105,18 @@ describe('useSearchModal recents', () => {
         expect(onSelectNote).not.toHaveBeenCalled();
     });
 
+    it('arrow keys move the selection and say so, Enter opens it, and closing starts over', async () => {
+        const api = await render();
+        expect(api().arrowsUsed).toBe(false);
+        await act(async () => { api().handleKeyDown(key('ArrowDown')); });
+        expect([api().selectedIndex, api().arrowsUsed]).toEqual([1, true]);
+        await act(async () => { api().handleKeyDown(key('ArrowUp')); });
+        expect(api().selectedIndex).toBe(0);
+        await act(async () => { api().handleKeyDown(key('Enter')); });
+        expect(onSelectNote).toHaveBeenCalledWith('c', undefined);
+        expect([api().selectedIndex, api().arrowsUsed]).toEqual([0, false]);
+    });
+
     it('picking a result saves the query', async () => {
         vi.useFakeTimers();
         try {
