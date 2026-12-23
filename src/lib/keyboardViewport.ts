@@ -1,4 +1,4 @@
-import { getCaretScrollDelta, getLayoutOffsetTop } from '@/lib/editor/keyboardOffset';
+import { getCaretScrollDelta, getKeyboardOffset, getLayoutOffsetTop } from '@/lib/editor/keyboardOffset';
 
 /**
  * Runs `update` now and whenever the viewport moves. The window counts too: Safari can give
@@ -42,19 +42,22 @@ export function followKeyboard(el: HTMLElement | null): (() => void) | undefined
 /**
  * Ref callback for a sheet fixed to the bottom of the screen (SheetContent). iOS Safari does not
  * shrink the layout viewport for the keyboard, so a bottom-anchored sheet would sit behind it.
- * This sets `--sheet-bottom` (the gap between the visual viewport's bottom edge and the window's)
- * and `--sheet-h` (the visual viewport's height) on the element, so the sheet sits on the keyboard
- * and fits above it. There is no "keyboard up" test: when Safari scrolls the page to a focused
- * field it can also shrink `innerHeight` to the visual viewport, so comparing the two misses the
- * keyboard. A pinch zoom clears them.
+ * This sets `--sheet-bottom` (the gap between the visual viewport's bottom edge and the layout
+ * viewport's) and `--sheet-h` (the visual viewport's height) on the element, so the sheet sits on
+ * the keyboard and fits above it. A pinch zoom clears them.
+ *
+ * `innerHeight` alone can't give the gap: while Safari scrolls the page to a focused field it
+ * shrinks `innerHeight` to the visual viewport, and it can give it back with no event at all, which
+ * left the sheet behind the keyboard (#1665). `clientHeight` keeps the full height through that.
+ * `innerHeight` can be the larger one when Safari's toolbar is collapsed.
  */
 export function followKeyboardBottom(el: HTMLElement | null): (() => void) | undefined {
     const vv = window.visualViewport;
     if (!el || !vv) return;
     const update = () => {
         const follow = vv.scale === 1;
-        const top = getLayoutOffsetTop(vv.offsetTop, document.documentElement.clientHeight, window.innerHeight);
-        el.style.setProperty('--sheet-bottom', follow ? `${Math.max(0, window.innerHeight - top - vv.height)}px` : '');
+        const layoutHeight = Math.max(document.documentElement.clientHeight, window.innerHeight);
+        el.style.setProperty('--sheet-bottom', follow ? `${getKeyboardOffset(layoutHeight, vv.height, vv.offsetTop)}px` : '');
         el.style.setProperty('--sheet-h', follow ? `${vv.height}px` : '');
     };
     return followViewport(vv, update);
