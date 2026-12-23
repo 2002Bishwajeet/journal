@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T13:23:26+05:30	implement	phone = existing SHEET_QUERY, not 768 px	the layouts already split there; small touch tablets get the phone layout	src/components/modals/SearchModal.tsx:20	kept
+2026-12-23T13:23:26+05:30	implement	arrow keys on a hardware keyboard still show the selection on a phone layout	a zoomed or narrow desktop window gets this layout; an unseen selection fails keyboard users	src/hooks/useSearchModal.ts	tested
+2026-12-23T13:23:26+05:30	implement	fade with framer AnimatePresence, open 400 ms, close 250 ms	the exiting element keeps its rows while the hook clears them; the input takes focus as it opens, so no slide	src/components/modals/SearchModal.tsx	tested
+2026-12-23T13:26:00+05:30	verify	build, lint and 23 related test files pass	unit finished	src/__tests__/searchModal.test.tsx	pass; e2e on CI

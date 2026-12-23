@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import SearchModal from '@/components/modals/SearchModal';
+import { duration } from '@/lib/motion';
 
 const handleClose = vi.fn();
 const setSelectedIndex = vi.fn();
@@ -12,9 +13,15 @@ const handleRemoveChip = vi.fn();
 const handleFilterButton = vi.fn();
 // Rows a test puts above the default ones.
 let extraEntries: unknown[] = [];
+// What a test changes in the hook's return value.
+let overrides: Record<string, unknown> = {};
+const handleKeyDown = vi.fn();
+let reducedMotion = false;
+// happy-dom rejects a cancelled animation's `finished` promise, unhandled; without WAAPI framer-motion animates in JS.
+vi.hoisted(() => Reflect.deleteProperty(Element.prototype, 'animate'));
 
 vi.mock('@/hooks/useSearchModal', () => ({
-  isAdvancedResult: () => false,
+  isAdvancedResult: (result: object) => 'matchType' in result,
   useSearchModal: () => ({
     query: 'ze',
     entries: [
@@ -24,6 +31,7 @@ vi.mock('@/hooks/useSearchModal', () => ({
       { kind: 'note', section: 'notes', result: { docId: 'c', title: 'Zebra', metadata: { folderId: 'fc360190-4e23-b870-0ea4-ef233aad98ad' } } },
     ],
     selectedIndex: 0,
+    arrowsUsed: false,
     isLoading: false,
     status: '3 results',
     handleDialogKeyDown: vi.fn(),
@@ -35,13 +43,19 @@ vi.mock('@/hooks/useSearchModal', () => ({
     handleCaretChange: vi.fn(),
     handleRemoveChip,
     handleFilterButton,
-    handleKeyDown: vi.fn(),
+    handleKeyDown,
     handleClose,
     handleSelectEntry: vi.fn(),
     handleRemoveEntry,
     handleClearRecents,
     setSelectedIndex,
+    ...overrides,
   }),
+}));
+
+vi.mock('framer-motion', async (original) => ({
+  ...(await original<typeof import('framer-motion')>()),
+  useReducedMotion: () => reducedMotion,
 }));
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -66,13 +80,15 @@ describe('SearchModal', () => {
       }),
     );
 
-  const render = () =>
+  const render = (isOpen = true) =>
     act(() => {
-      root.render(createElement(SearchModal, { isOpen: true, onClose: () => {}, onSelectNote: () => {} }));
+      root.render(createElement(SearchModal, { isOpen, onClose: () => {}, onSelectNote: () => {} }));
     });
 
   beforeEach(() => {
     screen = { width: 390, coarse: true };
+    overrides = {};
+    reducedMotion = false;
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches(query), addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     handleClose.mockClear();
     setSelectedIndex.mockClear();
@@ -130,7 +146,8 @@ describe('SearchModal', () => {
     expect(document.body.textContent).not.toContain('No preview available');
   });
 
-  it('is a combobox over a listbox of grouped options, with the selected one as the active descendant', () => {
+  it('is a combobox over a listbox of grouped options, with the selected one as the active descendant on a desktop', () => {
+    renderAt(1280, false);
     const input = document.querySelector('input')!;
     expect(input.getAttribute('role')).toBe('combobox');
     expect(input.getAttribute('aria-label')).toBe('Search notes');
@@ -153,7 +170,7 @@ describe('SearchModal', () => {
   it('lists filter suggestions as options in their own group, with no Remove button (#1230)', () => {
     extraEntries = [{ kind: 'filter', section: 'filters', key: 'tag', label: '#recipe', count: 2, token: 'tag:recipe' }];
     try {
-      renderAt(390, true);
+      renderAt(1280, false);
       const option = document.getElementById('search-result-0')!;
       expect(option.getAttribute('role')).toBe('option');
       expect(option.getAttribute('aria-selected')).toBe('true');
@@ -190,6 +207,92 @@ describe('SearchModal', () => {
     renderAt(1280, false);
     expect(document.querySelector('[aria-label="Remove filter #recipe"]')).not.toBeNull();
     expect(button('Pinned')).toBeUndefined();
+  });
+
+  const optionStates = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.getAttribute('aria-selected'));
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const titleMatch = {
+    kind: 'note', section: 'notes', result: { docId: 'm', title: 'Match', matchType: 'title', metadata: { folderId: 'main' } },
+  };
+
+  it('on a phone, uses the page background; on a desktop, the popover one', () => {
+    expect(dialog()!.className).toMatch(/(^| )bg-background( |$)/);
+    expect(dialog()!.className).not.toContain('bg-popover');
+    renderAt(1280, false);
+    expect(dialog()!.className).toMatch(/(^| )bg-popover( |$)/);
+  });
+
+  it('on a phone, no result looks selected until an arrow key moves the selection', () => {
+    expect(optionStates()).toEqual(['false', 'false', 'false']);
+    expect(document.querySelector('input')!.hasAttribute('aria-activedescendant')).toBe(false);
+    expect(document.body.textContent).not.toContain('↵');
+    expect(document.querySelector('#search-result-0')!.className).toContain('press-row');
+
+    overrides = { selectedIndex: 1, arrowsUsed: true };
+    render();
+    expect(optionStates()).toEqual(['false', 'true', 'false']);
+    expect(document.querySelector('input')!.getAttribute('aria-activedescendant')).toBe('search-result-1');
+  });
+
+  it('on a phone, results have no match-type badge; on a desktop they do', () => {
+    overrides = { entries: [titleMatch] };
+    render();
+    expect(document.querySelector('#search-result-0')!.textContent).toBe('MatchMain');
+    renderAt(1280, false);
+    expect(document.querySelector('#search-result-0')!.textContent).toContain('MatchTitle');
+  });
+
+  it('on a phone, the empty state says what search looks through, without filter syntax', () => {
+    overrides = { query: '', entries: [] };
+    render();
+    expect(dialog()!.textContent).toContain('Search the titles, text and tags of your notes.');
+    expect(dialog()!.textContent).not.toContain('tag:');
+    renderAt(1280, false);
+    expect(dialog()!.textContent).toContain('Narrow with tag:');
+  });
+
+  it('on a desktop, shows the selected row and passes keys to the search', () => {
+    renderAt(1280, false);
+    expect(optionStates()).toEqual(['true', 'false', 'false']);
+    expect(document.querySelector('#search-result-0')!.textContent).toContain('↵');
+    for (const key of ['ArrowDown', 'Enter']) {
+      act(() => { document.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+      expect(handleKeyDown).toHaveBeenLastCalledWith(expect.objectContaining({ key }));
+    }
+  });
+
+  /** Closes the search and returns how long it stays on screen, in ms. */
+  const timeToClose = async () => {
+    const start = performance.now();
+    render(false);
+    await vi.waitFor(() => expect(dialog()).toBeNull(), { timeout: 2000, interval: 5 });
+    return performance.now() - start;
+  };
+
+  it('closing on a phone fades out with the rows still there, and does not block the page', async () => {
+    // The hook clears its rows as it closes.
+    const text = dialog()!.textContent;
+    overrides = { query: '', entries: [] };
+    render(false);
+    expect(dialog()!.textContent).toBe(text);
+    expect(document.querySelector('[data-search-root]')!.hasAttribute('inert')).toBe(true);
+
+    // Opened again before it is gone: the same search, usable.
+    render(true);
+    expect(document.querySelectorAll('[data-search-root]')).toHaveLength(1);
+    expect(document.querySelector('[data-search-root]')!.hasAttribute('inert')).toBe(false);
+
+    const ms = await timeToClose();
+    expect(ms).toBeGreaterThan(100);
+    expect(duration.sheetExit).toBeLessThan(duration.sheet);
+  });
+
+  it('closing with reduced motion, or the desktop palette, is at once', async () => {
+    renderAt(1280, false);
+    expect(await timeToClose()).toBeLessThan(100);
+    reducedMotion = true;
+    renderAt(390, true);
+    expect(await timeToClose()).toBeLessThan(100);
   });
 
   it('Cancel closes the modal', () => {
@@ -295,11 +398,8 @@ describe('SearchModal', () => {
     const vv = Object.assign(new EventTarget(), { height: 852, offsetTop: 0, scale: 1 });
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 852, configurable: true });
-    const render = (isOpen: boolean) =>
-      act(() => root.render(createElement(SearchModal, { isOpen, onClose: () => {}, onSelectNote: () => {} })));
-    // Reopen, so the sheet mounts with the viewport above.
-    render(false);
-    render(true);
+    // Mount again, with the viewport above.
+    renderAt(390, true);
     const sheet = document.querySelector<HTMLElement>('[role="dialog"]')!;
     const vars = () => [sheet.style.getPropertyValue('--dialog-top'), sheet.style.getPropertyValue('--dialog-max-h')];
     expect(vars()).toEqual(['', '']);

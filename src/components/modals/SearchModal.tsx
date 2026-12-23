@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "framer-motion";
 import { HighlightedText } from "@/components/ui/HighlightedText";
 import { Kbd } from "@/components/ui/kbd";
 import { Search, FileText, Loader2, Sparkles, Type, Tag, FileSearch, Wand2, Clock, X, Folder, Pin, Calendar, Bookmark } from "lucide-react";
@@ -7,6 +8,7 @@ import { cn, formatRelativeTime } from "@/lib/utils";
 import { COLLABORATIVE_FOLDER_ID } from "@/lib/homebase/config";
 import type { AdvancedSearchResult, DocumentMetadata } from "@/types";
 import { followKeyboard } from "@/lib/keyboardViewport";
+import { duration, ease, transitions } from "@/lib/motion";
 import { proseOnly, CODE_SEPARATOR } from "@/lib/previewText";
 import { useOverlayHistory } from "@/hooks/useOverlayHistory";
 import { useSaveSearchOnce } from "@/hooks/useSaveSearchOnce";
@@ -95,6 +97,7 @@ function SearchResultItem({
   query,
   folderNames,
   isSelected,
+  showMatchType,
   onSelect,
   onHover,
   removable,
@@ -104,6 +107,7 @@ function SearchResultItem({
   query: string;
   folderNames: Map<string, string>;
   isSelected: boolean;
+  showMatchType: boolean;
   onSelect: () => void;
   onHover: () => void;
   /** Leaves room on the right for the remove button. */
@@ -147,7 +151,7 @@ function SearchResultItem({
             {markedTitle ? <HighlightedText text={markedTitle} /> : title}
           </span>
 
-          {matchType && (
+          {showMatchType && matchType && (
             <span
               className={cn(
                 "flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium shrink-0",
@@ -299,6 +303,11 @@ function RemoveButton({ label, ...props }: ReturnType<typeof keepInputFocus> & {
   );
 }
 
+/** The backdrop and the search in it. While it fades out it is inert: taps and keys go to the page under it. */
+function SearchRoot(props: ComponentProps<typeof motion.div>) {
+  return <motion.div data-search-root inert={!useIsPresent()} {...props} />;
+}
+
 export default function SearchModal({
   isOpen,
   onClose,
@@ -311,6 +320,7 @@ export default function SearchModal({
     query,
     entries,
     selectedIndex,
+    arrowsUsed,
     isLoading,
     folderNames,
     searchText,
@@ -334,7 +344,10 @@ export default function SearchModal({
 
   const saveSearch = useSaveSearchOnce(onSaveSearch, savedQueries);
 
-  if (!isOpen) return null;
+  const reducedMotion = useReducedMotion();
+
+  // On a phone the first row is not a selection to show until a hardware keyboard's arrows move it.
+  const shownIndex = palette || arrowsUsed ? selectedIndex : -1;
 
   // Entries are in display order, so a section is a run of equal `section`s.
   const sections: { section: SearchEntry['section']; start: number; items: SearchEntry[] }[] = [];
@@ -354,12 +367,16 @@ export default function SearchModal({
   } as const;
   const saveLabel = <><Bookmark className={cn("h-3.5 w-3.5", isSaved && "fill-current")} aria-hidden="true" />{isSaved ? "Saved" : "Save search"}</>;
 
-  // Portalled to body so the page behind can be made inert without disabling the dialog.
-  return createPortal(
-    <div
-      data-search-root
-      className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm transition-all duration-200"
+  const search = isOpen && (
+    <SearchRoot
+      key="search"
+      className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm"
       onClick={handleClose}
+      // The palette fades in with CSS (below) and closes at once.
+      initial={palette ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={palette ? undefined : { opacity: 0, transition: reducedMotion ? { duration: 0 } : transitions.sheetExit }}
+      transition={{ duration: reducedMotion ? 0 : duration.sheet, ease: ease.standard }}
     >
       <div
         role="dialog"
@@ -368,10 +385,10 @@ export default function SearchModal({
         // On a phone the sheet fills what is left above the keyboard (followKeyboard sets the vars).
         ref={followKeyboard}
         className={cn(
-          "fixed w-full bg-popover text-popover-foreground shadow-2xl border-border overflow-hidden flex flex-col animate-in fade-in duration-(--duration-fade) ease-(--ease-standard)",
+          "fixed w-full shadow-2xl border-border overflow-hidden flex flex-col",
           palette
-            ? "left-1/2 top-[10%] -translate-x-1/2 max-w-2xl border rounded-xl max-h-[85dvh] zoom-in-95"
-            : "inset-x-0 top-[var(--dialog-top,50%)] -translate-y-1/2 h-[var(--dialog-max-h,100dvh)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
+            ? "left-1/2 top-[10%] -translate-x-1/2 max-w-2xl border rounded-xl max-h-[85dvh] bg-popover text-popover-foreground animate-in fade-in zoom-in-95 duration-(--duration-fade) ease-(--ease-standard)"
+            : "bg-background text-foreground inset-x-0 top-[var(--dialog-top,50%)] -translate-y-1/2 h-[var(--dialog-max-h,100dvh)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
         )}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleDialogKeyDown}
@@ -396,7 +413,7 @@ export default function SearchModal({
             aria-expanded={entries.length > 0}
             aria-controls="search-results"
             aria-autocomplete="list"
-            aria-activedescendant={entries[selectedIndex] ? `search-result-${selectedIndex}` : undefined}
+            aria-activedescendant={entries[shownIndex] ? `search-result-${shownIndex}` : undefined}
             enterKeyHint="search"
             placeholder="Search notes..."
             className="flex-1 bg-transparent border-0 outline-none text-lg placeholder:text-muted-foreground"
@@ -465,7 +482,9 @@ export default function SearchModal({
             // While a query is pending, an empty list is not yet an answer.
             isLoading ? null : (
               <div className="py-12 text-center text-sm text-muted-foreground">
-                {query ? 'No notes found matching your search.' : 'Search titles and text. Narrow with tag:, folder:, is:pinned, before:, after:'}
+                {query ? 'No notes found matching your search.'
+                  : palette ? 'Search titles and text. Narrow with tag:, folder:, is:pinned, before:, after:'
+                  : 'Search the titles, text and tags of your notes.'}
               </div>
             )
           ) : (
@@ -495,7 +514,7 @@ export default function SearchModal({
                           <FilterSuggestionRow
                             entry={entry}
                             index={index}
-                            isSelected={index === selectedIndex}
+                            isSelected={index === shownIndex}
                             onSelect={() => handleSelectEntry(entry)}
                             onHover={() => setSelectedIndex(index)}
                           />
@@ -505,7 +524,8 @@ export default function SearchModal({
                             index={index}
                             query={searchText}
                             folderNames={folderNames}
-                            isSelected={index === selectedIndex}
+                            showMatchType={palette}
+                            isSelected={index === shownIndex}
                             onSelect={() => handleSelectEntry(entry)}
                             onHover={() => setSelectedIndex(index)}
                             removable={entry.section === 'recent'}
@@ -514,7 +534,7 @@ export default function SearchModal({
                           <RecentSearchRow
                             entry={entry}
                             index={index}
-                            isSelected={index === selectedIndex}
+                            isSelected={index === shownIndex}
                             onSelect={() => handleSelectEntry(entry)}
                             onHover={() => setSelectedIndex(index)}
                           />
@@ -561,7 +581,9 @@ export default function SearchModal({
           </div>
         )}
       </div>
-    </div>,
-    document.body,
+    </SearchRoot>
   );
+
+  // Portalled to body so the page behind can be made inert without disabling the dialog.
+  return createPortal(<AnimatePresence>{search}</AnimatePresence>, document.body);
 }
