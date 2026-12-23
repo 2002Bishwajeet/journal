@@ -197,8 +197,7 @@ export function createHostedApp({ origin, kv, uploads, homebase = realHomebase, 
         clientRegistrationEndpoint: `${issuer}/oauth/register`,
         scopesSupported: ['journal', 'offline_access'],
         clientIdMetadataDocumentEnabled: true,
-        // Unauthenticated DCR fills the store: a client unused for a week registers again. A new one
-        // gets only UNUSED_CLIENT_TTL (registerClient); its first token response renews it to this.
+        // Unauthenticated DCR fills the store: a client unused for a week registers again.
         clientRegistrationTTL: 7 * DAY,
         accessTokenTTL: 60 * 60,
         // Sliding: each refresh moves a grant's end to 30 days after it, so a connector in use never expires.
