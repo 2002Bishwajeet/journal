@@ -42,8 +42,15 @@ await step('edit', async () => {
 await step('leave', async () => {
   await (await find(`label == 'Note title'`)).addValue('yak');
   await browser.execute('mobile: pressButton', { name: 'home' });
-  await waitFor('the last edit in snapshot.json', () => titled('yak') === 1, 5000);
-  await browser.execute('mobile: activateApp', { bundleId: APP });
+  const left = Date.now();
+  try {
+    // iOS suspends the app about 30 s after it is left; the edit must be there before that.
+    await waitFor('the last edit in snapshot.json', () => titled('yak') === 1, 20_000);
+    console.log(`snapshot.json had the last edit ${Date.now() - left} ms after the app was left`);
+  } finally {
+    // The next steps need the app open, also when this one fails.
+    await browser.execute('mobile: activateApp', { bundleId: APP });
+  }
 });
 
 await step('action', async () => {
