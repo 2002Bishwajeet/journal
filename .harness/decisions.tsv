@@ -1,6 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-23T07:52:36+05:30	start	new branch from origin/main	no earlier work on origin	git ls-remote	started
-2026-12-23T09:45:48+05:30	start	continue the pushed branch	earlier agent stopped after the wip commit; code complete, tests unchecked	0b24ea05	76 related tests pass
-2026-12-23T09:45:48+05:30	measure	no new timing run	iOS reports the page hidden ~2.1 s after the home press; title save 0.5 s, live query ~0.13 s after the write, then the 2 s snapshot debounce; the 10.5 s case did not recur	CI run 51227460125 (MARKS line)	2587 ms before the fix
-2026-12-23T09:45:48+05:30	fix	snapshot written without a timer while hidden	only ~0.9 s of the 3 s is left once hidden, and a throttled timer can use it; throttling itself not observed	src/hooks/useNativeBridge.ts schedule	test red then green
-2026-12-23T09:45:48+05:30	fix	left the live query coalescing alone	its first emission is immediate and the run shows no wait on the leave path; it serves every list	src/hooks/useLiveQuery.ts notify	unchanged
