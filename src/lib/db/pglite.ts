@@ -481,9 +481,9 @@ async function openBesideOld(old: LocalDatabase, target: LocalDatabase, key: Cry
   if (retiredState(old) === DISCARDED) return openWorkerDatabase(target, key);
   const complete = await openIfComplete(target, key);
   if (!complete) return moveDatabase(old, target, key);
-  // The move was cut short after its last write, before it was noted here.
+  // The move was cut short after its last write, before it was noted here, or localStorage was full.
   if (retiredState(old) === null && complete.fingerprint !== null) noteMoved(old, complete.fingerprint);
-  if (old.engine === 'pg17' || (await isRetired(old))) return setUpDatabase(target, complete.db);
+  if (old.engine === 'pg17' || (await isRetired(old, retiredState(old) ?? complete.fingerprint))) return setUpDatabase(target, complete.db);
   await complete.db.close();
   const leftover = await openLeftover(old, key).catch((err: unknown) => {
     // Its changes can't be counted, so it is kept. A later launch tries again.

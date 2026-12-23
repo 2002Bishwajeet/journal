@@ -94,8 +94,7 @@ export function setRetiredState(database: LocalDatabase, state: string | null): 
 }
 
 /** Whether nothing was written to a database since this device was done with it. */
-export async function isRetired(database: LocalDatabase): Promise<boolean> {
-  const state = retiredState(database);
+export async function isRetired(database: LocalDatabase, state = retiredState(database)): Promise<boolean> {
   return state === DISCARDED || (state !== null && state === (await databaseFingerprint(database)));
 }
 

@@ -191,6 +191,24 @@ describe('a move that is stopped', () => {
     expect(started('journal-dump old engine')).toBe(dumps);
   }, 120_000);
 
+  it('stopped before the move was noted, or with a full localStorage: the next launch knows it from the new database', async () => {
+    await seedPg18();
+    const { setItem } = localStorage;
+    localStorage.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    await launch(async (db) => {
+      await db.exec(`UPDATE search_index SET title = 'edited after the move'`);
+    });
+    await launch(async (db) => {
+      expect(await majorOf(db)).toBe('19');
+      expect((await db.query('SELECT title FROM search_index')).rows).toEqual([{ title: 'edited after the move' }]);
+      // Never deleted without the note.
+      expect(await databases()).toEqual([PLAIN_18, PLAIN_19]);
+    });
+    localStorage.setItem = setItem;
+  }, 120_000);
+
   it.each([
     ['plain', false],
     ['encrypted', true],
