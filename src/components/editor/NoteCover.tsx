@@ -160,7 +160,7 @@ export function NoteCover({ metadata }: { metadata: DocumentMetadata }) {
         >
           <ImagePlus />
           Add cover
-          <span className="text-muted-foreground/70">· Best at 2400×1260 or larger</span>
+          <span>· Best at 2400×1260 or larger</span>
         </Button>
         {fileInput}
       </div>

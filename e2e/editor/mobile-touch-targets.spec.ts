@@ -87,6 +87,28 @@ test('on a phone, the table grips, table menu and tag input are easy to touch', 
 
     const fontSize = await page.getByPlaceholder(/Add tags|^#$/).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     expect(fontSize).toBeGreaterThanOrEqual(16);
+
+    // #1700: the tag remove buttons and the suggestions.
+    const tagInput = page.getByPlaceholder(/^(Add tags\.\.\.|#)$/).filter({ visible: true });
+    for (const tag of ['travel', 'summer']) {
+      await tagInput.fill(tag);
+      await tagInput.press('Enter');
+      await expect(page.getByRole('button', { name: `Remove tag ${tag}` })).toBeVisible();
+    }
+    for (const tag of ['travel', 'summer']) {
+      const size = await hitSize(page, `Remove tag ${tag}`);
+      expect(size.w, `remove ${tag} width`).toBeGreaterThanOrEqual(MIN);
+      expect(size.h, `remove ${tag} height`).toBeGreaterThanOrEqual(MIN);
+    }
+    await screenshotInBothThemes(page, (theme) => `note-tags-${theme}-393.png`);
+
+    // Another note suggests them.
+    await page.setViewportSize(DESKTOP);
+    await createNote(page, { title: `Touch tags ${Date.now()}`, body: 'Before' });
+    await page.setViewportSize(PHONE);
+    await tagInput.fill('trav');
+    const suggestion = page.getByRole('button', { name: 'travel', exact: true }).filter({ visible: true });
+    await expect.poll(async () => (await suggestion.boundingBox())?.height).toBeGreaterThanOrEqual(MIN);
   });
 });
 

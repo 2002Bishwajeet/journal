@@ -12,7 +12,7 @@ test('the resize handles show only on the selected image at 390px', async ({ bro
     const before = page.url();
     await page.getByRole('button', { name: 'New note', exact: true }).click();
     await page.waitForURL((url) => url.href !== before);
-    await expect(activeTitleInput(page)).toHaveValue('Untitled');
+    await expect(activeTitleInput(page)).toHaveValue('');
     await activeTitleInput(page).fill(`Handles ${Date.now()}`);
     await typeInEditor(page, 'Text above the image.');
     await activeEditor(page).evaluate((el) => {

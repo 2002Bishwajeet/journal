@@ -152,6 +152,21 @@ export function layoutProblems(m: Layout, keyboardUp: boolean): string[] {
   return problems;
 }
 
+/** The home indicator's safe area on an iPhone in portrait. */
+const HOME_INDICATOR = 34;
+
+/** In the iOS app the tab buttons end right above the home indicator, so the page ends at the bottom of the screen (#1699). */
+export function appTabBarProblem(tabBottom: number, screenHeight: number): string | null {
+  const pageBottom = tabBottom + HOME_INDICATOR;
+  return Math.abs(pageBottom - screenHeight) > SLACK ? `the page ends at ${Math.round(pageBottom)}, the screen at ${screenHeight}` : null;
+}
+
+/** In the iOS app the editor's toolbar floats just above the keyboard: its buttons end 13 pt over it (gap 8, padding 4, border 1). */
+export function appToolbarProblem(buttonBottom: number, keyboardTop: number): string | null {
+  const gap = keyboardTop - buttonBottom;
+  return gap < 0 || gap > 20 ? `the toolbar buttons end ${Math.round(gap)} pt above the keyboard, not 13` : null;
+}
+
 /** A notched iPhone reports a non-zero safe area in some orientation, if the page opted in with viewport-fit=cover. */
 export function safeAreaProblem(measured: Insets[]): string | null {
   return measured.some((i) => i.top > 0 || i.right > 0 || i.bottom > 0 || i.left > 0)

@@ -231,7 +231,7 @@ export default function LandingPage() {
         </div>
 
         {/* Footer copyright for mobile/desktop */}
-        <div className="absolute bottom-6 pb-[env(safe-area-inset-bottom)] w-full text-center text-xs text-muted-foreground/70 uppercase tracking-widest">
+        <div className="absolute bottom-6 pb-[env(safe-area-inset-bottom)] w-full text-center text-xs text-muted-foreground uppercase tracking-widest">
           © {new Date().getFullYear()} Journal App
         </div>
       </div>

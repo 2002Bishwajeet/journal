@@ -17,7 +17,7 @@ async function openNote(page: Page) {
   const folder = pathOf(page);
   await page.getByRole('button', { name: 'New note', exact: true }).click();
   await expect.poll(() => pathOf(page)).not.toBe(folder);
-  await expect(activeTitleInput(page)).toHaveValue('Untitled');
+  await expect(activeTitleInput(page)).toHaveValue('');
   // The tests reload the page; a reload before the flush to IndexedDB loses the new note.
   await waitForNoteSaved(page);
   return { folder, note: pathOf(page) };

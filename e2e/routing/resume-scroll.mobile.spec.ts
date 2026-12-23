@@ -18,7 +18,7 @@ async function scrolledNoteThenHidden(page: Page): Promise<string> {
   await createFolder(page, 'Resume scroll');
   await selectFolder(page, 'Resume scroll');
   await page.getByRole('button', { name: 'New note', exact: true }).click();
-  await expect(activeTitleInput(page)).toHaveValue('Untitled');
+  await expect(activeTitleInput(page)).toHaveValue('');
   await activeEditor(page).click();
   await pastePlainText(page, Array.from({ length: 120 }, (_, i) => `Line ${i + 1}`).join('\n\n'));
   await waitForNoteSaved(page);

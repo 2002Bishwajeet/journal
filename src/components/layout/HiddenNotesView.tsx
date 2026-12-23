@@ -88,7 +88,7 @@ function HiddenNotesViewComponent({
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium truncate">{note.title || "Untitled"}</p>
             <p className="text-xs text-muted-foreground truncate">
-              {note.preview || "No content"}
+              {note.preview || "No text"}
             </p>
           </div>
           <div className="flex items-center gap-1 pointer-coarse:gap-2 shrink-0">
@@ -327,9 +327,9 @@ function HiddenNoteRow({
             >
               <div className="min-w-0 flex-1 md:pointer-coarse:[&>p]:max-w-[60ch]">
                 <p className="truncate text-sm font-medium pointer-coarse:text-[15px] pointer-coarse:leading-5 pointer-coarse:font-semibold">{note.title || "Untitled"}</p>
-                <p className="truncate text-xs text-muted-foreground pointer-coarse:text-[13px] pointer-coarse:leading-[18px]">{note.preview || "No content"}</p>
+                <p className="truncate text-xs text-muted-foreground pointer-coarse:text-[13px] pointer-coarse:leading-[18px]">{note.preview || "No text"}</p>
                 {edited && (
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground/70">
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     Edited {edited.replace("Just now", "just now")}
                   </p>
                 )}

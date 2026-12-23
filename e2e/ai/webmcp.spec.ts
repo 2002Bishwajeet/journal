@@ -124,7 +124,7 @@ test('the switch shows only where WebMCP exists, and the browser agent sees only
 
   // Grant Main read, but keep one note back.
   await dialog.getByLabel('Agent access for Main').selectOption('read');
-  await dialog.getByRole('button', { name: 'Notes' }).first().click();
+  await dialog.getByRole('button', { name: 'Main', exact: true }).click();
   await dialog.getByLabel('Agent access for Meeting notes').selectOption('none');
 
   await toggle.scrollIntoViewIfNeeded();

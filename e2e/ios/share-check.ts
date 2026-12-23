@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { APP, APP_GROUP, OUT, UDID, browser, failures, find, openMain, screenshot, simctl, step, tap } from './app.ts';
+import { appTabBarProblem, appToolbarProblem } from './checks.ts';
 
 const PAGE = 'http://127.0.0.1:4174/';
 const TEXT = 'Pack the blue notebook';
@@ -75,16 +76,65 @@ await step('photo', async () => {
   await shareToJournal();
 });
 await step('journal', async () => {
-  await browser.execute('mobile: launchApp', { bundleId: APP });
-  await openMain('Lisbon trip plan');
+  const start = async () => {
+    await browser.execute('mobile: launchApp', { bundleId: APP });
+    await openMain('Lisbon trip plan');
+  };
+  // On a new Simulator, WebKit's GPU process can hang at the first launch: the app stays white until it starts again.
+  await start().catch(async (error: Error) => {
+    console.log(`::warning::journal: the first launch showed no page (${error.message}), starting again`);
+    await screenshot('journal-first-launch');
+    await browser.execute('mobile: terminateApp', { bundleId: APP });
+    await start();
+  });
   await browser.waitUntil(async () => (await browser.$$(`-ios predicate string:type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note'`).length) >= 2, {
     timeout: 30_000,
     timeoutMsg: 'the text and the photo are not two notes',
   });
   await screenshot('journal-three-notes');
-  await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note No content'`);
+  await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note No text'`);
   await browser.pause(3000);
   await screenshot('journal-photo-note');
+});
+
+const place = async (predicate: string) => {
+  const el = await find(predicate);
+  const { y } = await el.getLocation();
+  return { top: y, bottom: y + (await el.getSize()).height };
+};
+const backToList = () => tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
+async function checkPageReachesBottom() {
+  const { bottom } = await place(`type == 'XCUIElementTypeButton' AND label == 'Settings'`);
+  const { height } = await browser.getWindowSize();
+  console.log(`the tab buttons end at ${bottom}, the screen at ${height}`);
+  const problem = appTabBarProblem(bottom, height);
+  if (problem) throw new Error(problem);
+}
+await step('height', async () => {
+  await backToList();
+  await browser.pause(1000);
+  await checkPageReachesBottom();
+});
+await step('keyboard', async () => {
+  await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS '${TEXT}'`);
+  await browser.pause(3000);
+  // The first line of the note, on the job's iPhone 15.
+  await browser.execute('mobile: tap', { x: 150, y: 312 });
+  const hide = `type == 'XCUIElementTypeButton' AND label == 'Hide keyboard'`;
+  await find(hide);
+  await browser.pause(2000);
+  await screenshot('journal-keyboard');
+  const [button, keyboard] = [await place(hide), await place(`type == 'XCUIElementTypeKeyboard'`)];
+  console.log(`the toolbar buttons end at ${button.bottom}, the keyboard starts at ${keyboard.top}`);
+  const problem = appToolbarProblem(button.bottom, keyboard.top);
+  if (problem) throw new Error(problem);
+  await tap(hide);
+  await browser.pause(2000);
+  await screenshot('journal-keyboard-closed');
+  await backToList();
+  await browser.pause(1000);
+  await screenshot('journal-list-after-keyboard');
+  await checkPageReachesBottom();
 });
 
 video.kill('SIGINT');

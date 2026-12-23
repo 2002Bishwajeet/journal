@@ -58,7 +58,10 @@ interface NoteListProps {
   showNewButton?: boolean;
   /** The header's Voice note button (#1258); set only where the native app can record one. */
   onVoice?: () => void;
+  /** The row menu's Move to Trash, after its confirm. */
   onDeleteNote: (docId: string) => void;
+  /** The swiped row's Trash button (#1715): moves the note at once. */
+  onSwipeTrash: (docId: string) => void;
   onShareNote: (note: NoteListEntry) => void;
   onMoveToFolder?: (note: NoteListEntry) => void;
   /** A receiver drops a note shared with them from this device (#682). */
@@ -91,6 +94,7 @@ export default function NoteList({
   showNewButton = true,
   onVoice,
   onDeleteNote,
+  onSwipeTrash,
   onShareNote,
   onMoveToFolder,
   onRemoveFromList,
@@ -162,6 +166,7 @@ export default function NoteList({
   // re-rendered all of them several times per folder switch (#1219).
   const rowHandlers = useStableHandlers({
     onSelectNote,
+    onSwipeTrash,
     onShareNote,
     onMoveToFolder,
     onRemoveFromList,
@@ -356,7 +361,7 @@ export default function NoteList({
                     <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                       {group.label}
                     </span>
-                    <span className="ml-2 text-xs text-muted-foreground/70 opacity-0 pointer-coarse:opacity-100 group-hover/header:opacity-100 transition-opacity">
+                    <span className="ml-2 text-xs text-muted-foreground opacity-0 pointer-coarse:opacity-100 group-hover/header:opacity-100 transition-opacity">
                       {group.notes.length}
                     </span>
                   </button>
@@ -372,6 +377,7 @@ export default function NoteList({
                           isSelected={selectedNoteId === note.docId}
                           onSelectNote={rowHandlers.onSelectNote}
                           onDeleteNote={handleDeleteNote}
+                          onSwipeTrash={rowHandlers.onSwipeTrash}
                           onShareNote={rowHandlers.onShareNote}
                           onMoveToFolder={rowHandlers.onMoveToFolder}
                           onTogglePin={rowHandlers.onTogglePin}
@@ -418,6 +424,7 @@ const NoteItem = memo(function NoteItem({
   isSelected,
   onSelectNote,
   onDeleteNote,
+  onSwipeTrash,
   onShareNote,
   onMoveToFolder,
   onTogglePin,
@@ -432,6 +439,7 @@ const NoteItem = memo(function NoteItem({
   isSelected: boolean;
   onSelectNote: (id: string) => void;
   onDeleteNote: (id: string) => void;
+  onSwipeTrash: (id: string) => void;
   onShareNote: (note: NoteListEntry) => void;
   onMoveToFolder?: (note: NoteListEntry) => void;
   onTogglePin: (id: string, isPinned: boolean) => void;
@@ -490,7 +498,9 @@ const NoteItem = memo(function NoteItem({
               onClick={(e) => {
                 e.stopPropagation();
                 haptic("medium");
-                onDeleteNote(note.docId);
+                if (!isSwiped) return onDeleteNote(note.docId);
+                onSwipeChange(note.docId, false);
+                onSwipeTrash(note.docId);
               }}
             >
               <Trash2 className="h-5 w-5" />
@@ -558,7 +568,7 @@ const NoteItem = memo(function NoteItem({
               )}
             </div>
             <p className="text-xs text-muted-foreground truncate mt-0.5 w-full pointer-coarse:col-start-2 pointer-coarse:row-start-2 pointer-coarse:text-[13px] pointer-coarse:leading-[18px]">
-              {note.locked ? "Locked" : note.preview || "No content"}
+              {note.locked ? "Locked" : note.preview || "No text"}
             </p>
             {(note.metadata.tags ?? []).length > 0 && (
               <div className="flex items-center gap-1 mt-1 overflow-hidden pointer-coarse:col-span-2 pointer-coarse:row-start-3 pointer-coarse:mt-1.5">
@@ -576,13 +586,13 @@ const NoteItem = memo(function NoteItem({
                   </span>
                 ))}
                 {(note.metadata.tags ?? []).length > 3 && (
-                  <span className="text-xs text-muted-foreground/70">
+                  <span className="text-xs text-muted-foreground">
                     +{(note.metadata.tags ?? []).length - 3}
                   </span>
                 )}
               </div>
             )}
-            <span className="text-xs text-muted-foreground/70 mt-1 tabular-nums truncate pointer-coarse:col-start-1 pointer-coarse:row-start-2 pointer-coarse:mt-0.5 pointer-coarse:text-[13px] pointer-coarse:leading-[18px] pointer-coarse:font-medium pointer-coarse:text-foreground/70">
+            <span className="text-xs text-muted-foreground mt-1 tabular-nums truncate pointer-coarse:col-start-1 pointer-coarse:row-start-2 pointer-coarse:mt-0.5 pointer-coarse:text-[13px] pointer-coarse:leading-[18px] pointer-coarse:font-medium pointer-coarse:text-foreground/70">
               {formatRelativeTime(note.metadata.timestamps.modified)}
               {sharingLabel && (
                 <>

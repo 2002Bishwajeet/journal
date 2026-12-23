@@ -49,7 +49,7 @@ test('a tap on the selected image opens a full-screen viewer under the notch tha
     const before = page.url();
     await page.getByRole('button', { name: 'New note', exact: true }).click();
     await page.waitForURL((url) => url.href !== before);
-    await expect(activeTitleInput(page)).toHaveValue('Untitled');
+    await expect(activeTitleInput(page)).toHaveValue('');
     await activeTitleInput(page).fill(`Viewer ${Date.now()}`);
     await typeInEditor(page, 'Image below.');
 

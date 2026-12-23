@@ -21,7 +21,7 @@ export function ShareFooter({ identity }: ShareFooterProps) {
                             Start your journal
                         </Link>
                     </p>
-                    <p className="mt-2 text-xs text-muted-foreground/70">
+                    <p className="mt-2 text-xs text-muted-foreground">
                         Published by {identity}. Content is the author's own and is not reviewed by Journal.
                     </p>
                 </div>

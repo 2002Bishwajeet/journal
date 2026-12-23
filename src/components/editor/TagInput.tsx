@@ -54,7 +54,7 @@ export function TagInput({ docId, metadata, readOnly = false }: TagInputProps) {
 
   if (readOnly && tags.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2" onClick={(e) => e.stopPropagation()}>
+    <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2 pointer-coarse:gap-x-2 pointer-coarse:gap-y-6" onClick={(e) => e.stopPropagation()}>
       {tags.map(tag => (
         <span
           key={tag}
@@ -63,9 +63,11 @@ export function TagInput({ docId, metadata, readOnly = false }: TagInputProps) {
           <Hash className="h-3 w-3 text-muted-foreground/50" />
           {tag}
           {!readOnly && (
+            // Touch: a 44 px target around the 12 px icon, above the editor it reaches into; the gaps keep it off the next chip's (#1700).
             <button
+              aria-label={`Remove tag ${tag}`}
               onClick={() => removeTag(docId, tag, metadata)}
-              className="opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
+              className="relative pointer-coarse:z-1 pointer-coarse:after:absolute pointer-coarse:after:-inset-4 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
             >
               <X className="h-3 w-3" />
             </button>
@@ -84,7 +86,7 @@ export function TagInput({ docId, metadata, readOnly = false }: TagInputProps) {
             onKeyDown={handleKeyDown}
             onFocus={() => setShowSuggestions(true)}
             placeholder={tags.length === 0 ? 'Add tags...' : '#'}
-            className="bg-transparent text-base md:text-xs outline-none placeholder:text-muted-foreground/50 w-24"
+            className="bg-transparent text-base md:text-xs outline-none placeholder:text-muted-foreground w-24"
           />
           {showSuggestions && suggestions.length > 0 && (
             <div className="absolute top-full left-0 mt-1 z-50 bg-popover border border-border rounded-lg shadow-lg py-1 min-w-40">
@@ -92,7 +94,7 @@ export function TagInput({ docId, metadata, readOnly = false }: TagInputProps) {
                 <button
                   key={s}
                   onClick={() => handleAdd(s)}
-                  className="w-full text-left px-3 py-1.5 text-xs hover:bg-accent transition-colors flex items-center gap-2"
+                  className="w-full text-left px-3 py-1.5 pointer-coarse:min-h-11 text-xs hover:bg-accent transition-colors flex items-center gap-2"
                 >
                   <Hash className="h-3 w-3 text-muted-foreground" />
                   {s}

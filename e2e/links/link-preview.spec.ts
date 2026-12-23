@@ -105,7 +105,7 @@ test('offline paste shows an offline card that fills in once online', async ({ a
 
   // The mobile layout remounts the editor, so wait for the card to come back.
   await app.setViewportSize({ width: 375, height: 800 });
-  await expect(app.getByText('Loading document...')).toBeHidden();
+  await expect(app.locator('[data-note-loading]')).toHaveCount(0);
   await expect(activeEditor(app).locator('[data-link-preview]')).toContainText(TITLE);
   expect(await app.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await testInfo.attach('ready card (375 px)', { body: await app.screenshot(), contentType: 'image/png' });

@@ -15,7 +15,7 @@ export const THEME_DEFAULTS: Record<'light' | 'dark', Record<(typeof FRAME_TOKEN
     '--popover': '#FFFFFF',
     '--popover-foreground': '#2C2B29',
     '--muted': '#F2F0E9',
-    '--muted-foreground': '#8A8780',
+    '--muted-foreground': '#6B6862',
     '--border': '#E6E4DD',
     '--input': '#FFFFFF',
     '--accent': '#F7F5F0',

@@ -73,6 +73,7 @@ async function render(notes: NoteListEntry[], viewKey = 'F1') {
                 onSelectNote: () => {},
                 onCreateNote: () => {},
                 onDeleteNote: () => {},
+                onSwipeTrash: () => {},
                 onShareNote: () => {},
             }),
         );
@@ -96,6 +97,11 @@ async function scrollSentinelIntoView() {
 const groupHeaders = () => Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-expanded]:not([aria-haspopup])'));
 
 describe('NoteList incremental rendering', () => {
+    it('says "No text" for a note without text, for example one with only a photo (#1700)', async () => {
+        await render(makeNotes(1, 'photo'));
+        expect(rows()[0].textContent).toContain('No text');
+    });
+
     it('mounts 100 rows, then 200, then all 250, and drops the sentinel when done', async () => {
         await render(makeNotes(250, 'n'));
         expect(rows()).toHaveLength(100);

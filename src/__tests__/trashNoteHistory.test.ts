@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createElement as h, act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { createTestDatabase, closeTestDatabase, resetTestDatabase } from './testDb';
 
 const { setNoteArchivalStatusRemote } = vi.hoisted(() => ({ setNoteArchivalStatusRemote: vi.fn() }));
@@ -50,6 +50,36 @@ beforeEach(async () => {
     setNoteArchivalStatusRemote.mockReset().mockResolvedValue(undefined);
     await addNote(NOTE);
     await addNote(OTHER);
+});
+
+describe('Undo of a move to Trash (#1715)', () => {
+    it('restore keeps the folder, pin and tags', async () => {
+        const before = (await getSearchIndexEntry(NOTE))!;
+        const metadata = { ...before.metadata, folderId: 'work', isPinned: true, tags: ['a', 'b'] };
+        await upsertSearchIndex({ ...before, metadata });
+        const { api, unmount } = await renderUseNotes();
+
+        await api.trashNote.mutateAsync(NOTE);
+        expect((await getSearchIndexEntry(NOTE))?.metadata.archivalStatus).toBe(2);
+        await api.restoreNote.mutateAsync(NOTE);
+
+        expect((await getSearchIndexEntry(NOTE))?.metadata).toMatchObject({ ...metadata, archivalStatus: 0 });
+        unmount();
+    });
+
+    it('fails offline instead of waiting for the network, and the note stays in the list', async () => {
+        onlineManager.setOnline(false);
+        setNoteArchivalStatusRemote.mockRejectedValue(new Error('no network'));
+        const { api, unmount } = await renderUseNotes();
+        try {
+            await expect(api.trashNote.mutateAsync(NOTE)).rejects.toThrow('no network');
+            expect((await getSearchIndexEntry(NOTE))?.metadata.archivalStatus).toBe(0);
+            await expect(api.restoreNote.mutateAsync(NOTE)).rejects.toThrow('no network');
+        } finally {
+            onlineManager.setOnline(true);
+        }
+        unmount();
+    });
 });
 
 describe('trashing a note and its version history (#1070)', () => {

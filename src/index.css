@@ -57,7 +57,7 @@
   --secondary-foreground: #2C2B29;
 
   --muted: #F2F0E9;
-  --muted-foreground: #8A8780; /* Muted Text */
+  --muted-foreground: #6B6862; /* Muted Text: 5.4:1 on --background, 4.9:1 on --muted (#1700) */
 
   --accent: #F7F5F0; /* Hover State */
   --accent-foreground: #2C2B29;
@@ -153,7 +153,6 @@
    Their secondary text and the sharing amber carry names, roles and states, so they meet
    WCAG AA (4.5:1) here, on the dialog, the popover and the tinted pills and rows. */
 .share-ui {
-  --muted-foreground: #6E6B64; /* 4.7:1 on --muted, 5.3:1 on --popover */
   --collaborative: #9a4508; /* 5.5:1 on its own 10% tint */
 }
 .dark .share-ui {
@@ -1248,7 +1247,6 @@ img.ProseMirror-separator {
 /* Autocomplete Suggestion (Ghost Text) */
 .autocomplete-suggestion {
   color: var(--muted-foreground);
-  opacity: 0.4;
   user-select: none;
   pointer-events: none;
   font-style: normal;
@@ -1262,7 +1260,7 @@ img.ProseMirror-separator {
     opacity: 0;
   }
   to {
-    opacity: 0.4;
+    opacity: 1;
   }
 }
 
@@ -1273,10 +1271,6 @@ img.ProseMirror-separator {
 
 .dark .grammar-tooltip {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
-
-.dark .autocomplete-suggestion {
-  opacity: 0.35;
 }
 
 /* Custom Scrollbar */
@@ -1554,6 +1548,11 @@ button.sync-pill:active {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  /* A still spinner looks like a stuck app (#1700) */
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
 
 /* Editor appearance (Settings → Appearance), set on <html> by useEditorAppearance.
@@ -1572,14 +1571,10 @@ button.sync-pill:active {
   max-width: none;
 }
 
-/* Every dialog and sheet: its 12px help text sits on the dialog and on cards,
-   where the app-wide --muted-foreground is under WCAG AA (3.5:1 light, 4.4:1 on a
-   dark card). These reach 5.4:1 and 5.9:1. The dark --input is barely lighter than
-   the dialog, which would hide outline buttons, fields and unchecked switches. */
-[data-slot='dialog-content'],
-[data-slot='sheet-content'] {
-  --muted-foreground: #6B6862;
-}
+/* Every dialog and sheet in dark: its 12px help text sits on the dialog and on cards,
+   where the app-wide --muted-foreground is under WCAG AA (4.4:1 on a card). This
+   reaches 5.9:1. The dark --input is barely lighter than the dialog, which would
+   hide outline buttons, fields and unchecked switches. */
 .dark [data-slot='dialog-content'],
 .dark [data-slot='sheet-content'] {
   --muted-foreground: #A19E96;
