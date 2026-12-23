@@ -262,6 +262,14 @@ export function zoomProblems(field: string, scale: number, viewport: string): st
   return problems;
 }
 
+/** After a tap on New note, the title has the focus and the keyboard is up (#1730). `focused` is measureLayout's name of the field. */
+export function newNoteProblems(focused: string | undefined, keyboardShown: boolean): string[] {
+  const problems: string[] = [];
+  if (focused !== 'textarea[Untitled]') problems.push(`after New note the focus is on ${focused ?? 'no field'}, not on the title`);
+  if (!keyboardShown) problems.push('the keyboard did not open after a tap on New note');
+  return problems;
+}
+
 /** A boot timing mark from the page: `journal-boot:<step>` at `ms` on the page's own clock. */
 export type BootMark = { step: string; ms: number };
 

@@ -5,7 +5,7 @@
  * open note opens its neighbour, creating a note from a pseudo-folder lands in
  * Main, and opening a note keeps the tag filter.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { createElement as h, act } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -59,6 +59,7 @@ vi.mock('@/hooks/useSavedSearchNotes', () => ({
 
 import { useNoteListView } from '@/hooks/useNoteListView';
 import { useNoteActions } from '@/hooks/useNoteActions';
+import { closeKeyboard } from '@/lib/newNoteFocus';
 import type { NoteListEntry } from '@/types';
 
 const note = (docId: string, folderId = 'f1') =>
@@ -89,8 +90,9 @@ async function renderHook<T>(hook: () => T) {
     }
     const el = document.createElement('div');
     const root = createRoot(el);
-    await act(async () => { root.render(h(Probe)); });
-    return { api: () => result.current!, unmount: async () => act(async () => root.unmount()) };
+    const rerender = async () => act(async () => { root.render(h(Probe)); });
+    await rerender();
+    return { api: () => result.current!, rerender, unmount: async () => act(async () => root.unmount()) };
 }
 
 describe('useNoteListView', () => {
@@ -132,19 +134,17 @@ describe('useNoteListView', () => {
 });
 
 describe('useNoteActions', () => {
+    const options = {
+        folderId: 'f1',
+        noteId: 'b',
+        selectedTag: null,
+        notes: NOTES,
+        folders: [{ id: 'f1' }],
+        closeTab: vi.fn(),
+        handleTabClose: vi.fn(),
+    };
     const actions = (overrides: Partial<Parameters<typeof useNoteActions>[0]> = {}) =>
-        renderHook(() =>
-            useNoteActions({
-                folderId: 'f1',
-                noteId: 'b',
-                selectedTag: null,
-                notes: NOTES,
-                folders: [{ id: 'f1' }],
-                closeTab: vi.fn(),
-                handleTabClose: vi.fn(),
-                ...overrides,
-            }),
-        );
+        renderHook(() => useNoteActions({ ...options, ...overrides }));
 
     it('trashes the open note and opens the next one in its place in history', async () => {
         const closeTab = vi.fn();
@@ -271,6 +271,63 @@ describe('useNoteActions', () => {
         expect(mocks.createNote).not.toHaveBeenCalled();
         expect(mocks.navigate).not.toHaveBeenCalled();
         await unmount();
+    });
+
+    describe('the keyboard for a new note on a phone (#1730)', () => {
+        const helper = () => document.querySelector('body > textarea');
+        beforeEach(() => vi.stubGlobal('innerWidth', 393));
+        afterEach(() => {
+            closeKeyboard();
+            vi.unstubAllGlobals();
+        });
+
+        it('focuses a field inside the New note tap, and keeps it until the note opens', async () => {
+            const route = { noteId: undefined as string | undefined };
+            const { api, rerender, unmount } = await renderHook(() => useNoteActions({ ...options, ...route }));
+            await act(async () => {
+                const created = api().createAndOpen('f1');
+                expect(helper()).not.toBeNull();
+                expect(document.activeElement).toBe(helper());
+                await created;
+            });
+            route.noteId = 'new';
+            await rerender();
+            expect(document.activeElement).toBe(helper());
+            await unmount();
+        });
+
+        it("closes the keyboard when the note can't be made", async () => {
+            mocks.createNote.mockRejectedValueOnce(new Error('disk full'));
+            const { api, unmount } = await actions();
+            await act(async () => expect(api().createAndOpen('f1')).rejects.toThrow('disk full'));
+            expect(helper()).toBeNull();
+            expect(document.activeElement).toBe(document.body);
+            await unmount();
+        });
+
+        it('closes the keyboard when the user goes back before the note loads', async () => {
+            const route = { noteId: undefined as string | undefined };
+            const { api, rerender, unmount } = await renderHook(() => useNoteActions({ ...options, ...route }));
+            await act(async () => api().createAndOpen('f1'));
+            route.noteId = 'new';
+            await rerender();
+            route.noteId = undefined;
+            await rerender();
+            expect(helper()).toBeNull();
+            expect(document.activeElement).toBe(document.body);
+            await unmount();
+        });
+
+        it('adds no helper field on desktop', async () => {
+            vi.stubGlobal('innerWidth', 1280);
+            const { api, unmount } = await actions();
+            await act(async () => {
+                const created = api().createAndOpen('f1');
+                expect(helper()).toBeNull();
+                await created;
+            });
+            await unmount();
+        });
     });
 
     it('tags a note created from a tag list', async () => {
