@@ -28,6 +28,7 @@ import type { CountJob, DumpJob } from './pglite-old-worker';
 import type { RestoreJob } from './pglite-worker';
 import type { OldDatabaseDump } from './oldEngines';
 import { readRestored } from './restoreDump';
+import { countUnsyncedChanges } from './queries/unsyncedChanges';
 import { initializeSchema, TRIGRAM_SEARCH_SQL } from './schema';
 import { reloadPage } from '../reloadReason';
 import { reportStorageError, trackCalls, watchDatabase } from './dbHealth';
@@ -236,6 +237,9 @@ export function flushToIndexedDb(): Promise<void> {
   });
 }
 
+// A worker whose script didn't load: offline, the retired engines aren't in the cache.
+const ENGINE_NOT_LOADED = "The database engine couldn't be loaded";
+
 /** What a worker needs to find a database. */
 const sourceOf = ({ engine, encrypted }: LocalDatabase, key: CryptoKey | null) => ({
   // The native app's database is encrypted (#1361, #1364): its worker opens its own store with this key.
@@ -295,9 +299,9 @@ async function createWorkerInstance(database: LocalDatabase, key: CryptoKey | nu
       if (event.data?.type !== 'journal-open-error') return;
       reject(Object.assign(new Error(event.data.message), { name: event.data.name }));
     });
-    // Without a message its script didn't load: offline, the retired engines aren't in the cache.
+    // An error without a message is the script's load.
     worker.addEventListener('error', (event) => {
-      if (!event.message) reject(new Error("The database engine couldn't be loaded"));
+      if (!event.message) reject(new Error(ENGINE_NOT_LOADED));
     });
   });
   // Handled where a boot waits on it; a failure nobody waits for must not be unhandled.
@@ -364,7 +368,7 @@ function runJob<Result>(
       if (type === 'journal-job-done') resolve(result);
       if (type === 'journal-job-error') reject(Object.assign(new Error(message), { name }));
     });
-    worker.addEventListener('error', (event) => reject(new Error(event.message || "The database engine couldn't be loaded")));
+    worker.addEventListener('error', (event) => reject(new Error(event.message || ENGINE_NOT_LOADED)));
     worker.postMessage(job, transfer);
   }).finally(() => {
     clearTimeout(idle);
@@ -444,7 +448,6 @@ async function openLeftover(database: LocalDatabase, key: CryptoKey | null): Pro
     if (unsynced === 0) setRetiredState(database, count.fingerprint);
   } else {
     db = await openWorkerDatabase(database, key);
-    const { countUnsyncedChanges } = await import('./queries/unsyncedChanges');
     unsynced = await countUnsyncedChanges(db);
     if (unsynced === 0) setRetiredState(database, DISCARDED);
   }
