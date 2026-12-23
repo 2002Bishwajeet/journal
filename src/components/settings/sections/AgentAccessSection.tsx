@@ -27,11 +27,9 @@ import { SectionHeader } from "../SectionHeader";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsSelect } from "../SettingsSelect";
 
-/** A whole row that is one action or link, like the rows of iOS Settings. */
 const ACTION_ROW =
   "flex min-h-14 w-full items-center justify-between gap-3 border-b px-4 py-3 text-left text-sm font-medium outline-none last:border-b-0 hover:bg-accent active:bg-accent focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50";
 
-/** A titled card of rows, with the details as a note below it. */
 function Group({ title, subtitle, note, children }: { title: string; subtitle?: string; note?: ReactNode; children: ReactNode }) {
   return (
     <div className="space-y-4">
@@ -57,7 +55,6 @@ function FolderAccessRow({
 
   return (
     <div className="border-b last:border-b-0">
-      {/* On a phone, a name too long to sit beside its access takes the line above it. */}
       <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 px-4 py-1.5 md:flex-nowrap">
         {/* A locked folder's notes never reach agents (#1427, #1543) */}
         {folder.locked ? (
@@ -281,7 +278,6 @@ function ReadAccess({ grants, onRenew, onStop }: { grants: AgentGrants; onRenew:
         }
         control={<Switch checked={active} onCheckedChange={(on) => (on ? onRenew() : onStop())} />}
       />
-      {/* Off, the switch itself starts a new 30 days. */}
       {active && (
         <button type="button" className={ACTION_ROW} onClick={onRenew}>
           Renew for 30 days

@@ -89,7 +89,6 @@ test('the page is easy to read at 390 and 1280 px', async ({ app }) => {
     }
   }
 
-  // Revoking asks first, and says what goes.
   await dialog.getByRole('button', { name: 'Revoke agent access' }).click();
   const confirm = app.getByRole('dialog', { name: 'Revoke agent access?' });
   await expect(confirm).toContainText('every folder and note');
