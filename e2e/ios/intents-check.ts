@@ -1,0 +1,186 @@
+// The App Intents in the iOS Simulator (#1106): runs New note and Add to today from the Shortcuts app
+// without text and with it while Journal is closed, and asks Siri. Then opens Journal, checks that each
+// text is there once, and runs Search notes and Open note. Runs after share-check.ts, which leaves notes.
+// CI only (the ios-share job in .github/workflows/ios-safari.yml).
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import type { BridgeAction } from '../../src/lib/native/bridge.ts';
+import { APP, APP_GROUP, OUT, UDID, browser, failures, find, screenshot, simctl, step, tap } from './app.ts';
+
+const SHORTCUTS = 'com.apple.shortcuts';
+const SNAPSHOT = `${APP_GROUP}/Bridge/snapshot.json`;
+const ACTIONS = `${APP_GROUP}/Bridge/Actions`;
+
+const queued = () =>
+  (existsSync(ACTIONS) ? readdirSync(ACTIONS) : []).map((file) => JSON.parse(readFileSync(`${ACTIONS}/${file}`, 'utf8')) as BridgeAction);
+const waitFor = (what: string, check: () => boolean | Promise<boolean>, timeout = 30_000) =>
+  browser.waitUntil(async () => check(), { timeout, interval: 500, timeoutMsg: `timed out waiting for ${what}` });
+
+const button = (label: string) => `type == 'XCUIElementTypeButton' AND label == '${label}'`;
+const text = (label: string) => `type == 'XCUIElementTypeStaticText' AND label == '${label}'`;
+const all = (predicate: string) => browser.$$(`-ios predicate string:${predicate}`);
+const shown = async (predicate: string) => (await all(`visible == true AND ${predicate}`).length) > 0;
+/** Taps the first match: Shortcuts often shows a button and its text with one label. */
+async function tapFirst(predicate: string, timeout?: number) {
+  await waitFor(predicate, () => shown(predicate), timeout);
+  await (await all(`visible == true AND ${predicate}`))[0].click();
+}
+
+const launch = (bundleId: string) => browser.execute('mobile: launchApp', { bundleId });
+const close = (bundleId: string) => browser.execute('mobile: terminateApp', { bundleId });
+
+/** Answers an intent that asks for its text. */
+async function answer(question: string, value: string) {
+  await find(text(question));
+  await screenshot(`intents-asks-${value}`);
+  await (await find(`type IN {'XCUIElementTypeTextView', 'XCUIElementTypeTextField'}`)).addValue(value);
+  await tap(button('Done'));
+}
+
+/** Every text an intent queued. Journal has to show each once. */
+const added: string[] = [];
+/** `run` has to queue `value` and say "Added" without starting Journal. */
+async function adds(type: BridgeAction['type'], value: string, run: () => Promise<unknown>) {
+  await run();
+  await find(text('Added'));
+  await screenshot(`intents-added-${value}`);
+  const matches = queued().filter((action) => action.text === value);
+  if (matches.length !== 1 || matches[0].type !== type) throw new Error(`queued "${value}" as ${JSON.stringify(matches)}`);
+  added.push(value);
+  // 1: not running, also not in the background.
+  if ((await browser.execute('mobile: queryAppState', { bundleId: APP })) !== 1) throw new Error('the intent started Journal');
+  await tap(button('Done'));
+}
+
+/** Opens a new shortcut on the list of Journal's actions. */
+async function journalActions() {
+  await tap(button('Create Shortcut'));
+  const app = text('Journal Dev');
+  // Shortcuts fills this list in the background, for minutes on a new Simulator.
+  await waitFor('Journal in the list of actions', async () => (await all(app).length) > 0, 240_000);
+  const list = await all(`type == 'XCUIElementTypeTable'`)[0];
+  for (let swipes = 0; swipes < 8 && !(await shown(app)); swipes++) {
+    await browser.execute('mobile: swipe', { direction: 'up', elementId: await list.elementId });
+  }
+  await tapFirst(app);
+}
+
+/** Runs one of Journal's actions in a new shortcut, with `value` in its Text slot if there is one. */
+async function runAction(action: string, value?: string) {
+  await launch(SHORTCUTS);
+  await journalActions();
+  await tapFirst(text(action));
+  if (value) {
+    await tapFirst(`label == 'Text'`);
+    await browser.execute('mobile: keys', { keys: [...value] });
+  }
+  await screenshot(`intents-shortcut-${action}`);
+  await tapFirst(button('Run Shortcut'));
+}
+/** Leaves the open shortcut, which saves it. */
+const closeShortcut = () => tap(button('Done'));
+
+await step('start', async () => {
+  await launch(APP);
+  await waitFor('snapshot.json', () => existsSync(SNAPSHOT), 120_000);
+  await browser.pause(3000);
+  await close(APP);
+  await launch(SHORTCUTS);
+});
+
+await step('without-text', async () => {
+  await adds('append_today', 'Water the ferns', async () => {
+    await tap(`name == 'calendar.badge.plus'`);
+    await answer('What should I add?', 'Water the ferns');
+  });
+  await adds('new_note', 'Oat milk', async () => {
+    await tap(`name == 'square.and.pencil'`);
+    await answer('What should I add?', 'Oat milk');
+  });
+});
+
+await step('list', async () => {
+  await journalActions();
+  for (const action of ['New note', 'Add to today', 'Search notes', 'Open note']) await waitFor(action, () => shown(text(action)));
+  await screenshot('intents-list');
+  await close(SHORTCUTS);
+});
+
+await step('with-text', async () => {
+  await adds('append_today', 'Call the plumber', () => runAction('Add to today', 'Call the plumber'));
+  await closeShortcut();
+  await adds('new_note', 'Paint samples', () => runAction('New note', 'Paint samples'));
+  await closeShortcut();
+});
+
+// Siri in the Simulator can stay silent, so this only warns.
+await step('siri', async () => {
+  const say = async (phrase: string) => {
+    await browser.execute('mobile: pressButton', { name: 'home' });
+    await browser.execute('mobile: siriCommand', { text: phrase });
+  };
+  try {
+    // The first request of a new Simulator only wakes Siri.
+    await say('What time is it');
+    await browser.pause(8000);
+    await say('New note in Journal');
+    await waitFor('Siri', async () => (await shown(button('Turn On'))) || shown(text('What should I add?')));
+    await screenshot('intents-siri-knows-the-phrase');
+    if (await shown(button('Turn On'))) await tap(button('Turn On'));
+    await find(`label CONTAINS 'What should I add?'`);
+    await screenshot('intents-siri-asks');
+  } catch (error) {
+    console.log(`::warning::siri: ${(error as Error).message}`);
+    await screenshot('intents-siri-silent');
+  }
+  await browser.execute('mobile: pressButton', { name: 'home' });
+});
+
+await step('journal', async () => {
+  const times = (value: string) => readFileSync(SNAPSHOT, 'utf8').split(value).length - 1;
+  await launch(APP);
+  await waitFor('Journal to take the actions', () => queued().length === 0, 60_000);
+  await waitFor('the texts in snapshot.json', () => added.every((value) => times(value) > 0));
+  await tap(`label BEGINSWITH 'Main'`, 60_000);
+  await screenshot('intents-journal');
+  await close(APP);
+  await launch(APP);
+  await browser.pause(10_000);
+  const counts = added.map((value) => `${value}: ${times(value)}`);
+  if (added.length !== 4 || added.some((value) => times(value) !== 1)) throw new Error(`not each once: ${counts.join(', ')}`);
+  await close(APP);
+});
+
+const searched = async (query: string) => {
+  await find(`label == 'Search notes' AND value == '${query}'`, 60_000);
+  await waitFor(`${query} in the results`, () => shown(`label CONTAINS '${query}' AND label != 'Search notes'`));
+  await screenshot(`intents-search-${query}`);
+};
+await step('search', async () => {
+  await runAction('Search notes');
+  await answer('What should I look for?', 'Oat milk');
+  await searched('Oat milk');
+  await close(APP);
+  await launch(SHORTCUTS);
+  await closeShortcut();
+  await runAction('Search notes', 'Paint samples');
+  await searched('Paint samples');
+  await close(APP);
+  await launch(SHORTCUTS);
+  await closeShortcut();
+});
+
+await step('open-note', async () => {
+  await runAction('Open note');
+  await tapFirst(`label CONTAINS 'Oat milk'`);
+  await waitFor('the note', () => shown(`label == 'Note title' AND value == 'Oat milk'`), 60_000);
+  await screenshot('intents-open-note');
+});
+
+await close(SHORTCUTS);
+await close(APP);
+if (failures.length) {
+  const log = simctl('spawn', UDID, 'log', 'show', '--info', '--last', '15m', '--predicate', 'process == "IntentsExtension" OR eventMessage CONTAINS "com.biswa.journal"');
+  writeFileSync(`${OUT}/intents.log`, log.slice(-2_000_000));
+}
+await browser.deleteSession().catch(() => {});
+if (failures.length) process.exit(1);
