@@ -24,3 +24,6 @@ ts	phase	decision	why	evidence	result
 2026-12-23T11:54:48+05:30	fix	openMain taps the folder again when its notes do not show	the tap came as the page appeared; the video shows the list of folders never left	run 51256780179 share.mp4; e2e/ios/app.ts	Simulator run pending
 2026-12-23T11:54:48+05:30	unit	lint, npm run build and the related Vitest files pass		local	ok
 2026-12-23T12:00:18+05:30	handoff	started the fixed checks in the Simulator on this branch	the result comes from a run outside the gate	actions run 51265545622	waiting
+2026-12-23T12:45:41+05:30	fix	the native link hook keeps its effect when the location changes	navigate changes with every location, so the restored last folder ended the wait for the note's folder and the link was lost	src/hooks/useNativeDeepLink.ts; run 51265545622 16-open-note-failed.png, 01-edit-failed.png	test with the real router fails without the fix, passes with it
+2026-12-23T12:45:41+05:30	fix	the check types the slot's text key by key, ends with the keyboard's Done, and finds a slot at the end of the line	keys() holds all keys down and fails on a double letter; the label of Search notes ends with the slot	run 51265545622 with-text-failed.xml, search-failed.xml; e2e/ios/intents-check.ts fillText	Simulator run pending
+2026-12-23T12:45:41+05:30	unit	lint, npm run build and useNativeDeepLink.test.tsx pass		local	ok

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isNativeApp } from '@/lib/native';
 import { MAIN_FOLDER_ID } from '@/lib/homebase';
@@ -38,6 +38,9 @@ async function noteFolderId(id: string): Promise<string> {
  */
 export function useNativeDeepLink(): void {
     const navigate = useNavigate();
+    // `navigate` changes with every location: as a dependency it ended the wait for a note's folder when
+    // the last folder was restored, and the link was lost (#1106).
+    const go = useEffectEvent((route: string) => navigate(route));
     useEffect(() => {
         if (!isNativeApp()) return;
         let stopped = false;
@@ -58,7 +61,7 @@ export function useNativeDeepLink(): void {
             const target = link;
             const folder = target.kind === 'note' ? noteFolderId(target.id) : Promise.resolve(MAIN_FOLDER_ID);
             void folder.then((folderId) => {
-                if (!stopped) navigate(nativeDeepLinkRoute(target, folderId));
+                if (!stopped) go(nativeDeepLinkRoute(target, folderId));
             });
         };
 
@@ -75,5 +78,5 @@ export function useNativeDeepLink(): void {
             stopped = true;
             unlisten?.();
         };
-    }, [navigate]);
+    }, []);
 }

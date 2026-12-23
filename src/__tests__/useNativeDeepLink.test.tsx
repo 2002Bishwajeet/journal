@@ -20,18 +20,19 @@ vi.mock('@tauri-apps/plugin-deep-link', () => ({
 }));
 
 const late = vi.hoisted(() => ({ calls: 0 }));
+const database = vi.hoisted(() => ({ ready: Promise.resolve() }));
 
 vi.mock('@/lib/db', () => ({
     getAppState: async () => null,
     getSearchIndexEntry: async () => null,
-    getDatabase: async () => ({
+    getDatabase: () => database.ready.then(() => ({
         query: async (_sql: string, [id]: string[]) => ({
             rows:
                 id === '0b9b5e3c-3f1e-4b8a-9a35-1d1f3f6c2a10' || (id === '2d9b5e3c-3f1e-4b8a-9a35-1d1f3f6c2a10' && ++late.calls > 3)
                     ? [{ folder_id: 'work' }]
                     : [],
         }),
-    }),
+    })),
 }));
 
 import { useNativeDeepLink } from '@/hooks/useNativeDeepLink';
@@ -64,6 +65,11 @@ function Probe() {
     useEffect(() => {
         seen = pathname + search;
     }, [pathname, search]);
+    return null;
+}
+
+function RestoreSession() {
+    useSessionPersistence();
     return null;
 }
 
@@ -127,16 +133,12 @@ describe('useNativeDeepLink', () => {
         const Editor = lazy(() => new Promise<{ default: () => null }>((resolve) => {
             showEditor = () => resolve({ default: () => null });
         }));
-        const Layout = () => {
-            useSessionPersistence();
-            return null;
-        };
         root = createRoot(document.createElement('div'));
         await act(async () => {
             root.render(
                 <BrowserRouter>
                     <Probe />
-                    <Layout />
+                    <RestoreSession />
                     <Suspense>
                         <Routes>
                             <Route path="/:folderId/:noteId" element={<Editor />} />
@@ -151,6 +153,18 @@ describe('useNativeDeepLink', () => {
         await act(async () => showEditor());
         await waitFor(() => expect(result.current).toBe(`/work/${ID}`));
         expect(window.location.pathname).toBe(`/work/${ID}`);
+    });
+
+    it('opens the note of a cold-start link when the last folder is restored before the database is up (#1106)', async () => {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ lastFolderId: 'last', lastNoteId: null }));
+        plugin.current = [`journal://note/${ID}`];
+        let open = () => { };
+        database.ready = new Promise((resolve) => { open = resolve; });
+        root = createRoot(document.createElement('div'));
+        await act(async () => root.render(<BrowserRouter><Probe /><RestoreSession /></BrowserRouter>));
+        await waitFor(() => expect(result.current).toBe('/last'));
+        open();
+        await waitFor(() => expect(result.current).toBe(`/work/${ID}`));
     });
 
     it('sends a note that is not on this device to Main, where the editor says "Note not found"', async () => {

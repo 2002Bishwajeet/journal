@@ -89,8 +89,9 @@ async function journalActions(tries = 4) {
 
 /** Types into the Text slot of the open shortcut's action. */
 async function fillText(value: string) {
-  // iOS has the action as one element ("Add , Text,  to today"): tap along its line until a tap hits the slot.
-  const line = await find(`label CONTAINS ', Text,'`);
+  // iOS has the action as one element ("Add , Text,  to today", "Search notes for , Text"): tap along its
+  // line until a tap hits the slot.
+  const line = await find(`label CONTAINS ', Text'`);
   const [at, size] = [await line.getLocation(), await line.getSize()];
   const y = at.y + size.height / 2;
   const typing = () => shown(`type == 'XCUIElementTypeKeyboard'`);
@@ -99,10 +100,11 @@ async function fillText(value: string) {
     await browser.pause(1500);
   }
   if (!(await typing())) throw new Error('no tap opened the Text slot');
-  await browser.keys(value);
+  // One by one: `keys` holds all the keys of a text down together, which fails on a double letter.
+  for (const key of value) await browser.keys(key);
   await screenshot(`intents-typed-${value}`);
-  // An empty place ends the typing: the keyboard covers Run Shortcut.
-  await browser.execute('mobile: tap', { x: 200, y: 300 });
+  // The keyboard covers Run Shortcut. Its Done comes after the one of the editor, which closes that.
+  await (await all(`visible == true AND ${button('Done')}`)).at(-1)!.click();
 }
 
 /** Runs one of Journal's actions in a new shortcut, with `value` in its Text slot if there is one. */
