@@ -11,8 +11,9 @@ import { TocPanel } from "@/components/editor/TocPanel";
 import { TocToggle } from "@/components/editor/EditorToolbar";
 import { FindReplaceBar } from "@/components/editor/FindReplaceBar";
 import { SyncStatus } from "@/components/layout";
+import { BackButton } from "@/components/layout/BackButton";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, Globe, Minimize2 } from "lucide-react";
+import { Globe, Minimize2 } from "lucide-react";
 import { SharedAccessPopover } from '@/components/editor/SharedAccessPopover';
 import { LinkedMentions } from "@/components/editor/LinkedMentions";
 import { VoiceReviewBar } from "@/components/voice/VoiceNotes";
@@ -157,15 +158,11 @@ function EditorLayout({
               )
         }
       >
-        <Button
-          variant="ghost"
-          aria-label={`Back to ${screen?.backLabel ?? "notes"}`}
-          className={cn("-ml-2 h-11 min-w-11 gap-0 pl-1 pr-2 text-base", deviceType === "tablet" && "hidden")}
+        <BackButton
+          label={screen?.backLabel ?? "Notes"}
           onClick={onBack}
-        >
-          <ChevronLeft className="size-6" aria-hidden />
-          <span className="max-w-28 truncate">{screen?.backLabel ?? "Notes"}</span>
-        </Button>
+          className={cn("-ml-2", deviceType === "tablet" && "hidden")}
+        />
         <span
           aria-hidden={titleInView}
           className={cn(

@@ -39,7 +39,7 @@ async function fillTrash(page: Page) {
     await page.getByRole('alertdialog').or(page.getByRole('dialog')).getByRole('button', { name: 'Move to Trash' }).click();
     await expect(page.getByTestId('note-row').filter({ hasText: title })).toHaveCount(0);
   }
-  await page.getByRole('button', { name: 'Back to notes' }).click();
+  await page.getByRole('button', { name: 'Back to Journal' }).click();
   await page.getByRole('complementary', { name: 'Sidebar' }).getByRole('button', { name: /^Trash/ }).click();
   for (const title of TITLES) await expect(page.getByText(title)).toBeVisible();
 }
@@ -159,7 +159,7 @@ test('Trash rows stay in the gutter, and a long press restores or deletes foreve
     await expect(trashRows(page)).toHaveCount(1);
 
     // The restored note is back in Main; the deleted one is not.
-    await page.getByRole('button', { name: 'Back to notes' }).click();
+    await page.getByRole('button', { name: 'Back to Journal' }).click();
     await selectFolder(page, 'Main');
     await expect(page.getByTestId('note-row').filter({ hasText: KEEP })).toBeVisible();
     await expect(page.getByTestId('note-row').filter({ hasText: GONE })).toHaveCount(0);

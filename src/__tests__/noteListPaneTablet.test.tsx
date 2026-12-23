@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { NoteListPane } from "@/components/layout/NoteListPane";
@@ -8,9 +8,7 @@ import { NoteListPane } from "@/components/layout/NoteListPane";
 // The private notes offer needs a query client and the identity's opt-in state (#1539)
 vi.mock("@/components/auth/PrivateNotesBanner", () => ({ PrivateNotesBanner: () => null, PrivateNotesRow: () => null }));
 vi.mock("@/components/layout/NoteList", () => ({
-  default: ({ onBack, backLabel }: { onBack?: () => void; backLabel?: string }) => (
-    <div>{onBack && <button onClick={onBack}>{backLabel ?? "Back to notes"}</button>}</div>
-  ),
+  default: ({ back }: { back?: ReactNode }) => <div>{back}</div>,
 }));
 vi.mock("@/components/layout/SyncStatus", () => ({ SyncStatus: () => null }));
 vi.mock("@/components/layout/HiddenNotesView", () => ({ HiddenNotesView: () => null }));
@@ -60,7 +58,7 @@ describe("NoteListPane on a tablet (#832)", () => {
 
   it("opens the folders from the header's leading button", async () => {
     const { onOpenSidebar } = await renderPane({ isDesktop: false, isTablet: true });
-    const button = [...container.querySelectorAll("button")].find((b) => b.textContent === "Show folders")!;
+    const button = [...container.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Show folders")!;
     await act(async () => button.click());
     expect(onOpenSidebar).toHaveBeenCalledTimes(1);
   });

@@ -128,6 +128,8 @@ export interface UseSearchModalReturn {
     query: string;
     entries: SearchEntry[];
     selectedIndex: number;
+    /** An arrow key has moved the selection since the search opened. */
+    arrowsUsed: boolean;
     /** A query is waiting for its results; the rows on screen are from the one before. */
     isLoading: boolean;
     /** Folder names by id, for the rows' meta line. */
@@ -177,6 +179,7 @@ export function useSearchModal({
     // Filter suggestions above the notes, so a note's row index is its result index plus this.
     const suggestionCountRef = useRef(0);
     const [selectedIndex, setSelectedIndex] = useState(0);
+    const [arrowsUsed, setArrowsUsed] = useState(false);
     const [pendingQuery, setPendingQuery] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement | null>(null);
     const [recentNotes, setRecentNotes] = useState(loadRecentNotes);
@@ -201,6 +204,7 @@ export function useSearchModal({
         setQuery("");
         setResults(null);
         setSelectedIndex(0);
+        setArrowsUsed(false);
         setPendingQuery(null);
         onClose();
     }, [onClose]);
@@ -437,6 +441,7 @@ export function useSearchModal({
                 if (entries.length === 0) return;
                 const nextIndex = Math.min(selectedIndex + 1, entries.length - 1);
                 setSelectedIndex(nextIndex);
+                setArrowsUsed(true);
 
                 // Scroll active item into view
                 const nextEl = document.getElementById(`search-result-${nextIndex}`);
@@ -448,6 +453,7 @@ export function useSearchModal({
                 if (entries.length === 0) return;
                 const prevIndex = Math.max(selectedIndex - 1, 0);
                 setSelectedIndex(prevIndex);
+                setArrowsUsed(true);
 
                 // Scroll active item into view
                 const prevEl = document.getElementById(`search-result-${prevIndex}`);
@@ -485,6 +491,7 @@ export function useSearchModal({
         query,
         entries,
         selectedIndex,
+        arrowsUsed,
         isLoading,
         folderNames,
         searchText: parsed.text,

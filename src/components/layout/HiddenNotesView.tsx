@@ -1,5 +1,5 @@
-import { memo, useRef, useState } from "react";
-import { ChevronLeft, FileText, MoreHorizontal, Trash2, type LucideIcon } from "lucide-react";
+import { memo, useRef, useState, type ReactNode } from "react";
+import { FileText, MoreHorizontal, Trash2, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ActionSheet } from "@/components/ui/action-sheet";
@@ -38,10 +38,8 @@ interface HiddenNotesViewProps {
   headerAction?: { label: string; onClick: () => void; confirm: { title: string; description: string } };
   /** Phone and tablet (#830): a large title, and the header action in a More (…) action sheet. */
   compact?: boolean;
-  /** Compact only: renders a leading back button. */
-  onBack?: () => void;
-  /** Accessible name of the Back button (the tablet one opens the folders). */
-  backLabel?: string;
+  /** Compact only: the bar's leading button (Back on a phone, Show folders on a tablet). */
+  back?: ReactNode;
   className?: string;
 }
 
@@ -59,8 +57,7 @@ function HiddenNotesViewComponent({
   rowActions,
   headerAction,
   compact = false,
-  onBack,
-  backLabel = "Back to notes",
+  back,
   className,
 }: HiddenNotesViewProps) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -134,11 +131,7 @@ function HiddenNotesViewComponent({
     return (
       <div className={cn("flex flex-col h-full w-full min-w-0", className)}>
         <div className={cn(largeTitleBarClass(largeTitle.collapsed), "justify-between")}>
-          {onBack && (
-            <Button variant="ghost" size="icon" aria-label={backLabel} className="size-11 shrink-0" onClick={onBack}>
-              <ChevronLeft className="h-5 w-5" />
-            </Button>
-          )}
+          {back}
           <BarTitle show={largeTitle.collapsed}>{title}</BarTitle>
           {headerAction && (
             <Button

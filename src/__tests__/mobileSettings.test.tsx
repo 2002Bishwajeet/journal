@@ -4,7 +4,7 @@
  * "Settings" back button; the list has Done.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 vi.mock('@/components/ui/dialog', () => ({ DialogTitle: ({ children }: { children: string }) => <h2>{children}</h2> }));
@@ -65,7 +65,9 @@ describe('MobileSettings', () => {
     expect(container.querySelector('[role=region]')?.textContent).toBe('appearance page');
     expect(container.querySelector('ul')).toBeNull();
 
-    await act(async () => button('Settings').click());
+    const back = button('Settings');
+    expect(back.getAttribute('aria-label')).toBe('Back to Settings');
+    await act(async () => back.click());
     expect(onPage).toHaveBeenCalledWith(null);
   });
 });
@@ -101,5 +103,54 @@ describe('MobileSettings on Android (#1182)', () => {
     const list = container.querySelector('ul')!;
     expect(list.className).not.toContain('rounded-xl');
     expect(list.className).toContain('-mx-5');
+  });
+});
+
+describe('Settings slide (#1702)', () => {
+  let slides: string[];
+  let updates: Promise<void>[];
+
+  beforeEach(() => {
+    slides = [];
+    updates = [];
+    document.startViewTransition = ((update: () => Promise<void>) => {
+      slides.push(document.documentElement.dataset.nav ?? 'forward');
+      const updated = update();
+      updates.push(updated);
+      return { finished: updated };
+    }) as never;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (document as { startViewTransition?: unknown }).startViewTransition;
+  });
+
+  const media = (matches: boolean) => vi.spyOn(window, 'matchMedia').mockReturnValue({ matches } as MediaQueryList);
+  function Settings() {
+    const [page, setPage] = useState<string | null>(null);
+    return <MobileSettings sections={sections} page={page as never} onPage={setPage} onClose={onClose} />;
+  }
+
+  it('pushes a page forward and pops it back, each ending once the new screen is there', async () => {
+    media(false);
+    await act(async () => root.render(<Settings />));
+    await act(async () => button('Appearance').click());
+    expect(container.querySelector('[role=region]')?.textContent).toBe('appearance page');
+    await updates[0];
+    await act(async () => button('Settings').click());
+    expect(container.querySelector('[role=region]')).toBeNull();
+    await updates[1];
+    expect(slides).toEqual(['forward', 'back']);
+  });
+
+  it('with reduced motion both are instant', async () => {
+    media(true);
+    await act(async () => root.render(<Settings />));
+    await act(async () => button('Appearance').click());
+    expect(container.querySelector('[role=region]')?.className).not.toContain('animate-in');
+    await act(async () => button('Settings').click());
+    expect(container.querySelector('[role=region]')).toBeNull();
+    expect(slides).toEqual([]);
   });
 });

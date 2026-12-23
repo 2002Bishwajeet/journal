@@ -28,7 +28,7 @@ test('Move to Trash, then Back, goes back past the trashed note', async ({ brows
     await expect(page.getByTestId('note-row').filter({ hasText: title })).toHaveCount(0);
 
     // The folder list's Back goes to the sidebar, not to the trashed note.
-    await page.getByRole('button', { name: 'Back to notes', exact: true }).tap();
+    await page.getByRole('button', { name: 'Back to Journal', exact: true }).tap();
     await expect.poll(() => pathOf(page)).not.toBe(notePath);
     await expect.poll(() => pathOf(page)).toBe('/');
     await expect(page.getByText('Looking for this note…')).toHaveCount(0);

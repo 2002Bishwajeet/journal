@@ -154,13 +154,17 @@ export async function shareNotePublicly(page: Page, title: string): Promise<stri
     return shareUrl;
 }
 
+/** Waits for a running phone push or pop (`slideNavigate`) to end: a screenshot in the middle shows both screens. */
+export const slideDone = (page: Page) =>
+    page.waitForFunction(() => !document.documentElement.matches(':active-view-transition'));
+
 /**
  * Open a Settings section: a tab on desktop, a row of the section list on a phone (#831).
  * A phone that shows a section page goes Back to the list first.
  */
 export async function openSettingsSection(dialog: Locator, name: string): Promise<void> {
     const tab = dialog.getByRole('tab', { name, exact: true });
-    const back = dialog.getByRole('button', { name: 'Settings', exact: true });
+    const back = dialog.getByRole('button', { name: 'Back to Settings' });
     if (await back.count()) await back.click();
     // Diagnostics is a "Troubleshooting" page under About on a phone.
     const rowName = name === 'Account' ? /^Account/ : name;
@@ -168,9 +172,10 @@ export async function openSettingsSection(dialog: Locator, name: string): Promis
     if (name === 'Diagnostics' && !(await tab.count())) {
         await listRow('About').click();
         await dialog.getByRole('button', { name: 'Troubleshooting' }).click();
-        return;
+    } else {
+        await tab.or(listRow(rowName)).click();
     }
-    await tab.or(listRow(rowName)).click();
+    await slideDone(dialog.page());
 }
 
 /** The open Settings section: the tab panel on desktop, the section page on a phone. */

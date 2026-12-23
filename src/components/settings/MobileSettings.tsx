@@ -1,8 +1,11 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useLayoutEffect } from "react";
+import { ChevronRight } from "lucide-react";
+import { BackButton } from "@/components/layout/BackButton";
 import { DialogTitle } from "@/components/ui/dialog";
 import { TrialChip } from "@/components/license/License";
 import { useAccountSettings } from "@/hooks/useAccountSettings";
 import { useThemePreference } from "@/hooks/useThemePreference";
+import { routeRendered, slideNavigate } from "@/lib/navDirection";
 import { isAndroidPhone } from "@/lib/settingsPlatform";
 import { cn, formatRelativeTime } from "@/lib/utils/index";
 import type { SettingsSection, SettingsSectionId } from "./sections";
@@ -39,6 +42,11 @@ export default function MobileSettings({ sections, page, onPage, onClose }: Mobi
     : lastSyncedAt
       ? `Synced ${formatRelativeTime(lastSyncedAt)}`
       : null;
+  // Pages slide like routes (#1702). The system Back and the iOS swipe change `page` from
+  // outside, so they play no slide of ours, as everywhere else.
+  const goTo = (next: SettingsSectionId | null) =>
+    slideNavigate(next ? "forward" : "back", () => onPage(next));
+  useLayoutEffect(routeRendered, [page]);
   const hints: Partial<Record<SettingsSectionId, string | null>> = {
     appearance: THEME_LABEL[theme],
     about: `v${__APP_VERSION__}`,
@@ -60,24 +68,17 @@ export default function MobileSettings({ sections, page, onPage, onClose }: Mobi
       {current ? (
         <>
           <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-border/60 px-2 pt-[env(safe-area-inset-top)]">
-            <button
-              type="button"
-              onClick={() => onPage(null)}
-              className="flex min-h-11 items-center gap-0.5 justify-self-start rounded-md pl-1 pr-3 text-base text-primary active:opacity-60"
-            >
-              <ChevronLeft className="h-6 w-6" aria-hidden="true" />
-              Settings
-            </button>
+            <BackButton label="Settings" onClick={() => goTo(null)} className="-ml-1 justify-self-start" />
             {/* The dialog keeps its "Settings" name on every page. */}
             <DialogTitle className="sr-only">Settings</DialogTitle>
             <h2 className="text-base font-semibold">{current.label}</h2>
           </header>
-          {/* key remounts the page so each drill-in slides in from the right. */}
+          {/* key: Troubleshooting opens from About at its own top. */}
           <div
             key={current.id}
             role="region"
             aria-label={current.label}
-            className="min-h-0 flex-1 animate-in slide-in-from-right-8 fade-in-0 overflow-y-auto overscroll-contain px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-5 duration-(--duration-push) ease-(--ease-standard) motion-reduce:animate-none"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-5"
           >
             <current.Component close={onClose} />
             {current.id === "about" && diagnostics && (
@@ -85,7 +86,7 @@ export default function MobileSettings({ sections, page, onPage, onClose }: Mobi
                 <li>
                   <button
                     type="button"
-                    onClick={() => onPage("diagnostics")}
+                    onClick={() => goTo("diagnostics")}
                     className="flex min-h-[52px] w-full items-center gap-3 px-4 text-left active:bg-foreground/5"
                   >
                     <diagnostics.icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -136,7 +137,7 @@ export default function MobileSettings({ sections, page, onPage, onClose }: Mobi
                           <li key={section.id}>
                             <button
                               type="button"
-                              onClick={() => onPage(section.id)}
+                              onClick={() => goTo(section.id)}
                               aria-label={identity ? `Account, ${identity}` : "Account"}
                               className="flex min-h-[68px] w-full items-center gap-3 px-4 text-left active:bg-foreground/5"
                             >
@@ -156,7 +157,7 @@ export default function MobileSettings({ sections, page, onPage, onClose }: Mobi
                         <li key={section.id} className={rowClass}>
                           <button
                             type="button"
-                            onClick={() => onPage(section.id)}
+                            onClick={() => goTo(section.id)}
                             aria-labelledby={`settings-row-${section.id}`}
                             aria-describedby={hint ? `settings-hint-${section.id}` : undefined}
                             className="flex min-h-[52px] w-full items-center gap-3 px-4 text-left active:bg-foreground/5"

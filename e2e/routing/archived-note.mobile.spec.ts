@@ -38,7 +38,7 @@ test('archive a note, find it in Archive, unarchive it and open it again', async
     await page.getByRole('menu').getByRole('menuitem', { name: 'Unarchive note' }).tap();
     await expect(archivedRow(page, title)).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Back to notes' }).tap();
+    await page.getByRole('button', { name: 'Back to Journal' }).tap();
     await foldersNav(page).getByRole('button', { name: 'Main', exact: true }).tap();
     await page.getByTestId('note-row').filter({ hasText: title }).tap();
     await expect(activeEditor(page)).toContainText('Kept in the archive');

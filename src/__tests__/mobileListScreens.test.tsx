@@ -128,7 +128,6 @@ function trash(props: { compact: boolean; notes?: NoteListEntry[]; onEmpty?: () 
       rowActions={props.rowActions ?? []}
       headerAction={{ label: "Empty Trash", onClick: props.onEmpty ?? vi.fn(), confirm: { title: "Empty Trash?", description: "" } }}
       compact={props.compact}
-      onBack={props.compact ? vi.fn() : undefined}
     />
   );
 }
