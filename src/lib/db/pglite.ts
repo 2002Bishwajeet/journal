@@ -2,40 +2,39 @@ import { PGliteWorker } from '@electric-sql/pglite/worker';
 import type { PGliteInterface } from '@electric-sql/pglite';
 import { live } from '@electric-sql/pglite/live';
 import type { PGliteWithLive } from '@electric-sql/pglite/live';
-import { reportBootPhase, reportBootError, clearBootError, markBoot, startOpenProgress, reportOpenProgress, finishOpenProgress } from '../bootProgress';
+import { reportBootPhase, reportBootError, clearBootError, markBoot, startOpenProgress, reportOpenProgress, finishOpenProgress, reportDatabaseUpdate } from '../bootProgress';
 import { nativePlatform } from '../native';
+import { databaseExists, deleteDatabase, indexedDbNames, DATA_DIRS, LOCAL_DATABASES, type LocalDatabase } from './localDatabases';
 import {
-  databaseExists,
-  dumpLegacyDatabase,
-  retireLegacyDatabase,
-  cleanUpLegacyDatabase,
-  preserveLegacyDatabase,
-  skipLegacyMigration,
-  legacyMigrationSkipped,
+  deleteRetiredDatabase,
+  findOldDatabase,
   getStoredPGliteVersion,
+  isRetired,
+  legacyMigrationSkipped,
+  movesKeepStopping,
+  noteMoveEnded,
+  noteMoveStarted,
+  preserveLegacyDatabase,
+  retiredState,
+  setRetiredState,
   setStoredPGliteVersion,
-  type LegacyDump,
+  skipLegacyMigration,
+  workerId,
+  DISCARDED,
+  LegacyMigrationError,
+  PGLITE_VERSION,
 } from './pglite-migrate';
+import type { CountJob, DumpJob } from './pglite-old-worker';
+import type { RestoreJob } from './pglite-worker';
+import type { OldDatabaseDump } from './oldEngines';
+import { readRestored } from './restoreDump';
 import { initializeSchema, TRIGRAM_SEARCH_SQL } from './schema';
 import { reloadPage } from '../reloadReason';
 import { reportStorageError, trackCalls, watchDatabase } from './dbHealth';
-import { ENCRYPTED_STORE, encryptionOff, loadDatabaseKey, PassphraseNeededError, usesEncryptedDatabase, usesPassphrase } from './databaseKey';
+import { encryptionOff, loadDatabaseKey, PassphraseNeededError, usesEncryptedDatabase, usesPassphrase } from './databaseKey';
 
-// PGlite 0.5 runs Postgres 18, which can't open the Postgres 17 data dir the
-// older engines left at 'idb://journal-db'. Using a new dir lets the legacy DB
-// survive until its data has been restored here (see initDatabase).
-const DATA_DIR = 'idb://journal-db-pg18';
-// DATA_DIR's IndexedDB database. In the native app it is a plain one an older build left (#1362).
-export const PLAIN_DATABASE = '/pglite/journal-db-pg18';
-// The Postgres 17 database of builds older than PGlite 0.5. The native app deletes it unread (#1362).
-export const LEGACY_DATABASE = '/pglite/journal-db';
-const PGLITE_VERSION = '0.5';
-// Marks this data dir as already carrying the legacy data. The version stamp
-// alone can't: anything that resets it (an old-build tab, a rollback, two new
-// tabs racing) would otherwise --clean a stale dump over the migrated data.
-const MIGRATION_MARKER_TABLE = 'pglite_legacy_migrated';
-// Web Lock serializing the legacy migration across tabs.
-const MIGRATION_LOCK = 'journal-db-migrate';
+// Web Lock that lets one tab move an old database. The 0.5 build takes the same one.
+const MOVE_LOCK = 'journal-db-migrate';
 
 let dbPromise: Promise<PGliteInterface> | null = null;
 // In-flight retry, so concurrent Retry clicks share one attempt.
@@ -49,6 +48,14 @@ let workerOpenFailed: Promise<never> = new Promise(() => {});
 
 // Set when this native app launch runs on the database an older build left (#1362, #1435).
 let leftoverSession = false;
+
+// The database this page has open.
+let openedDatabase: LocalDatabase | null = null;
+// Set when this page moved an old database, which then stays until a later launch.
+let movedOnThisPage = false;
+// Fails the job a worker runs for the move (runJob), when the page stops that worker.
+let failJob: ((error: Error) => void) | null = null;
+let pageStopped = false;
 
 // Whether the current worker won the leader election, for a hang's diagnostic (#1467).
 let leaderNow = false;
@@ -65,6 +72,13 @@ export function isLeftoverSession(): boolean {
   return leftoverSession;
 }
 
+function stopWorker(worker: Worker) {
+  pageStopped = true;
+  worker.terminate();
+  // Ends a move, so that another page can take its lock.
+  failJob?.(new Error('The page was put in the background'));
+}
+
 /**
  * Safari keeps a page it leaves in its back/forward cache with the database worker
  * suspended but still holding PGlite's leader election lock. The next page's worker then
@@ -73,7 +87,7 @@ export function isLeftoverSession(): boolean {
  */
 function onPageHide(event: PageTransitionEvent) {
   if (!event.persisted || !currentWorker) return;
-  currentWorker.terminate();
+  stopWorker(currentWorker);
   addEventListener('pageshow', () => reloadPage('pageshow-persisted'), { once: true });
 }
 
@@ -89,7 +103,7 @@ function onVisibilityChange() {
 
 function onFreeze() {
   if (!currentWorker) return;
-  currentWorker.terminate();
+  stopWorker(currentWorker);
   document.addEventListener('resume', () => reloadPage('freeze-resume'), { once: true });
 }
 
@@ -221,35 +235,41 @@ export function flushToIndexedDb(): Promise<void> {
   });
 }
 
-/**
- * `relaxedDurability` (the default) lets a COMMIT return before the write has
- * been flushed to IndexedDB, which is much faster but means committed data can
- * be lost in a crash. Pass false for a launch that cannot afford that.
- */
-async function createWorkerInstance(relaxedDurability = true, key: CryptoKey | null = null): Promise<PGliteInterface> {
-  // The native app's database is encrypted (#1361, #1364): the worker opens its own store with
-  // this key instead of DATA_DIR.
-  const options: Record<string, unknown> = {
-    ...(key ? { key } : { dataDir: DATA_DIR }),
-    // Forwarded to the worker's init(), which passes it to the engine.
-    relaxedDurability,
-    // Must differ from the pre-0.5 build's id: PGliteWorker derives its leader
-    // election lock from it, so sharing one with an old-build tab would run our
-    // queries — the restore included — against that tab's legacy data dir.
-    id: 'journal-pglite-pg18',
-    extensions: { live },
-  };
+/** What a worker needs to find a database. */
+const sourceOf = ({ engine, encrypted }: LocalDatabase, key: CryptoKey | null) => ({
+  // The native app's database is encrypted (#1361, #1364): its worker opens its own store with this key.
+  ...(encrypted && key ? { key } : { dataDir: DATA_DIRS[engine] }),
+  ...(engine === 'pg17' && { storedVersion: getStoredPGliteVersion() }),
+});
+
+/** Starts the worker of the live engine, or the one of the retired engines. The one before it must be stopped. */
+function startWorker({ engine }: LocalDatabase): Worker {
   if (!currentWorker) {
     addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('freeze', onFreeze);
   }
-  currentWorker = new Worker(new URL('./pglite-worker.ts', import.meta.url), { type: 'module' });
+  currentWorker = engine === 'pg19'
+    ? new Worker(new URL('./pglite-worker.ts', import.meta.url), { type: 'module' })
+    : new Worker(new URL('./pglite-old-worker.ts', import.meta.url), { type: 'module' });
+  return currentWorker;
+}
+
+async function createWorkerInstance(database: LocalDatabase, key: CryptoKey | null): Promise<PGliteInterface> {
+  const options: Record<string, unknown> = {
+    ...sourceOf(database, key),
+    // One per engine: PGliteWorker derives its leader election lock from it, so sharing one with an
+    // old-build tab would run our queries against that tab's database. The PostgreSQL 18 one is the
+    // 0.5 build's, as both are then on the same database.
+    id: workerId(database),
+    extensions: { live },
+  };
+  const worker = startWorker(database);
   leaderNow = false;
   // Android's encrypted open can take seconds on a large account: the splash shows how far it is (#1365).
   if (key && nativePlatform() === 'android') {
     startOpenProgress();
-    currentWorker.addEventListener('message', (event: MessageEvent<{ type?: string; done: number; total: number }>) => {
+    worker.addEventListener('message', (event: MessageEvent<{ type?: string; done: number; total: number }>) => {
       if (event.data?.type === 'journal-open-progress') reportOpenProgress(event.data.done, event.data.total);
     });
   }
@@ -257,7 +277,7 @@ async function createWorkerInstance(relaxedDurability = true, key: CryptoKey | n
   // And this tab's worker won the leader election (#806). Listened for here, from the worker's
   // start: PGliteWorker only listens for `leader-now` once create() has taken its tab lock, so a
   // worker that wins the election first leaves db.isLeader false for good (#1446).
-  currentWorker.addEventListener('message', (event: MessageEvent<{ type?: string; step: string; at: number; text: string }>) => {
+  worker.addEventListener('message', (event: MessageEvent<{ type?: string; step: string; at: number; text: string }>) => {
     if (event.data?.type === 'journal-boot-mark') markBoot(event.data.step, event.data.at - performance.timeOrigin);
     if (event.data?.type === 'leader-now') {
       leaderNow = true;
@@ -266,16 +286,19 @@ async function createWorkerInstance(relaxedDurability = true, key: CryptoKey | n
     // The encrypted store can no longer write (workerFs.ts): a reload opens it again (#1467).
     if (event.data?.type === 'journal-storage-error') reportStorageError(event.data.text, true);
   });
-  const worker = currentWorker;
   workerOpenFailed = new Promise<never>((_, reject) => {
     worker.addEventListener('message', (event: MessageEvent<{ type?: string; name: string; message: string }>) => {
       if (event.data?.type !== 'journal-open-error') return;
       reject(Object.assign(new Error(event.data.message), { name: event.data.name }));
     });
+    // Without a message its script didn't load: offline, the retired engines aren't in the cache.
+    worker.addEventListener('error', (event) => {
+      if (!event.message) reject(new Error("The database engine couldn't be loaded"));
+    });
   });
   // Handled where a boot waits on it; a failure nobody waits for must not be unhandled.
   workerOpenFailed.catch(() => {});
-  return PGliteWorker.create(currentWorker, options).then((db) => {
+  const created = PGliteWorker.create(worker, options).then((db) => {
     finishOpenProgress();
     // WASM fetched + compiled and the worker leader elected — the slowest
     // step of a cold boot, reported for the splash progress bar.
@@ -286,97 +309,14 @@ async function createWorkerInstance(relaxedDurability = true, key: CryptoKey | n
     // Every call is recorded while it runs, for the heartbeat's diagnostic (#1467).
     return trackCalls(db);
   });
-}
-
-/**
- * Restores a legacy pg_dump into `database`, at most once. Resolves false when
- * the marker table shows this data dir already carries the legacy data.
- *
- * Exported for the real-engine test rather than kept inline: the SQL here is
- * order-sensitive in a way a mocked database can't catch — pg_dump output sets
- * search_path to '' for the whole session, so every statement after it must be
- * schema-qualified.
- */
-export async function restoreLegacyDump(database: PGliteInterface, dump: string): Promise<boolean> {
-  // All-or-nothing, and at most once: a failed restore rolls back, and the
-  // marker table — which no legacy dump can contain — tells a later launch
-  // that this dir already carries the data, whatever the stamp says.
-  const restored = await database.transaction(async (tx) => {
-    const marker = await tx.query<{ present: boolean }>(
-      `SELECT to_regclass('public.${MIGRATION_MARKER_TABLE}') IS NOT NULL AS present`,
-    );
-    if (marker.rows[0]?.present) return false;
-    await tx.exec(dump);
-    await tx.exec(
-      `CREATE TABLE IF NOT EXISTS public.${MIGRATION_MARKER_TABLE} (migrated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP);`,
-    );
-    return true;
+  return Promise.race([created, workerOpenFailed]).catch((err: unknown) => {
+    worker.terminate();
+    throw err;
   });
-  // pg_dump output clears search_path session-wide; restore the default or
-  // every unqualified query in this worker session would fail.
-  await database.exec('RESET search_path;');
-  return restored;
 }
 
-/**
- * Runs the legacy migration when this launch still needs it. Resolves the
- * migrated database, or null to continue to the normal boot.
- */
-async function migrateLegacyDatabase(): Promise<PGliteInterface | null> {
-  const storedVersion = getStoredPGliteVersion();
-  // The user chose to open without their legacy data; it stays on disk,
-  // unmigrated, until a future launch can offer it back.
-  const skipped = legacyMigrationSkipped();
-
-  if (storedVersion !== PGLITE_VERSION && !skipped) {
-    let dump: LegacyDump | null;
-    try {
-      dump = await dumpLegacyDatabase(storedVersion);
-    } catch (err) {
-      // dumpLegacyDatabase throws (LegacyMigrationError) only when a legacy
-      // database exists but its dump failed. Fail the boot rather than open an
-      // empty writable database: nothing is stamped or deleted, the legacy data
-      // stays put, and the user isn't invited to write into a journal that a
-      // later retry would --clean over.
-      console.error('[DB] Legacy PGlite migration failed; not booting:', err);
-      throw err;
-    }
-    if (dump) {
-      console.log('[DB] Restoring legacy data into PGlite 0.5...');
-      // Durable for this launch: relaxed durability would let the restore's
-      // COMMIT return before the data reached IndexedDB, so a crash between it
-      // and the legacy delete below would lose the restore while the stamp
-      // claims the migration is done. Later launches run relaxed.
-      const db = await createWorkerInstance(false);
-      try {
-        const restored = await restoreLegacyDump(db, dump.sql);
-        setStoredPGliteVersion(PGLITE_VERSION);
-        // The dump carries template1's contents when it came from there, which
-        // is the only case where deleting without re-checking is safe.
-        await retireLegacyDatabase(storedVersion, dump.fromTemplate1);
-        console.log(
-          restored
-            ? '[DB] Migration complete, initializing schema...'
-            : '[DB] Legacy data was already restored here, skipping restore',
-        );
-        await initializeSchema(db);
-      } catch (err) {
-        // A rolled-back restore leaves this dir without the legacy data, and
-        // nothing stamped or deleted. Close the worker (schema failures included)
-        // so a retry can elect a fresh leader, and fail instead of running empty.
-        console.error('[DB] Legacy migration failed; not booting:', err);
-        await db.close().catch(() => {});
-        throw err;
-      }
-      return db;
-    }
-  }
-  return null;
-}
-
-/** A worker on the plain DATA_DIR, or with a key on the encrypted store, with the schema set up. */
-async function openWorkerDatabase(key: CryptoKey | null): Promise<PGliteInterface> {
-  const db = await createWorkerInstance(true, key);
+/** Sets up the schema of the database in `db`, which this page then runs on. */
+async function setUpDatabase(database: LocalDatabase, db: PGliteInterface): Promise<PGliteInterface> {
   try {
     await Promise.race([initializeSchema(db), workerOpenFailed]);
   } catch (err) {
@@ -384,50 +324,203 @@ async function openWorkerDatabase(key: CryptoKey | null): Promise<PGliteInterfac
     await db.close().catch(() => {});
     throw err;
   }
+  openedDatabase = database;
   return db;
 }
 
+/** Opens a database with its engine and sets its schema up. The key opens an encrypted one. */
+const openWorkerDatabase = async (database: LocalDatabase, key: CryptoKey | null) =>
+  setUpDatabase(database, await createWorkerInstance(database, key));
+
+// A job that shows no progress for this long has failed.
+const JOB_IDLE_MS = 5 * 60_000;
+
+/** Runs a job in a worker of `database`'s engine, and stops that worker, with the engine in it, when it is done. */
+function runJob<Result>(
+  database: LocalDatabase,
+  job: DumpJob | CountJob | RestoreJob,
+  transfer: Transferable[] = [],
+  onProgress?: (percent: number) => void,
+): Promise<Result> {
+  const worker = startWorker(database);
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<Result>((resolve, reject) => {
+    failJob = reject;
+    const waitForNews = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => reject(new Error('The database worker stopped answering')), JOB_IDLE_MS);
+    };
+    waitForNews();
+    worker.addEventListener('message', (event: MessageEvent<{ type?: string; result: Result; percent: number; name: string; message: string }>) => {
+      const { type, result, percent, name, message } = event.data;
+      if (type === 'journal-job-progress') {
+        waitForNews();
+        onProgress?.(percent);
+      }
+      if (type === 'journal-job-done') resolve(result);
+      if (type === 'journal-job-error') reject(Object.assign(new Error(message), { name }));
+    });
+    worker.addEventListener('error', (event) => reject(new Error(event.message || "The database engine couldn't be loaded")));
+    worker.postMessage(job, transfer);
+  }).finally(() => {
+    clearTimeout(idle);
+    failJob = null;
+    worker.terminate();
+  });
+}
+
 /**
- * The native app's database, desktop and phone (#1361, #1362, #1364). A plain database an older build left is
- * deleted once the encrypted one is open, and so is the older Postgres 17 one, unread. If it has changes that never synced, this launch
+ * Moves an old database into `target`, a new one for the live engine, as SQL (#1731): Postgres can't
+ * open the files of another major version. One engine at a time, each in its own worker, as a phone
+ * has no memory for both. The dump only ever is in memory, and the old database stays as it is; a
+ * later launch deletes it. When the move fails, this launch runs on the old database and its engine.
+ */
+async function moveDatabase(old: LocalDatabase, target: LocalDatabase, key: CryptoKey | null): Promise<PGliteInterface> {
+  reportDatabaseUpdate(0);
+  try {
+    if (movesKeepStopping()) throw new Error('The last moves were cut short');
+    noteMoveStarted();
+    console.log(`[DB] Moving the ${old.engine} database to ${target.engine}...`);
+    const dump = await runJob<OldDatabaseDump>(old, { type: 'journal-dump', ...sourceOf(old, key) });
+    reportDatabaseUpdate(50);
+    // An earlier attempt may have left one that opens and is empty.
+    await deleteDatabase(target);
+    if (dump.sql) {
+      const { sql, fingerprint } = dump;
+      await runJob(target, { type: 'journal-restore', ...sourceOf(target, key), sql, fingerprint }, [sql.buffer], (percent) =>
+        reportDatabaseUpdate(50 + Math.floor(percent * 0.45)),
+      );
+    }
+    const db = await openWorkerDatabase(target, key);
+    if (dump.leftBehind) preserveLegacyDatabase();
+    else setRetiredState(old, dump.fingerprint);
+    noteMoveEnded();
+    movedOnThisPage = true;
+    console.log('[DB] The database is moved');
+    return db;
+  } catch (err) {
+    // This page reloads when it is shown again.
+    if (pageStopped) throw err;
+    noteMoveEnded();
+    // A wrong passphrase, which the page asks for again.
+    if (err instanceof Error && err.name === 'WrongKeyError') throw err;
+    console.error('[DB] Could not move the old database; opening it as it is:', err);
+    await deleteDatabase(target).catch((reason: unknown) => console.warn('[DB] Could not delete the unfinished database:', reason));
+    try {
+      return await openWorkerDatabase(old, key);
+    } catch (openError) {
+      console.error('[DB] Could not open the old database either:', openError);
+      throw old.engine === 'pg17' ? new LegacyMigrationError(err) : openError;
+    }
+  } finally {
+    reportDatabaseUpdate(null);
+  }
+}
+
+/**
+ * Opens a database this device is done with, when it has changes that never synced, so that this
+ * launch's syncs send them: ones a tab on an old build saved after the move, or ones in a database
+ * of the other kind, plain or encrypted (#1362, #1435). Null: it has none and can be deleted.
+ */
+async function openLeftover(database: LocalDatabase, key: CryptoKey | null): Promise<PGliteInterface | null> {
+  if (!(await databaseExists(indexedDbNames(database))) || (await isRetired(database))) return null;
+  let db: PGliteInterface | null = null;
+  let unsynced: number;
+  if (database.engine === 'pg18') {
+    const count = await runJob<{ unsynced: number; fingerprint: string }>(database, { type: 'journal-count-changes', ...sourceOf(database, key) });
+    unsynced = count.unsynced;
+    if (unsynced === 0) setRetiredState(database, count.fingerprint);
+  } else {
+    db = await openWorkerDatabase(database, key);
+    const { countUnsyncedChanges } = await import('./queries/unsyncedChanges');
+    unsynced = await countUnsyncedChanges(db);
+    if (unsynced === 0) setRetiredState(database, DISCARDED);
+  }
+  if (unsynced === 0) {
+    await db?.close().catch(() => {});
+    return null;
+  }
+  console.warn(`[DB] The database ${indexedDbNames(database)[0]} has ${unsynced} unsynced changes; opening it to sync them`);
+  leftoverSession = database.encrypted !== usesEncryptedDatabase();
+  return db ?? openWorkerDatabase(database, key);
+}
+
+/** Opens the live engine's database, if one is there with its tables in it, and tells which old database they came from. */
+async function openIfComplete(target: LocalDatabase, key: CryptoKey | null): Promise<{ db: PGliteInterface; fingerprint: string | null } | null> {
+  if (!(await databaseExists(indexedDbNames(target)))) return null;
+  let db: PGliteInterface | undefined;
+  try {
+    db = await createWorkerInstance(target, key);
+    const { complete, fingerprint } = await Promise.race([readRestored(db), workerOpenFailed]);
+    if (complete) return { db, fingerprint };
+  } catch (err) {
+    // An encrypted one whose first write was cut short. Any other error says nothing of what is in it.
+    if (!(err instanceof Error && err.name === 'IncompleteStoreError')) {
+      await db?.close().catch(() => {});
+      throw err;
+    }
+  }
+  await db?.close().catch(() => {});
+  return null;
+}
+
+/** Opens the live engine's database when an old one is there too, and moves the old one first if that was never finished. */
+async function openBesideOld(old: LocalDatabase, target: LocalDatabase, key: CryptoKey | null): Promise<PGliteInterface> {
+  if (retiredState(old) === DISCARDED) return openWorkerDatabase(target, key);
+  const complete = await openIfComplete(target, key);
+  if (!complete) return moveDatabase(old, target, key);
+  if (old.engine === 'pg17') return setUpDatabase(target, complete.db);
+  // The move was cut short after its last write, before it was noted here.
+  if (retiredState(old) === null && complete.fingerprint !== null) setRetiredState(old, complete.fingerprint);
+  if (await isRetired(old)) return setUpDatabase(target, complete.db);
+  await complete.db.close();
+  const leftover = await openLeftover(old, key).catch((err: unknown) => {
+    // Its changes can't be counted, so it is kept. A later launch tries again.
+    console.warn('[DB] Could not read the old database; keeping it:', err);
+    return null;
+  });
+  return leftover ?? openWorkerDatabase(target, key);
+}
+
+/** The app's database, plain, or encrypted with a key. */
+async function openDatabase(key: CryptoKey | null): Promise<PGliteInterface> {
+  const target: LocalDatabase = { engine: 'pg19', encrypted: key !== null };
+  // A sign-out couldn't delete it, and it has that identity's notes.
+  if (retiredState(target) === DISCARDED) {
+    await deleteRetiredDatabase(target);
+    if (retiredState(target) !== null) throw new Error('Close the other tabs with your journal, then try again');
+  }
+  const old = await findOldDatabase(target.encrypted);
+  if (!old) return openWorkerDatabase(target, key);
+  // Two tabs would each move it, and one would clear what the other restored.
+  const open = () => openBesideOld(old, target, key);
+  const db = await navigator.locks.request(MOVE_LOCK, { ifAvailable: true }, (lock) => (lock ? open() : null));
+  if (db) return db;
+  // Another tab is moving it.
+  reportDatabaseUpdate(0);
+  return navigator.locks.request(MOVE_LOCK, open).finally(() => reportDatabaseUpdate(null));
+}
+
+/**
+ * The native app's database, desktop and phone (#1361, #1362, #1364). A plain database an older build
+ * left is deleted once the encrypted one is open. If it has changes that never synced, this launch
  * runs on it instead, so the sync sends them first (isLeftoverSession). Its data is never
  * copied into the encrypted database, which starts empty and syncs from Homebase.
  */
 async function openDesktopDatabase(): Promise<PGliteInterface> {
-  let leftover = false;
-  if (await databaseExists([PLAIN_DATABASE])) {
-    let plain: PGliteInterface | null = null;
-    try {
-      plain = await openWorkerDatabase(null);
-      const { countUnsyncedChanges } = await import('./queries/syncRecords');
-      const unsynced = await countUnsyncedChanges(plain);
-      if (unsynced > 0) {
-        console.warn(`[DB] The plain database an older build left has ${unsynced} unsynced changes; opening it to sync them`);
-        leftoverSession = true;
-        return plain;
-      }
-      leftover = true;
-    } catch (err) {
+  for (const database of LOCAL_DATABASES.filter(({ engine, encrypted }) => !encrypted && engine !== 'pg17')) {
+    const leftover = await openLeftover(database, null).catch((err: unknown) => {
       // Its changes can't be counted, so it is kept. A later launch tries again.
       console.warn('[DB] Could not read the plain database an older build left; keeping it:', err);
-    }
-    await plain?.close().catch(() => {});
+      return null;
+    });
+    if (leftover) return leftover;
   }
-  const db = await openWorkerDatabase(await loadDatabaseKey()).catch((err: unknown) => {
+  return openDatabase(await loadDatabaseKey()).catch((err: unknown) => {
     // A wrong passphrase (#1363) asks again.
     if (usesPassphrase() && err instanceof Error && err.name === 'WrongKeyError') throw new PassphraseNeededError(false, true);
     throw err;
   });
-  if (leftover) {
-    const { deleteLocalDatabase } = await import('./localReset');
-    deleteLocalDatabase(PLAIN_DATABASE).catch((err) => console.warn('[DB] Could not delete the plain database:', err));
-  }
-  // Its notes are on Homebase and this engine can't open it, so it is deleted without a sync.
-  if (await databaseExists([LEGACY_DATABASE])) {
-    const { deleteLocalDatabase } = await import('./localReset');
-    deleteLocalDatabase(LEGACY_DATABASE).catch((err) => console.warn('[DB] Could not delete the legacy database:', err));
-  }
-  return db;
 }
 
 // The encrypted store can't be opened, so it is deleted (#1435): its notes are on Homebase.
@@ -443,36 +536,30 @@ const UNOPENABLE = ['DatabaseKeyMissingError', 'CorruptStoreError', 'WrongKeyErr
  * counted is kept for a later launch. Nothing is copied. Null: open the plain database.
  */
 async function leaveEncryptedStore(): Promise<PGliteInterface | null> {
-  const stores = [`${ENCRYPTED_STORE}.a`, `${ENCRYPTED_STORE}.b`];
-  const present = await databaseExists(stores);
+  const encrypted = LOCAL_DATABASES.filter((database) => database.encrypted);
+  const present = await databaseExists(encrypted.flatMap(indexedDbNames));
   const { appLockOn } = await import('../native/bridge');
   if (present || appLockOn()) {
     const { setAppLock } = await import('../appLock');
     await setAppLock(false).catch((err: unknown) => console.warn('[DB] Could not turn the app lock off:', err));
   }
   if (!present) return null;
-  let encrypted: PGliteInterface | null = null;
-  try {
-    encrypted = await openWorkerDatabase(await loadDatabaseKey(true));
-    const { countUnsyncedChanges } = await import('./queries/syncRecords');
-    const unsynced = await countUnsyncedChanges(encrypted);
-    if (unsynced > 0) {
-      console.warn(`[DB] The encrypted store left behind has ${unsynced} unsynced changes; opening it to sync them`);
-      leftoverSession = true;
-      return encrypted;
+  for (const database of encrypted) {
+    if (!(await databaseExists(indexedDbNames(database)))) continue;
+    try {
+      const leftover = await openLeftover(database, await loadDatabaseKey(true));
+      if (leftover) return leftover;
+    } catch (err) {
+      if (!(err instanceof Error && UNOPENABLE.includes(err.name))) {
+        console.warn('[DB] Could not count the changes in the encrypted store left behind; keeping it:', err);
+        return null;
+      }
+      console.warn('[DB] The encrypted store left behind can\'t be opened; deleting it:', err);
+      setRetiredState(database, DISCARDED);
     }
-  } catch (err) {
-    if (!(err instanceof Error && UNOPENABLE.includes(err.name))) {
-      console.warn('[DB] Could not count the changes in the encrypted store left behind; keeping it:', err);
-      await encrypted?.close().catch(() => {});
-      return null;
-    }
-    console.warn('[DB] The encrypted store left behind can\'t be opened; deleting it:', err);
   }
-  await encrypted?.close().catch(() => {});
   try {
-    const { deleteLocalDatabase } = await import('./localReset');
-    for (const name of stores) await deleteLocalDatabase(name);
+    for (const database of encrypted) await deleteRetiredDatabase(database);
     const { get, del } = await import('idb-keyval');
     const { QUERY_CACHE_KEY } = await import('../queryCache');
     if ((await get(QUERY_CACHE_KEY)) instanceof Uint8Array) await del(QUERY_CACHE_KEY);
@@ -485,48 +572,40 @@ async function leaveEncryptedStore(): Promise<PGliteInterface | null> {
   return null;
 }
 
+const isOpened = ({ engine, encrypted }: LocalDatabase) => openedDatabase?.engine === engine && openedDatabase.encrypted === encrypted;
+
+/** Deletes the databases earlier launches were done with, once this one runs on the live engine's. */
+async function deleteRetiredDatabases(): Promise<void> {
+  // Its notes are on Homebase, and the encrypted database never takes them from it, so it goes unread.
+  const pg17: LocalDatabase = { engine: 'pg17', encrypted: false };
+  if (usesEncryptedDatabase() && (await databaseExists(indexedDbNames(pg17)))) setRetiredState(pg17, DISCARDED);
+  for (const database of LOCAL_DATABASES) {
+    if (!isOpened(database)) await deleteRetiredDatabase(database);
+  }
+}
+
+/** Sign-out: deletes the databases this page doesn't run on, so none brings this identity's notes back to the next. */
+export async function deleteOtherDatabases(): Promise<void> {
+  for (const database of LOCAL_DATABASES) {
+    if (isOpened(database) || !(await databaseExists(indexedDbNames(database)))) continue;
+    // What can't be deleted now is never opened again.
+    setRetiredState(database, DISCARDED);
+    await deleteRetiredDatabase(database);
+  }
+}
+
 async function initDatabase(): Promise<PGliteInterface> {
-  if (usesEncryptedDatabase()) return openDesktopDatabase();
-  if (encryptionOff()) {
-    const leftover = await leaveEncryptedStore();
-    if (leftover) return leftover;
-  }
-  // Two tabs booting on legacy data would each open the legacy dir with their
-  // own engine, and the first to finish would delete it under the other. The
-  // lock lets one migrate; the rest re-read the stamp inside it and fall
-  // through. Already-migrated boots never wait on it.
-  if (getStoredPGliteVersion() !== PGLITE_VERSION && !legacyMigrationSkipped()) {
-    const migrated = navigator.locks
-      ? await navigator.locks.request(MIGRATION_LOCK, migrateLegacyDatabase)
-      : await migrateLegacyDatabase();
-    if (migrated) return migrated;
-  }
-
-  const storedVersion = getStoredPGliteVersion();
-  const skipped = legacyMigrationSkipped();
-
-  if (storedVersion === PGLITE_VERSION) {
-    // The migration's own delete of the legacy DB is blocked by the tab's open
-    // IndexedDB connection to it, so it outlives the migration. A launch that
-    // never opens it can finish the job — off the boot path, failures logged.
-    cleanUpLegacyDatabase().catch((err) => console.warn('[DB] Legacy database cleanup failed:', err));
-  }
-
-  console.log('[DB] Creating PGlite worker instance...');
-  const db = await createWorkerInstance();
-  try {
+  const encrypted = usesEncryptedDatabase();
+  const leftover = encryptionOff() ? await leaveEncryptedStore() : null;
+  if (leftover) return leftover;
+  const db = encrypted ? await openDesktopDatabase() : await openDatabase(null);
+  if (openedDatabase?.engine === 'pg19' && openedDatabase.encrypted === encrypted) {
     // Leave the stamp alone for a skipped migration: the legacy data is still
     // there, waiting, and must not look like it was migrated.
-    if (!skipped) setStoredPGliteVersion(PGLITE_VERSION);
-    console.log('[DB] PGlite worker ready, initializing schema...');
-    await initializeSchema(db);
-    console.log('[DB] Schema initialized');
-  } catch (err) {
-    // Don't leak the worker: a retry would add a second one on this dataDir.
-    await db.close().catch(() => {});
-    throw err;
+    if (!encrypted && !legacyMigrationSkipped()) setStoredPGliteVersion(PGLITE_VERSION);
+    // Off the boot path, failures logged.
+    if (!movedOnThisPage) deleteRetiredDatabases().catch((err) => console.warn('[DB] Could not delete an old database:', err));
   }
-
   return db;
 }
 

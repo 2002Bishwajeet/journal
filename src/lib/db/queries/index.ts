@@ -4,6 +4,7 @@ export * from './search';
 export * from './folders';
 export * from './appState';
 export * from './syncRecords';
+export * from './unsyncedChanges';
 export * from './images';
 export * from './syncErrors';
 export * from './diagnostics';

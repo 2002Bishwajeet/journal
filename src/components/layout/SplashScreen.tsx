@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getBootProgress, getBootError, getBootFailureCount, subscribeBootProgress } from '@/lib/bootProgress';
+import { getBootProgress, getBootError, getBootFailureCount, getDatabaseUpdate, subscribeBootProgress } from '@/lib/bootProgress';
 import { useOpenProgress } from '@/hooks/useOpenProgress';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -238,6 +238,9 @@ export function SplashScreen({ className }: SplashScreenProps) {
   const progress = useSyncExternalStore(subscribeBootProgress, getBootProgress);
   // A slow encrypted open on Android (#1365): how many of its blocks are read.
   const openPercent = useOpenProgress();
+  // A move to a new database engine (#1731), which can take longer than any other boot.
+  const updatePercent = useSyncExternalStore(subscribeBootProgress, getDatabaseUpdate);
+  const updating = updatePercent !== null;
 
   useEffect(() => {
     const id = setInterval(() => setQuip((q) => q + 1), 2500);
@@ -247,9 +250,13 @@ export function SplashScreen({ className }: SplashScreenProps) {
   // From mount, not page load: the splash also covers loads later in a session.
   const [stalled, setStalled] = useState(false);
   useEffect(() => {
+    if (updating) return;
     const timer = setTimeout(() => setStalled(true), BOOT_TIMEOUT_MS);
-    return () => clearTimeout(timer);
-  }, []);
+    return () => {
+      clearTimeout(timer);
+      setStalled(false);
+    };
+  }, [updating]);
 
   if (stalled) {
     return (
@@ -309,7 +316,12 @@ export function SplashScreen({ className }: SplashScreenProps) {
         </div>
 
         {/* Rotating quip — key remount replays the fade on each change */}
-        {openPercent === null ? (
+        {updating ? (
+          <p className="mt-4 h-4 text-xs text-muted-foreground">
+            <span role="status">Updating your notes database…</span>{' '}
+            <span aria-hidden="true" className="tabular-nums">{updatePercent}%</span>
+          </p>
+        ) : openPercent === null ? (
           <p
             key={quip}
             aria-hidden="true"

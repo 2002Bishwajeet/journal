@@ -1,17 +1,10 @@
 import { del } from 'idb-keyval';
-import { LEGACY_DATABASE, PLAIN_DATABASE, shutDownDatabase } from './pglite';
-import { ENCRYPTED_STORE, usesPassphrase } from './databaseKey';
+import { shutDownDatabase } from './pglite';
+import { usesPassphrase } from './databaseKey';
+import { deleteDatabase, LOCAL_DATABASES } from './localDatabases';
+import { setRetiredState } from './pglite-migrate';
 import { QUERY_CACHE_KEY } from '@/lib/queryCache';
 import { removeAllUnsavedCopies } from '@/lib/yjs/unsavedEdits';
-
-/**
- * Deletes an IndexedDB database. pglite-cipher's delete also waits out WebKit, which reports
- * a delete as blocked while the connection a closed worker had is still closing.
- */
-export async function deleteLocalDatabase(name: string): Promise<void> {
-  const { IndexedDbBackend } = await import('pglite-cipher');
-  await new IndexedDbBackend(name).destroy();
-}
 
 /**
  * "Reset local data and sync again" (#1362), only ever the user's choice: deletes the native
@@ -21,7 +14,10 @@ export async function deleteLocalDatabase(name: string): Promise<void> {
  */
 export async function resetLocalData(): Promise<void> {
   await shutDownDatabase();
-  for (const name of [`${ENCRYPTED_STORE}.a`, `${ENCRYPTED_STORE}.b`, PLAIN_DATABASE, LEGACY_DATABASE]) await deleteLocalDatabase(name);
+  for (const database of LOCAL_DATABASES) {
+    await deleteDatabase(database);
+    setRetiredState(database, null);
+  }
   // Sealed with the old key: the new one couldn't open them (#1429).
   await del(QUERY_CACHE_KEY);
   removeAllUnsavedCopies();
