@@ -70,17 +70,9 @@ jobs:
     - name: Build the app for the Simulator
       run: "set -o pipefail\nnpm run tauri:ios:init\nnpx tauri ios build --debug --target aarch64-sim --config '{\"build\":{\"beforeBuildCommand\":\"\"}}' 2>&1 | tee build.log | grep -vE '^\\s+(Compiling|Downloaded)' | tail -400\napp=$(find src-tauri/gen/apple/build -name '*.app' -not -path '*.xcarchive/*' -prune | head -1)\nfor appex in PlugIns/ShareExtension.appex Extensions/IntentsExtension.appex; do\n  if [ ! -d \"$app/$appex\" ]; then echo \"::error::No app with $appex\"; exit 1; fi\ndone\necho \"IOS_APP=$PWD/$app\" >> \"$GITHUB_ENV\"\n"
       if: ${{ !inputs.app_run }}
-    - name: Metadata
-      if: ${{ !cancelled() && !inputs.app_run }}
-      run: 'find src-tauri/gen/apple/build -name Metadata.appintents -print
-
-        for f in $(find src-tauri/gen/apple/build -name extract.actionsdata); do echo "== $f"; python3 -m json.tool "$f"; done
-
-        find ~/Library/Developer/Xcode/DerivedData -name extract.actionsdata | head
-
-        grep -nE "appintentsmetadataprocessor|error:|warning: .*(ntent)" build.log | cut -c1-400 | head -40
-
-        mkdir -p out-app && ditto -c -k --keepParent "$IOS_APP" out-app/app.zip'
+    - name: Zip app
+      if: ${{ !inputs.app_run }}
+      run: mkdir -p out-app && ditto -c -k --keepParent "$IOS_APP" out-app/app.zip
     - name: Save app
       if: ${{ !inputs.app_run }}
       uses: actions/cache/save@v5
@@ -97,6 +89,12 @@ jobs:
     - name: Unzip app
       if: ${{ inputs.app_run }}
       run: mkdir x && ditto -x -k out-app/app.zip x && mv x/*.app x/J.app && echo "IOS_APP=$PWD/x/J.app" >> "$GITHUB_ENV"
+    - name: Metadata
+      if: ${{ !cancelled() && env.IOS_APP }}
+      continue-on-error: true
+      run: 'find "$IOS_APP" -name extract.actionsdata -print0 | while IFS= read -r -d '''' f; do echo "== $f"; python3 -m json.tool "$f"; done
+
+        if [ -f build.log ]; then grep -nE "appintentsmetadataprocessor|error:|warning: .*(ntent)" build.log | cut -c1-400 | head -40; fi'
     - name: Boot an iPhone 15 simulator
       run: 'RUNTIME=$(xcrun simctl list runtimes available -j | jq -r ''[.runtimes[] | select(.platform == "iOS" and (.version | test("^1[78]\\.")))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier // empty'')
 
