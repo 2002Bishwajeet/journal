@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bootProblem, gestureProblems, layoutProblems, safeAreaProblem, zoomProblems, type GestureProbe, type Layout } from '../../e2e/ios/checks';
+import { appTabBarProblem, appToolbarProblem, bootProblem, gestureProblems, layoutProblems, safeAreaProblem, zoomProblems, type GestureProbe, type Layout } from '../../e2e/ios/checks';
 
 // A clean iPhone 15 portrait layout in Safari, keyboard down.
 const ok: Layout = {
@@ -212,5 +212,25 @@ describe('iOS Safari reload boot check (#901)', () => {
 
   it('should report a boot that never reached the app', () => {
     expect(bootProblem(marks.slice(0, 2), 8_000)).toBe('the app never showed (no ui boot mark)');
+  });
+});
+
+describe('iOS app page height (#1699)', () => {
+  it('should pass an app tab bar right above the home indicator', () => {
+    expect(appTabBarProblem(818, 852)).toBeNull();
+  });
+
+  it('should fail when the page ends above the bottom of the screen', () => {
+    expect(appTabBarProblem(725, 852)).toBe('the page ends at 759, the screen at 852');
+  });
+
+  it('should fail an app tab bar under the home indicator', () => {
+    expect(appTabBarProblem(852, 852)).toBe('the page ends at 886, the screen at 852');
+  });
+
+  it('should pass only an app toolbar that sits on the keyboard', () => {
+    expect(appToolbarProblem(548, 561)).toBeNull();
+    expect(appToolbarProblem(455, 561)).toBe('the toolbar buttons end 106 pt above the keyboard, not 13');
+    expect(appToolbarProblem(641, 561)).toBe('the toolbar buttons end -80 pt above the keyboard, not 13');
   });
 });

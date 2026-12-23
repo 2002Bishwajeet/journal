@@ -452,6 +452,27 @@ fn allow_swipe_navigation(webview: tauri::webview::PlatformWebview) {
     }
 }
 
+/// iOS: lays the page out over the whole screen (#1699). WebKit insets the scroll view
+/// by the safe areas until it reads the page's `viewport-fit=cover`, and takes those
+/// insets off the page's height. It then drops the insets but keeps that height, so the
+/// page ended above the bottom of the screen by both. Set before the first load: set
+/// later, it changes nothing.
+#[cfg(target_os = "ios")]
+fn fill_screen(webview: tauri::webview::PlatformWebview) {
+    use objc2::runtime::AnyObject;
+
+    // UIScrollViewContentInsetAdjustmentNever
+    const NEVER: isize = 2;
+    // `inner()` is the WKWebView, and `with_webview` runs this on the main thread.
+    unsafe {
+        let webview = &*webview.inner().cast::<AnyObject>();
+        let scroll_view: Option<&AnyObject> = objc2::msg_send![webview, scrollView];
+        if let Some(scroll_view) = scroll_view {
+            let _: () = objc2::msg_send![scroll_view, setContentInsetAdjustmentBehavior: NEVER];
+        }
+    }
+}
+
 /// Desktop auto-update (#1141). Checks the `plugins.updater` endpoint in
 /// tauri.conf.json at launch, every `UPDATE_EVERY`, and when the machine wakes
 /// or the main window gets the focus once `UPDATE_MIN_GAP` has passed since the
@@ -1161,6 +1182,9 @@ pub fn run() {
 
             #[cfg(any(target_os = "ios", target_os = "macos"))]
             window.with_webview(allow_swipe_navigation)?;
+
+            #[cfg(target_os = "ios")]
+            window.with_webview(fill_screen)?;
 
             #[cfg(target_os = "linux")]
             webview_recovery::watch(&window)?;
