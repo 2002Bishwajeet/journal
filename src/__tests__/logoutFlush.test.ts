@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/db', () => ({
     clearAllLocalData: vi.fn(async () => { mocks.calls.push('clear'); }),
     flushToIndexedDb: mocks.flush,
+    // The databases older builds left (#1731).
+    deleteOtherDatabases: vi.fn(async () => { mocks.calls.push('delete-old'); }),
 }));
 vi.mock('@/hooks/auth/useVerifyToken', () => ({ useVerifyToken: () => ({ data: undefined, isFetchedAfterMount: false }) }));
 vi.mock('@/hooks/useOnlineContext', () => ({ useOnlineContext: () => ({ isOnline: true }) }));
@@ -68,7 +70,7 @@ describe('logout', () => {
 
         finishFlush();
         await done;
-        expect(mocks.calls).toEqual(['zk-forget', 'clear', 'flush', 'idb-delete:journal-query-cache', 'navigate']);
+        expect(mocks.calls).toEqual(['zk-forget', 'clear', 'flush', 'delete-old', 'idb-delete:journal-query-cache', 'navigate']);
         await unmount();
     });
 
@@ -120,7 +122,7 @@ describe('logout', () => {
 
         await logout();
         delete window.__JOURNAL_NATIVE__;
-        expect(mocks.calls).toEqual(['zk-forget', 'plugin:journal-bridge|bridge_wipe', 'clear', 'idb-delete:journal-query-cache', 'navigate']);
+        expect(mocks.calls).toEqual(['zk-forget', 'plugin:journal-bridge|bridge_wipe', 'clear', 'delete-old', 'idb-delete:journal-query-cache', 'navigate']);
         await unmount();
     });
 
@@ -151,7 +153,7 @@ describe('logout', () => {
         const { logout, unmount } = await renderLogout();
 
         await logout();
-        expect(mocks.calls).toEqual(['zk-forget', 'clear', 'idb-delete:journal-query-cache', 'keychain-clear', 'keychain-flush', 'navigate']);
+        expect(mocks.calls).toEqual(['zk-forget', 'clear', 'delete-old', 'idb-delete:journal-query-cache', 'keychain-clear', 'keychain-flush', 'navigate']);
 
         // An entry that can't be deleted would sign the revoked token in again: no reload.
         mocks.calls.length = 0;

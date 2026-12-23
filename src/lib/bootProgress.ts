@@ -68,6 +68,19 @@ export function getOpenProgress(): OpenProgress | null {
     return openProgress;
 }
 
+let databaseUpdate: number | null = null;
+
+/** The percent of a move to a new database engine (#1731) that is done, or null once it is over. */
+export function reportDatabaseUpdate(percent: number | null): void {
+    if (percent === databaseUpdate) return;
+    databaseUpdate = percent;
+    listeners.forEach((listener) => listener());
+}
+
+export function getDatabaseUpdate(): number | null {
+    return databaseUpdate;
+}
+
 /** One page load that was on its way into the app, as Settings → Diagnostics lists it (#1655). */
 export interface BootStart {
     /** When the page began to load. */

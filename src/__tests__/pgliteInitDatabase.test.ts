@@ -1,139 +1,175 @@
 /**
- * Ordering and lifecycle contract of initDatabase's legacy-migration path
- * (pglite.ts).
+ * What a launch does with the databases on the device (pglite.ts): which it opens, moves, syncs first or
+ * deletes, and in which order.
  *
- * The dangerous failures are stamping the PGlite version or deleting the legacy
- * database when the data did not actually land in the new data dir, and leaving
- * workers running behind a failed boot. These tests drive initDatabase (via
- * getDatabase) against a fake worker DB and a mocked pglite-migrate, recording
- * the order of the steps that matter.
+ * The dangerous failures are deleting an old database when its data did not actually land in the new
+ * one, opening an empty database while an old one holds data, and leaving workers running behind a
+ * failed boot. These tests drive getDatabase over fake IndexedDB databases, with fake engines behind the
+ * workers, recording the order of the steps that matter. pgliteMove.test.ts has the real engines.
  */
+import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { DATA_DIRS, databaseFingerprint, indexedDbNames, type Engine, type LocalDatabase } from '../lib/db/localDatabases';
+import { FakeLocks } from './databaseTabs';
 
-type Dump = { sql: string; fromTemplate1: boolean } | null;
+type Kind = `${Engine} ${'plain' | 'encrypted'}`;
+
+const PG19: LocalDatabase = { engine: 'pg19', encrypted: false };
+const PG18: LocalDatabase = { engine: 'pg18', encrypted: false };
+const PG17: LocalDatabase = { engine: 'pg17', encrypted: false };
 
 const mocks = {
   events: [] as string[],
   workerOptions: [] as Array<Record<string, unknown>>,
   worker: null as EventTarget | null,
   marks: [] as Array<{ step: string; startTime?: number }>,
-  storedVersion: '0.4' as string | null,
-  dump: { sql: 'DUMP SQL', fromTemplate1: false } as Dump,
   dumpError: null as Error | null,
   restoreError: null as Error | null,
   schemaError: null as Error | null,
-  markerPresent: false,
-  skipped: false,
-  preserveOk: true,
-  skipOk: true,
+  // PGlite 0.3's tables in template1, which the dump doesn't have.
+  leftBehind: false,
+  // The databases with tables, and the fingerprint the restore left in them.
+  tables: new Map<Kind, string | null>(),
+  // What an engine fails to open a database with.
+  openError: {} as Partial<Record<Kind, string>>,
+  // The changes in a database that never synced.
+  unsynced: {} as Partial<Record<Kind, number | 'unreadable'>>,
   // The desktop app's database_key answer (#1361).
   keyAnswer: { key: Array<number>(32).fill(7) } as { key: number[] } | { passphrase: number[] } | 'missing',
-  // The plain database an older desktop build left (#1362): absent, or its unsynced changes.
-  plainUnsynced: null as number | null,
-  plainUnreadable: false,
-  // The PG17 database of builds older than PGlite 0.5 is present.
-  legacyPresent: false,
-  // What the worker's engine fails to open the encrypted store with.
-  encryptedOpenError: null as string | null,
-  // Android with encryption off (#1435): the encrypted store it left, and its unsynced changes.
-  encryptedPresent: false,
-  encryptedUnsynced: 0,
-  encryptedUnreadable: false,
   // What idb-keyval holds under the query cache's key: a sealed one is bytes.
   queryCache: undefined as unknown,
   // The worker wins the leader election before PGliteWorker.create resolves (#1446).
   leaderBeforeCreate: false,
 };
 
-/** Fake PGliteWorker instance: records the steps the migration depends on. */
-function fakeDb(kind: 'plain' | 'encrypted' = 'plain') {
+const kindOf = ({ engine, encrypted }: LocalDatabase): Kind => `${engine} ${encrypted ? 'encrypted' : 'plain'}`;
+
+/** The database a worker is asked for. */
+const databaseOf = ({ dataDir, key }: { dataDir?: string; key?: CryptoKey }, old: boolean): LocalDatabase =>
+  key ? { engine: old ? 'pg18' : 'pg19', encrypted: true } : { engine: (Object.keys(DATA_DIRS) as Engine[]).find((engine) => DATA_DIRS[engine] === dataDir)!, encrypted: false };
+
+/** Leaves a database on the device, as its engine does. */
+async function leave(database: LocalDatabase, unsynced: number | 'unreadable' = 0) {
+  mocks.unsynced[kindOf(database)] ??= unsynced;
+  for (const name of indexedDbNames(database).slice(0, database.encrypted ? 2 : 1)) {
+    await new Promise<void>((resolve) => {
+      const request = indexedDB.open(name, 21);
+      request.onupgradeneeded = () => {
+        if (database.encrypted) request.result.createObjectStore('kv').put(new Uint8Array([1]), 2);
+        else request.result.createObjectStore('FILE_DATA').createIndex('timestamp', 'timestamp');
+      };
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+    });
+  }
+}
+
+/** The databases on the device. */
+const present = async () => (await indexedDB.databases()).map(({ name }) => name);
+
+/** Fake PGliteWorker instance. */
+function fakeDb(kind: Kind) {
   // A worker whose engine couldn't open its store never answers a query.
-  const hangs = kind === 'encrypted' && mocks.encryptedOpenError !== null;
-  const tx = {
-    query: async (sql: string) => {
-      if (sql.includes('to_regclass')) return { rows: [{ present: mocks.markerPresent }] };
-      return { rows: [] };
-    },
-    exec: async (sql: string) => {
-      if (sql === mocks.dump?.sql) {
-        mocks.events.push('restore');
-        if (mocks.restoreError) throw mocks.restoreError;
-      } else if (sql.includes('pglite_legacy_migrated')) {
-        mocks.events.push('marker');
-      }
-      return [];
-    },
-  };
+  const answer = async <T>(rows: T[]) => (mocks.openError[kind] ? new Promise<never>(() => {}) : { rows });
   return {
-    transaction: async <T>(callback: (tx: unknown) => Promise<T>) => callback(tx),
     exec: async (sql: string) => {
-      if (hangs) return new Promise(() => {});
-      if (sql.includes('RESET search_path')) mocks.events.push('reset');
+      await answer([]);
       // initializeSchema's first statement — the seam for a post-worker failure.
-      if (sql.includes('schema_meta') && mocks.schemaError) throw mocks.schemaError;
-      if (sql.includes('schema_meta')) mocks.events.push(`schema:${kind}`);
+      if (sql.includes('schema_meta')) {
+        if (mocks.schemaError) throw mocks.schemaError;
+        mocks.events.push(`schema:${kind}`);
+        if (!mocks.tables.has(kind)) mocks.tables.set(kind, null);
+      }
       return [];
     },
     query: async (sql: string) => {
-      if (sql.includes('AS unsynced') && kind === 'encrypted') {
-        if (mocks.encryptedUnreadable) throw new Error('simulated unreadable encrypted store');
-        return { rows: [{ unsynced: mocks.encryptedUnsynced }] };
+      if (sql.includes('AS change')) {
+        if (mocks.unsynced[kind] === 'unreadable') throw new Error('simulated unreadable database');
+        return answer(Array.from({ length: mocks.unsynced[kind] ?? 0 }, (_, i) => ({ change: `change ${i}` })));
       }
-      if (sql.includes('AS unsynced')) {
-        if (mocks.plainUnreadable) throw new Error('simulated unreadable plain database');
-        return { rows: [{ unsynced: mocks.plainUnsynced }] };
-      }
-      return { rows: [] };
+      if (sql.includes('AS restored')) return answer([{ complete: mocks.tables.has(kind), restored: mocks.tables.get(kind) != null }]);
+      if (sql.startsWith('SELECT fingerprint')) return answer([{ fingerprint: mocks.tables.get(kind), unsynced: [] }]);
+      return answer([]);
     },
     close: async () => void mocks.events.push('close'),
     waitReady: Promise.resolve(),
   };
 }
 
+interface Job {
+  type: string;
+  dataDir?: string;
+  key?: CryptoKey;
+  fingerprint: string;
+}
+
+/** A database worker, whose engine runs a move's jobs. */
+class FakeWorker extends EventTarget {
+  readonly engines: 'old' | 'live';
+
+  constructor(url: URL) {
+    super();
+    this.engines = url.pathname.endsWith('pglite-old-worker.ts') ? 'old' : 'live';
+    mocks.events.push(`start:${this.engines}`);
+  }
+
+  terminate() {
+    mocks.events.push(`stop:${this.engines}`);
+  }
+
+  postMessage(job: Job) {
+    mocks.events.push(job.type);
+    if (job.type === 'journal-flush') return;
+    this.#run(job).then(
+      (result) => this.#post({ type: 'journal-job-done', result }),
+      (error: Error) => this.#post({ type: 'journal-job-error', name: error.name, message: error.message }),
+    );
+  }
+
+  #post(data: object) {
+    this.dispatchEvent(new MessageEvent('message', { data }));
+  }
+
+  async #run(job: Job): Promise<unknown> {
+    const database = databaseOf(job, this.engines === 'old');
+    const kind = kindOf(database);
+    const openError = mocks.openError[kind];
+    if (openError) throw Object.assign(new Error('simulated open failure'), { name: openError });
+    if (job.type === 'journal-restore') {
+      if (mocks.restoreError) throw mocks.restoreError;
+      await leave(database);
+      mocks.tables.set(kind, job.fingerprint);
+      return undefined;
+    }
+    const fingerprint = await databaseFingerprint(database);
+    if (job.type === 'journal-dump') {
+      if (mocks.dumpError) throw mocks.dumpError;
+      return { sql: new Uint8Array([1]), fingerprint, unsynced: [], leftBehind: mocks.leftBehind };
+    }
+    if (mocks.unsynced[kind] === 'unreadable') throw new Error('simulated unreadable database');
+    return { unsynced: mocks.unsynced[kind], fingerprint };
+  }
+}
+
 async function loadDatabaseModule() {
   vi.resetModules();
-  vi.doMock('../lib/db/pglite-migrate', () => ({
-    dumpLegacyDatabase: async () => {
-      mocks.events.push('dump');
-      if (mocks.dumpError) throw mocks.dumpError;
-      return mocks.dump;
-    },
-    retireLegacyDatabase: async (_stored: string | null, fromTemplate1 = false) =>
-      void mocks.events.push(`retire:${fromTemplate1}`),
-    cleanUpLegacyDatabase: async () => void mocks.events.push('cleanup'),
-    preserveLegacyDatabase: () => {
-      mocks.events.push('preserve');
-      return mocks.preserveOk;
-    },
-    skipLegacyMigration: () => {
-      mocks.events.push('skip');
-      return mocks.skipOk;
-    },
-    legacyMigrationSkipped: () => mocks.skipped,
-    databaseExists: async (names: string[]) =>
-      (names.includes('/pglite/journal-db-pg18') && mocks.plainUnsynced !== null) ||
-      (names.includes('/pglite/journal-db') && mocks.legacyPresent) ||
-      (names.includes('journal-data.a') && mocks.encryptedPresent),
-    getStoredPGliteVersion: () => mocks.storedVersion,
-    setStoredPGliteVersion: (version: string) => {
-      // Mirrors the real helper: the next read sees the new stamp.
-      mocks.storedVersion = version;
-      mocks.events.push(`stamp:${version}`);
-      return true;
-    },
-  }));
   vi.doMock('@electric-sql/pglite/worker', () => ({
     PGliteWorker: {
-      create: async (worker: EventTarget, options: Record<string, unknown>) => {
+      create: async (worker: FakeWorker, options: Record<string, unknown>) => {
         mocks.worker = worker;
         mocks.workerOptions.push(options);
-        const kind = options.key ? 'encrypted' : 'plain';
-        if (kind === 'encrypted' && mocks.encryptedOpenError) {
-          const data = { type: 'journal-open-error', name: mocks.encryptedOpenError, message: 'simulated open failure' };
+        const database = databaseOf(options, worker.engines === 'old');
+        const openError = mocks.openError[kindOf(database)];
+        if (openError) {
+          const data = { type: 'journal-open-error', name: openError, message: 'simulated open failure' };
           setTimeout(() => worker.dispatchEvent(new MessageEvent('message', { data })));
+        } else {
+          await leave(database);
         }
         if (mocks.leaderBeforeCreate) worker.dispatchEvent(new MessageEvent('message', { data: { type: 'leader-now' } }));
-        return fakeDb(kind);
+        return fakeDb(kindOf(database));
       },
     },
   }));
@@ -146,6 +182,7 @@ async function loadDatabaseModule() {
     startOpenProgress: () => void mocks.events.push('open-start'),
     reportOpenProgress: (done: number, total: number) => void mocks.events.push(`open-progress:${done}/${total}`),
     finishOpenProgress: () => void mocks.events.push('open-finish'),
+    reportDatabaseUpdate: (percent: number | null) => void mocks.events.push(`update:${percent}`),
   }));
   vi.doMock('../lib/homebase', () => ({ MAIN_FOLDER_ID: '06cf9262-4eae-4276-b0d1-8ca3cf5be6f4' }));
   vi.doMock('@tauri-apps/api/core', () => ({
@@ -167,45 +204,54 @@ async function loadDatabaseModule() {
   return import('../lib/db/pglite');
 }
 
+const VERSION_KEY = 'journal-pglite-version';
+const RETIRED_KEY = 'journal-pglite-retired';
 const stamped = () => mocks.events.some((event) => event.startsWith('stamp'));
-const retired = () => mocks.events.some((event) => event.startsWith('retire'));
+const deleted = () => mocks.events.filter((event) => event.startsWith('delete:')).map((event) => event.slice(7));
+const count = (event: string) => mocks.events.filter((e) => e === event).length;
+/** Long enough for a fire-and-forget delete to be done. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 // The page's window and document, which this node test environment doesn't have: pglite.ts listens on them.
 let page = new EventTarget();
 let doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+let locks = new FakeLocks();
+// The device's localStorage.
+let items = new Map<string, string>();
 
 beforeEach(() => {
-  mocks.events = [];
-  mocks.workerOptions = [];
-  mocks.worker = null;
-  mocks.marks = [];
-  mocks.storedVersion = '0.4';
-  mocks.dump = { sql: 'DUMP SQL', fromTemplate1: false };
-  mocks.dumpError = null;
-  mocks.restoreError = null;
-  mocks.schemaError = null;
-  mocks.markerPresent = false;
-  mocks.legacyPresent = false;
-  mocks.skipped = false;
-  mocks.preserveOk = true;
-  mocks.skipOk = true;
-  mocks.keyAnswer = { key: Array<number>(32).fill(7) };
-  mocks.plainUnsynced = null;
-  mocks.plainUnreadable = false;
-  mocks.encryptedOpenError = null;
-  mocks.encryptedPresent = false;
-  mocks.encryptedUnsynced = 0;
-  mocks.encryptedUnreadable = false;
-  mocks.queryCache = undefined;
-  mocks.leaderBeforeCreate = false;
-  // pglite-cipher's IndexedDbBackend.destroy() deletes through this.
-  vi.stubGlobal('indexedDB', {
-    deleteDatabase: (name: string) => {
-      mocks.events.push(`delete:${name}`);
-      const request: { onsuccess?: () => void } = {};
-      setTimeout(() => request.onsuccess?.());
-      return request;
+  Object.assign(mocks, {
+    events: [],
+    workerOptions: [],
+    worker: null,
+    marks: [],
+    dumpError: null,
+    restoreError: null,
+    schemaError: null,
+    leftBehind: false,
+    tables: new Map(),
+    openError: {},
+    unsynced: {},
+    keyAnswer: { key: Array<number>(32).fill(7) },
+    queryCache: undefined,
+    leaderBeforeCreate: false,
+  });
+  globalThis.indexedDB = new IDBFactory();
+  const { deleteDatabase } = IDBFactory.prototype;
+  vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation((name) => {
+    mocks.events.push(`delete:${name}`);
+    return deleteDatabase.call(indexedDB, name);
+  });
+  items = new Map();
+  vi.stubGlobal('localStorage', {
+    get length() { return items.size; },
+    key: (i: number) => [...items.keys()][i] ?? null,
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (key === VERSION_KEY) mocks.events.push(`stamp:${value}`);
+      items.set(key, value);
     },
+    removeItem: (key: string) => void items.delete(key),
   });
   // loadDatabaseKey reads the app-lock flag from sessionStorage, which older Node versions lack.
   vi.stubGlobal('sessionStorage', { getItem: () => null });
@@ -215,148 +261,164 @@ beforeEach(() => {
   vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
   doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   vi.stubGlobal('document', doc);
-  vi.stubGlobal('Worker', class FakeWorker extends EventTarget {
-    terminate() {
-      mocks.events.push('terminate');
-    }
-    postMessage(message: { type: string }) {
-      mocks.events.push(message.type);
-    }
-  });
+  vi.stubGlobal('Worker', FakeWorker);
+  locks = new FakeLocks();
+  vi.stubGlobal('navigator', { locks });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-/** A localStorage over a Map, which this node test environment doesn't have. */
-function stubLocalStorage(entries: Array<[string, string]> = []): Map<string, string> {
-  const items = new Map(entries);
-  vi.stubGlobal('localStorage', {
-    get length() { return items.size; },
-    key: (i: number) => [...items.keys()][i] ?? null,
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
-    removeItem: (key: string) => void items.delete(key),
-  });
-  return items;
+/** Opens the database as the next launch does. */
+async function launch() {
+  mocks.events.length = 0;
+  mocks.workerOptions.length = 0;
+  const app = await loadDatabaseModule();
+  await app.getDatabase();
+  await settle();
+  return app;
 }
 
-describe('initDatabase legacy migration', () => {
-  it('stamps the version and retires the legacy DB only after the restore commits', async () => {
-    const { getDatabase } = await loadDatabaseModule();
-
-    await getDatabase();
-
-    expect(mocks.events).toContain('restore');
-    expect(mocks.events.indexOf('restore')).toBeLessThan(mocks.events.indexOf('stamp:0.5'));
-    expect(mocks.events.indexOf('stamp:0.5')).toBeLessThan(mocks.events.indexOf('retire:false'));
-    // The marker is written inside the same transaction as the restore.
-    expect(mocks.events.indexOf('marker')).toBeLessThan(mocks.events.indexOf('stamp:0.5'));
-    expect(mocks.events).toContain('reset');
+describe('initDatabase, moving the PostgreSQL 17 database an older build left', () => {
+  beforeEach(async () => {
+    items.set(VERSION_KEY, '0.4');
+    await leave(PG17);
   });
 
-  it('tells the retirement when the dump already carried template1', async () => {
-    mocks.dump = { sql: 'DUMP SQL', fromTemplate1: true };
-    const { getDatabase } = await loadDatabaseModule();
+  it('stamps the version only after the restore, and deletes the old database at a later launch', async () => {
+    await launch();
+    expect(mocks.events.indexOf('journal-restore')).toBeGreaterThan(-1);
+    expect(mocks.events.indexOf('journal-restore')).toBeLessThan(mocks.events.indexOf('stamp:0.6'));
+    expect(await present()).toContain('/pglite/journal-db');
 
-    await getDatabase();
-
-    // Without this the legacy DB would be kept forever for data just migrated.
-    expect(mocks.events).toContain('retire:true');
+    await launch();
+    expect(deleted()).toEqual(['/pglite/journal-db', 'journal-db']);
+    expect(await present()).toEqual(['/pglite/journal-db-pg19']);
   });
 
-  it('rejects instead of booting an empty database when the dump fails', async () => {
-    mocks.dumpError = new Error('simulated dump failure');
-    const { getDatabase } = await loadDatabaseModule();
+  it('keeps the old database when it has tables that are not in the dump', async () => {
+    mocks.leftBehind = true;
+    await launch();
+    expect(items.get('journal-pglite-legacy-kept')).toBe('kept');
+    // For a launch that is cut short before that.
+    expect(mocks.tables.get('pg19 plain')).toBe('');
 
-    await expect(getDatabase()).rejects.toThrow('simulated dump failure');
+    await launch();
+    expect(deleted()).toEqual([]);
+  });
 
-    expect(mocks.events).toContain('dump');
+  it('keeps it too when the move was cut short before that was noted', async () => {
+    await leave(PG19);
+    mocks.tables.set('pg19 plain', '');
+    await launch();
+    expect(items.get('journal-pglite-legacy-kept')).toBe('kept');
+    expect(mocks.events).not.toContain('journal-dump');
+    await launch();
+    expect(deleted()).toEqual([]);
+  });
+
+  it.each([
+    ['dump', 'dumpError'],
+    ['restore', 'restoreError'],
+  ] as const)('opens the old database instead of an empty one when the %s fails, and moves it at the next launch', async (_, error) => {
+    mocks[error] = new Error('simulated failure');
+    await launch();
+    expect(mocks.workerOptions).toEqual([expect.objectContaining({ dataDir: DATA_DIRS.pg17, storedVersion: '0.4', id: 'journal-pglite-pg17' })]);
     expect(stamped()).toBe(false);
-    expect(retired()).toBe(false);
+    expect(items.has(RETIRED_KEY)).toBe(false);
+    expect(await present()).toEqual(['/pglite/journal-db']);
+    expect(mocks.events).not.toContain('boot-error');
+
+    mocks[error] = null;
+    await launch();
+    expect(mocks.workerOptions).toEqual([expect.objectContaining({ dataDir: DATA_DIRS.pg19 })]);
+  });
+
+  it('rejects instead of booting an empty database when the old one cannot be opened either', async () => {
+    mocks.dumpError = new Error('simulated dump failure');
+    mocks.openError['pg17 plain'] = 'Error';
+    const { getDatabase } = await loadDatabaseModule();
+
+    await expect(getDatabase()).rejects.toMatchObject({ name: 'LegacyMigrationError' });
+
+    expect(stamped()).toBe(false);
+    expect(await present()).toEqual(['/pglite/journal-db']);
     // The failure is published for the boot error screen.
     expect(mocks.events).toContain('boot-error');
   });
 
-  it('rejects instead of booting an empty database when the restore fails', async () => {
-    mocks.restoreError = new Error('simulated restore failure');
-    const { getDatabase } = await loadDatabaseModule();
+  it('boots normally when there is no old database to move', async () => {
+    globalThis.indexedDB = new IDBFactory();
+    await launch();
 
-    await expect(getDatabase()).rejects.toThrow('simulated restore failure');
-
-    expect(mocks.events).toContain('restore');
-    expect(stamped()).toBe(false);
-    expect(retired()).toBe(false);
-    expect(mocks.events).toContain('boot-error');
+    expect(mocks.events.filter((event) => event.startsWith('start:'))).toEqual(['start:live']);
+    expect(mocks.events.some((event) => event.startsWith('update:'))).toBe(false);
+    expect(mocks.events).toContain('stamp:0.6');
   });
 
-  it('boots normally when there is no legacy database to migrate', async () => {
-    mocks.dump = null;
-    const { getDatabase } = await loadDatabaseModule();
+  it('skips a second restore when the new database already has the data', async () => {
+    await leave(PG19);
+    mocks.tables.set('pg19 plain', await databaseFingerprint(PG17));
+    await launch();
 
-    await expect(getDatabase()).resolves.toBeDefined();
-
-    expect(mocks.events).toContain('stamp:0.5');
-    expect(mocks.events).not.toContain('boot-error');
+    // The dump is never replayed over data the new database already has...
+    expect(mocks.events).not.toContain('journal-dump');
+    // ...but the stamp and the delete of the old one still get finished.
+    expect(mocks.events).toContain('stamp:0.6');
+    expect(deleted()).toContain('/pglite/journal-db');
   });
 
-  it('skips a second restore when the marker table is already present', async () => {
-    mocks.markerPresent = true;
-    const { getDatabase } = await loadDatabaseModule();
-
-    await getDatabase();
-
-    // The dump is never replayed over data this dir already has...
-    expect(mocks.events).not.toContain('restore');
-    // ...but the stamp and the legacy cleanup still get finished.
-    expect(mocks.events).toContain('stamp:0.5');
-    expect(retired()).toBe(true);
+  it('stops the old engine before it starts the new one, and shows the update until the database is open', async () => {
+    await launch();
+    expect(mocks.events.filter((event) => /^(start|stop|update|journal|schema)/.test(event))).toEqual([
+      'update:0', 'start:old', 'journal-dump', 'stop:old', 'update:50',
+      'start:live', 'journal-restore', 'stop:live',
+      'start:live', 'schema:pg19 plain', 'update:null',
+    ]);
   });
 
-  it('opens the restoring launch durably, and normal launches relaxed', async () => {
-    const { getDatabase } = await loadDatabaseModule();
-    await getDatabase();
-    // The launch that restores must not lose the data to an unflushed COMMIT.
-    expect(mocks.workerOptions.at(-1)?.relaxedDurability).toBe(false);
+  it('retries the delete at a later launch while another tab has the old database open', async () => {
+    await launch();
+    let closeOtherTab = () => {};
+    void locks.request('pglite-election-lock:journal-pglite-pg17', () => new Promise<void>((resolve) => (closeOtherTab = resolve)));
+    await launch();
+    expect(deleted()).toEqual([]);
 
-    mocks.storedVersion = '0.5';
-    const { getDatabase: getAgain } = await loadDatabaseModule();
-    await getAgain();
-    expect(mocks.workerOptions.at(-1)?.relaxedDurability).toBe(true);
-  });
-
-  it('retries the legacy delete on an already-migrated launch', async () => {
-    mocks.storedVersion = '0.5';
-    const { getDatabase } = await loadDatabaseModule();
-
-    await getDatabase();
-
-    expect(mocks.events).toContain('cleanup');
-    expect(mocks.events).not.toContain('dump');
+    closeOtherTab();
+    await launch();
+    expect(deleted()).toContain('/pglite/journal-db');
   });
 });
 
 describe('failed boots', () => {
-  it('caches a failed boot instead of re-running the migration for every caller', async () => {
-    mocks.dumpError = new Error('simulated dump failure');
+  /** A database that can be neither moved nor opened. */
+  async function leaveUnopenable() {
+    await leave(PG17);
+    mocks.openError['pg17 plain'] = 'Error';
+  }
+
+  it('caches a failed boot instead of re-running the move for every caller', async () => {
+    await leaveUnopenable();
     const { getDatabase, retryDatabase } = await loadDatabaseModule();
 
-    await expect(getDatabase()).rejects.toThrow('simulated dump failure');
-    await expect(getDatabase()).rejects.toThrow('simulated dump failure');
-    await expect(getDatabase()).rejects.toThrow('simulated dump failure');
+    await expect(getDatabase()).rejects.toThrow('could not be moved');
+    await expect(getDatabase()).rejects.toThrow('could not be moved');
+    await expect(getDatabase()).rejects.toThrow('could not be moved');
 
     // Query hooks, live subscriptions and tab hooks all call getDatabase(); only
-    // the first attempt may load the ~10 MB legacy engine.
-    expect(mocks.events.filter((e) => e === 'dump')).toHaveLength(1);
+    // the first attempt may load the old engine.
+    expect(count('journal-dump')).toBe(1);
 
     // Retry is the one caller that starts a new attempt.
-    await expect(retryDatabase()).rejects.toThrow('simulated dump failure');
-    expect(mocks.events.filter((e) => e === 'dump')).toHaveLength(2);
+    await expect(retryDatabase()).rejects.toThrow('could not be moved');
+    expect(count('journal-dump')).toBe(2);
   });
 
   it('closes the worker when schema setup fails, instead of leaking it', async () => {
-    mocks.dump = null;
     mocks.schemaError = new Error('simulated schema failure');
     const { getDatabase } = await loadDatabaseModule();
 
@@ -367,8 +429,6 @@ describe('failed boots', () => {
   });
 
   it('closes the previous database before a retry opens another worker', async () => {
-    mocks.storedVersion = '0.5';
-    mocks.dump = null;
     const { getDatabase, retryDatabase } = await loadDatabaseModule();
     await getDatabase();
     expect(mocks.events).not.toContain('close');
@@ -379,122 +439,108 @@ describe('failed boots', () => {
   });
 
   it('shares one attempt between concurrent retries', async () => {
-    mocks.dumpError = new Error('simulated dump failure');
+    await leaveUnopenable();
     const { getDatabase, retryDatabase } = await loadDatabaseModule();
-    await expect(getDatabase()).rejects.toThrow('simulated dump failure');
+    await expect(getDatabase()).rejects.toThrow('could not be moved');
 
     const results = await Promise.allSettled([retryDatabase(), retryDatabase()]);
 
     expect(results.every((r) => r.status === 'rejected')).toBe(true);
     // One initial attempt plus one shared retry, not one per caller.
-    expect(mocks.events.filter((e) => e === 'dump')).toHaveLength(2);
+    expect(count('journal-dump')).toBe(2);
   });
 });
 
-/** Fake Web Locks API: one exclusive holder at a time, in request order. */
-function fakeLocks(beforeGrant: () => void = () => {}) {
-  let tail: Promise<unknown> = Promise.resolve();
-  const request = vi.fn((name: string, callback: () => Promise<unknown>) => {
-    mocks.events.push(`lock:${name}`);
-    const granted = tail.then(() => {
-      beforeGrant();
-      return callback();
-    });
-    tail = granted.catch(() => {});
-    return granted;
-  });
-  vi.stubGlobal('navigator', { locks: { request } });
-  return request;
-}
-
-describe('migrating with other tabs open', () => {
-  it('lets only one of two concurrently booting tabs run the migration', async () => {
-    fakeLocks();
-    // Two tabs: two module instances sharing one localStorage stamp.
+describe('moving with other tabs open', () => {
+  it('lets only one of two concurrently booting tabs move the database', async () => {
+    await leave(PG18);
+    // Two tabs: two module instances on one device.
     const tabA = await loadDatabaseModule();
     const tabB = await loadDatabaseModule();
 
     await Promise.all([tabA.getDatabase(), tabB.getDatabase()]);
 
-    expect(mocks.events.filter((e) => e === 'dump')).toHaveLength(1);
-    expect(mocks.events.filter((e) => e.startsWith('retire'))).toHaveLength(1);
+    expect(count('journal-dump')).toBe(1);
+    expect(mocks.workerOptions.map(({ dataDir }) => dataDir)).toEqual([DATA_DIRS.pg19, DATA_DIRS.pg19]);
+    // Neither is a later launch.
+    await settle();
+    expect(await present()).toContain('/pglite/journal-db-pg18');
   });
 
-  it('falls through to a normal boot when another tab migrated while it waited', async () => {
-    fakeLocks(() => {
-      mocks.storedVersion = '0.5';
-    });
+  it('waits for the tab that moves the database, showing the update, then boots normally', async () => {
+    await leave(PG18);
     const { getDatabase } = await loadDatabaseModule();
+    let finish = () => {};
+    void locks.request('journal-db-migrate', () => new Promise<void>((resolve) => (finish = resolve)));
 
-    await getDatabase();
+    const opened = getDatabase();
+    await vi.waitFor(() => expect(mocks.events).toEqual(['update:0']));
+    await leave(PG19);
+    mocks.tables.set('pg19 plain', await databaseFingerprint(PG18));
+    finish();
+    await opened;
 
-    expect(mocks.events).toContain('lock:journal-db-migrate');
-    expect(mocks.events).not.toContain('dump');
+    expect(mocks.events).not.toContain('journal-dump');
+    expect(mocks.events).toContain('update:null');
     expect(mocks.workerOptions).toHaveLength(1);
   });
 
-  it('migrates without a lock when the Web Locks API is unavailable', async () => {
-    vi.stubGlobal('navigator', {});
-    const { getDatabase } = await loadDatabaseModule();
+  it('never waits on the lock on an already-moved boot', async () => {
+    await leave(PG19);
+    items.set(VERSION_KEY, '0.6');
+    void locks.request('journal-db-migrate', () => new Promise(() => {}));
 
-    await getDatabase();
+    await launch();
 
-    expect(mocks.events).toContain('dump');
-    expect(mocks.events).toContain('restore');
-    expect(mocks.events).toContain('stamp:0.5');
-  });
-
-  it('never waits on the lock on an already-migrated boot', async () => {
-    const request = fakeLocks();
-    mocks.storedVersion = '0.5';
-    const { getDatabase } = await loadDatabaseModule();
-
-    await getDatabase();
-
-    expect(request).not.toHaveBeenCalled();
+    expect(mocks.workerOptions).toHaveLength(1);
   });
 });
 
 describe('opting out of the legacy data', () => {
+  beforeEach(async () => {
+    items.set(VERSION_KEY, '0.4');
+    await leave(PG17);
+    mocks.openError['pg17 plain'] = 'Error';
+  });
+
   it('records the choice and boots empty without stamping the version', async () => {
-    mocks.dumpError = new Error('corrupt legacy database');
     const { getDatabase, bootWithoutLegacyData } = await loadDatabaseModule();
-    await expect(getDatabase()).rejects.toThrow('corrupt legacy database');
-    mocks.skipped = true; // the skip flag the real helper would have written
+    await expect(getDatabase()).rejects.toThrow('could not be moved');
 
     await expect(bootWithoutLegacyData()).resolves.toBeDefined();
 
-    expect(mocks.events).toContain('preserve');
-    expect(mocks.events).toContain('skip');
-    // Stamping would make this look like a finished migration and let the
-    // cleanup delete the data we just promised to keep.
+    expect(items.get('journal-pglite-legacy-kept')).toBe('kept');
+    expect(items.get('journal-pglite-skip-legacy')).toBe('skipped');
+    // Stamping would make this look like a finished move and let a later
+    // launch delete the data we just promised to keep.
     expect(stamped()).toBe(false);
-    expect(retired()).toBe(false);
+    await settle();
+    expect(await present()).toContain('/pglite/journal-db');
   });
 
   it('changes nothing when the choice cannot be persisted', async () => {
-    mocks.dumpError = new Error('corrupt legacy database');
-    mocks.preserveOk = false;
     const { getDatabase, bootWithoutLegacyData } = await loadDatabaseModule();
-    await expect(getDatabase()).rejects.toThrow('corrupt legacy database');
+    await expect(getDatabase()).rejects.toThrow('could not be moved');
+    localStorage.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
 
     await expect(bootWithoutLegacyData()).rejects.toThrow(/storage settings/);
 
     // Acting on a choice we can't remember would strand the data next launch.
-    expect(mocks.events).not.toContain('skip');
+    expect(items.has('journal-pglite-skip-legacy')).toBe(false);
     expect(stamped()).toBe(false);
   });
 
-  it('boots straight past the migration once the skip is recorded', async () => {
-    mocks.skipped = true;
-    const { getDatabase } = await loadDatabaseModule();
-
-    await expect(getDatabase()).resolves.toBeDefined();
+  it('boots straight past the move once the skip is recorded', async () => {
+    items.set('journal-pglite-skip-legacy', 'skipped');
+    await launch();
 
     // No engine work, and the stamp stays at '0.4' so the legacy data is still
-    // recognisably unmigrated.
-    expect(mocks.events).not.toContain('dump');
+    // recognisably unmoved.
+    expect(mocks.events).not.toContain('journal-dump');
     expect(stamped()).toBe(false);
+    expect(await present()).toContain('/pglite/journal-db');
   });
 });
 
@@ -503,17 +549,16 @@ describe('leaving the page (#806)', () => {
     const pageEvent = (type: string, persisted: boolean) => page.dispatchEvent(Object.assign(new Event(type), { persisted }));
     const reload = vi.fn();
     vi.stubGlobal('location', { reload });
-    mocks.dump = null;
     const { getDatabase } = await loadDatabaseModule();
     await getDatabase();
 
     // A page that is unloaded, not cached, keeps its worker until the browser ends it.
     pageEvent('pagehide', false);
-    expect(mocks.events).not.toContain('terminate');
+    expect(mocks.events).not.toContain('stop:live');
 
     // A cached page's worker would keep the election lock the next page's worker waits for.
     pageEvent('pagehide', true);
-    expect(mocks.events).toContain('terminate');
+    expect(mocks.events).toContain('stop:live');
     expect(reload).not.toHaveBeenCalled();
 
     // Shown again from the cache, the page has no database, so it loads again.
@@ -526,7 +571,6 @@ describe('a page in the background (#1006)', () => {
   it('flushes when the page is hidden, stops the worker when it is frozen, and reloads it when it resumes', async () => {
     const reload = vi.fn();
     vi.stubGlobal('location', { reload });
-    mocks.dump = null;
     const { getDatabase } = await loadDatabaseModule();
     await getDatabase();
 
@@ -537,11 +581,11 @@ describe('a page in the background (#1006)', () => {
     doc.visibilityState = 'hidden';
     doc.dispatchEvent(new Event('visibilitychange'));
     expect(mocks.events).toContain('journal-flush');
-    expect(mocks.events).not.toContain('terminate');
+    expect(mocks.events).not.toContain('stop:live');
 
     // A frozen worker would keep the election lock the next launch's worker waits for.
     doc.dispatchEvent(new Event('freeze'));
-    expect(mocks.events).toContain('terminate');
+    expect(mocks.events).toContain('stop:live');
     expect(reload).not.toHaveBeenCalled();
 
     // Resumed, the page has no database, so it loads again.
@@ -552,7 +596,6 @@ describe('a page in the background (#1006)', () => {
 
 describe('boot timing (#901)', () => {
   it("records the database worker's marks on the page's clock", async () => {
-    mocks.dump = null;
     const { getDatabase } = await loadDatabaseModule();
     await getDatabase();
 
@@ -565,7 +608,6 @@ describe('boot timing (#901)', () => {
   });
 
   it('marks the leader election when the worker wins it before PGliteWorker listens for it (#1446)', async () => {
-    mocks.dump = null;
     mocks.leaderBeforeCreate = true;
     const { getDatabase } = await loadDatabaseModule();
     await getDatabase();
@@ -578,25 +620,23 @@ describe('desktop app encryption (#1361)', () => {
   const onDesktop = () => vi.stubGlobal('window', { __JOURNAL_NATIVE__: { platform: 'macos' }, __TAURI_INTERNALS__: {} });
 
   it('never asks for a key or loads pglite-cipher on the web', async () => {
-    mocks.dump = null;
     const { getDatabase } = await loadDatabaseModule();
 
     await getDatabase();
 
-    expect(mocks.workerOptions[0].dataDir).toBe('idb://journal-db-pg18');
+    expect(mocks.workerOptions[0].dataDir).toBe(DATA_DIRS.pg19);
     expect(mocks.workerOptions[0].key).toBeUndefined();
     expect(mocks.events.some((event) => event.startsWith('invoke:'))).toBe(false);
     expect(mocks.events).not.toContain('cipher-loaded');
   });
 
   it('stays plain when only the platform is faked, without Tauri (the e2e platform specs)', async () => {
-    mocks.dump = null;
     vi.stubGlobal('window', { __JOURNAL_NATIVE__: { platform: 'macos' } });
     const { getDatabase } = await loadDatabaseModule();
 
     await getDatabase();
 
-    expect(mocks.workerOptions[0].dataDir).toBe('idb://journal-db-pg18');
+    expect(mocks.workerOptions[0].dataDir).toBe(DATA_DIRS.pg19);
     expect(mocks.events.some((event) => event.startsWith('invoke:'))).toBe(false);
   });
 
@@ -604,7 +644,7 @@ describe('desktop app encryption (#1361)', () => {
     'opens the encrypted store with the keychain key and leaves the plain databases alone (stamp %s)',
     async (stamp) => {
       onDesktop();
-      mocks.storedVersion = stamp;
+      items.set(VERSION_KEY, stamp);
       const { getDatabase } = await loadDatabaseModule();
 
       await getDatabase();
@@ -615,8 +655,8 @@ describe('desktop app encryption (#1361)', () => {
       expect(key).toBeInstanceOf(CryptoKey);
       expect(key.extractable).toBe(false);
       expect([...key.usages].sort()).toEqual(['unwrapKey', 'wrapKey']);
-      // Nothing plain is migrated, cleaned up or stamped: older native builds' data is #1362's.
-      for (const step of ['dump', 'cleanup', 'restore']) expect(mocks.events).not.toContain(step);
+      // Nothing plain is moved or stamped: older native builds' data is #1362's.
+      expect(mocks.events).not.toContain('journal-dump');
       expect(stamped()).toBe(false);
     },
   );
@@ -640,11 +680,7 @@ describe('desktop app encryption (#1361)', () => {
   ])("relays the encrypted open's progress to the splash on %s only (#1365)", async (platform, relayed) => {
     vi.stubGlobal('window', { __JOURNAL_NATIVE__: { platform }, __TAURI_INTERNALS__: {} });
     // Android, not opted in, opens one only for the changes the store it left still has to send (#1435).
-    if (platform === 'android') {
-      stubLocalStorage();
-      mocks.encryptedPresent = true;
-      mocks.encryptedUnsynced = 1;
-    }
+    if (platform === 'android') await leave({ engine: 'pg18', encrypted: true }, 1);
     const { getDatabase } = await loadDatabaseModule();
     await getDatabase();
 
@@ -670,8 +706,6 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
   const onDesktop = () => vi.stubGlobal('window', { __JOURNAL_NATIVE__: { platform: 'macos' }, __TAURI_INTERNALS__: {} });
   const PLAIN = 'delete:/pglite/journal-db-pg18';
   const LEGACY = 'delete:/pglite/journal-db';
-  // Long enough for a fire-and-forget delete to have started.
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
   type Key = 'present' | 'missing' | 'corrupt';
   type Outcome = 'open encrypted' | 'open plain to sync it' | 'reset prompt';
@@ -691,9 +725,9 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
 
   it.each(table)('key %s, leftover with %s unsynced changes: %s (deletes the plain database: %s)', async (key, unsynced, outcome, deletes) => {
     onDesktop();
-    mocks.plainUnsynced = unsynced;
+    if (unsynced !== null) await leave(PG18, unsynced);
     if (key === 'missing') mocks.keyAnswer = 'missing';
-    if (key === 'corrupt') mocks.encryptedOpenError = 'CorruptStoreError';
+    if (key === 'corrupt') mocks.openError['pg19 encrypted'] = 'CorruptStoreError';
     const { getDatabase, isLeftoverSession } = await loadDatabaseModule();
 
     if (outcome === 'reset prompt') {
@@ -711,7 +745,7 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
         expect(last.key).toBeInstanceOf(CryptoKey);
         expect(isLeftoverSession()).toBe(false);
       } else {
-        expect(last.dataDir).toBe('idb://journal-db-pg18');
+        expect(last.dataDir).toBe(DATA_DIRS.pg18);
         expect(isLeftoverSession()).toBe(true);
         // The plain database's changes are synced from it, never copied: the key isn't even read.
         expect(mocks.events.some((event) => event.startsWith('invoke:'))).toBe(false);
@@ -721,20 +755,20 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
     await settle();
     expect(mocks.events.includes(PLAIN)).toBe(deletes);
     // Deleted only once the encrypted database is open.
-    if (deletes) expect(mocks.events.indexOf('schema:encrypted')).toBeLessThan(mocks.events.indexOf(PLAIN));
+    if (deletes) expect(mocks.events.indexOf('schema:pg19 encrypted')).toBeLessThan(mocks.events.indexOf(PLAIN));
   });
 
   it('deletes the PG17 database unread once the encrypted one is open, without touching it first', async () => {
     onDesktop();
-    mocks.legacyPresent = true;
+    await leave(PG17);
     const { getDatabase } = await loadDatabaseModule();
 
     await getDatabase();
     await settle();
 
     expect(mocks.events).toContain(LEGACY);
-    expect(mocks.events).not.toContain('dump');
-    expect(mocks.events.indexOf('schema:encrypted')).toBeLessThan(mocks.events.indexOf(LEGACY));
+    expect(mocks.events).not.toContain('start:old');
+    expect(mocks.events.indexOf('schema:pg19 encrypted')).toBeLessThan(mocks.events.indexOf(LEGACY));
   });
 
   it('leaves the PG17 database alone when there is none, and for a failed boot', async () => {
@@ -744,7 +778,7 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
     await settle();
     expect(mocks.events).not.toContain(LEGACY);
 
-    mocks.legacyPresent = true;
+    await leave(PG17);
     mocks.keyAnswer = 'missing';
     mocks.events.length = 0;
     const failing = await loadDatabaseModule();
@@ -753,21 +787,20 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
     expect(mocks.events).not.toContain(LEGACY);
   });
 
-  it('does not touch the PG17 database in the PWA path, which still migrates it', async () => {
-    mocks.legacyPresent = true;
+  it('does not delete the PG17 database in the PWA path, which still moves it', async () => {
+    await leave(PG17);
     const { getDatabase } = await loadDatabaseModule();
 
     await getDatabase();
     await settle();
 
     expect(mocks.events).not.toContain(LEGACY);
-    expect(mocks.events).toContain('dump');
+    expect(mocks.events).toContain('journal-dump');
   });
 
   it('keeps a plain database whose changes it cannot count, and opens the encrypted one', async () => {
     onDesktop();
-    mocks.plainUnsynced = 0;
-    mocks.plainUnreadable = true;
+    await leave(PG18, 'unreadable');
     const { getDatabase, isLeftoverSession } = await loadDatabaseModule();
 
     await getDatabase();
@@ -780,18 +813,12 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
 
   it('resets on request: deletes every local database, then makes a new key, and the next boot opens it', async () => {
     onDesktop();
-    mocks.plainUnsynced = 0;
+    await leave(PG18);
     mocks.keyAnswer = 'missing';
     const { getDatabase } = await loadDatabaseModule();
     await expect(getDatabase()).rejects.toThrow('missing from the system keychain');
 
-    const items = new Map([['journal-unsaved-edits:note-1', 'sealed:AAAA'], ['journal-theme-preference', 'dark']]);
-    vi.stubGlobal('localStorage', {
-      get length() { return items.size; },
-      key: (i: number) => [...items.keys()][i] ?? null,
-      getItem: (key: string) => items.get(key) ?? null,
-      removeItem: (key: string) => void items.delete(key),
-    });
+    items.set('journal-unsaved-edits:note-1', 'sealed:AAAA').set('journal-theme-preference', 'dark');
     const { resetLocalData } = await import('../lib/db/localReset');
     await resetLocalData();
     // The unload copies, sealed with the old key, go too; other settings stay (#1429).
@@ -799,13 +826,15 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
     expect(localStorage.getItem('journal-theme-preference')).toBe('dark');
 
     const deletes = mocks.events.filter((event) => event.startsWith('delete:'));
-    expect(deletes).toEqual(['delete:journal-data.a', 'delete:journal-data.b', PLAIN, LEGACY]);
+    expect(deletes).toEqual([
+      'delete:journal-data-19.a', 'delete:journal-data-19.b', 'delete:/pglite/journal-db-pg19',
+      'delete:journal-data.a', 'delete:journal-data.b', PLAIN, LEGACY, 'delete:journal-db',
+    ]);
     expect(mocks.events.indexOf(PLAIN)).toBeLessThan(mocks.events.indexOf('invoke:plugin:journal-db-key|reset_database_key'));
     // The query cache, sealed with the old key, goes too (#1429).
     expect(mocks.events).toContain('idb-delete:journal-query-cache');
 
     // The reload: an empty encrypted database with the new key, which the first sync fills.
-    mocks.plainUnsynced = null;
     const reloaded = await loadDatabaseModule();
     await reloaded.getDatabase();
     expect((mocks.workerOptions.at(-1) as { key?: CryptoKey }).key).toBeInstanceOf(CryptoKey);
@@ -818,13 +847,7 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
     const { getDatabase } = await loadDatabaseModule();
     await expect(getDatabase()).rejects.toThrow('Enter the passphrase');
 
-    const items = new Map([['APSS', 'sealed:AAAA'], ['BX0900', 'sealed:BBBB'], ['identity', 'sam.dotyou.cloud']]);
-    vi.stubGlobal('localStorage', {
-      get length() { return items.size; },
-      key: (i: number) => [...items.keys()][i] ?? null,
-      getItem: (key: string) => items.get(key) ?? null,
-      removeItem: (key: string) => void items.delete(key),
-    });
+    items = new Map([['APSS', 'sealed:AAAA'], ['BX0900', 'sealed:BBBB'], ['identity', 'sam.dotyou.cloud']]);
     const { resetLocalData } = await import('../lib/db/localReset');
     await resetLocalData();
     expect([...items.keys()]).toEqual(['identity']);
@@ -832,7 +855,7 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
 
   it('closes the open database for good before the reset deletes it', async () => {
     onDesktop();
-    mocks.plainUnsynced = 2;
+    await leave(PG18, 2);
     const { getDatabase } = await loadDatabaseModule();
     await getDatabase();
 
@@ -848,18 +871,11 @@ describe('desktop recovery and the plain database an older build left (#1362)', 
 
 describe('Android: encryption off by default, an experimental opt-in (#1435)', () => {
   const onPlatform = (platform: string) => vi.stubGlobal('window', { __JOURNAL_NATIVE__: { platform }, __TAURI_INTERNALS__: {} });
-  const STORE = ['delete:journal-data.a', 'delete:journal-data.b'];
   const invoked = () => mocks.events.filter((event) => event.startsWith('invoke:'));
-
-  beforeEach(() => {
-    mocks.storedVersion = '0.5';
-    mocks.dump = null;
-  });
 
   it('Android is plain by default and encrypted once opted in; iOS and the desktop always are', async () => {
     const { ANDROID_ENCRYPTION_DEFAULT, ANDROID_ENCRYPTION_KEY, usesEncryptedDatabase, inTauriApp } = await import('../lib/db/databaseKey');
     expect(ANDROID_ENCRYPTION_DEFAULT).toBe(false);
-    const items = stubLocalStorage();
     for (const optedIn of [false, true]) {
       if (optedIn) items.set(ANDROID_ENCRYPTION_KEY, 'true');
       for (const [platform, encrypted] of [['android', optedIn], ['ios', true], ['macos', true], ['windows', true], ['linux', true]] as const) {
@@ -874,13 +890,16 @@ describe('Android: encryption off by default, an experimental opt-in (#1435)', (
     expect(usesEncryptedDatabase()).toBe(false);
   });
 
+  // The plain database is this build's, or one an older build left.
   it.each([
-    [0, 'the encrypted store, and deletes the plain database'],
-    [3, 'the plain database to sync its changes first'],
-  ])('opted in, with %s unsynced changes in the plain database: opens %s', async (unsynced) => {
+    [0, 'pg18'],
+    [3, 'pg18'],
+    [0, 'pg19'],
+    [3, 'pg19'],
+  ] as const)('opted in, with %s unsynced changes in the plain %s database: syncs those first, and deletes it once there are none', async (unsynced, engine) => {
     onPlatform('android');
-    stubLocalStorage([['journal-android-encryption', 'true']]);
-    mocks.plainUnsynced = unsynced;
+    items.set('journal-android-encryption', 'true');
+    await leave({ engine, encrypted: false }, unsynced);
     const { getDatabase, isLeftoverSession } = await loadDatabaseModule();
 
     await getDatabase();
@@ -888,27 +907,26 @@ describe('Android: encryption off by default, an experimental opt-in (#1435)', (
 
     const last = mocks.workerOptions.at(-1) as { key?: CryptoKey; dataDir?: string };
     // Nothing is copied: the encrypted store starts empty and fills from Homebase.
-    expect(mocks.events).not.toContain('restore');
+    expect(mocks.events).not.toContain('journal-restore');
     if (unsynced === 0) {
       expect(last.key).toBeInstanceOf(CryptoKey);
-      expect(mocks.events).toContain('delete:/pglite/journal-db-pg18');
+      expect(deleted()).toEqual([`/pglite/journal-db-${engine}`]);
       expect(isLeftoverSession()).toBe(false);
     } else {
-      expect(last.dataDir).toBe('idb://journal-db-pg18');
-      expect(mocks.events).not.toContain('delete:/pglite/journal-db-pg18');
+      expect(last.dataDir).toBe(DATA_DIRS[engine]);
+      expect(deleted()).toEqual([]);
       expect(isLeftoverSession()).toBe(true);
     }
   });
 
   it('opens the plain database without asking for a key or loading pglite-cipher', async () => {
     onPlatform('android');
-    stubLocalStorage();
     const { getDatabase, isLeftoverSession } = await loadDatabaseModule();
 
     await getDatabase();
 
     expect(mocks.workerOptions).toHaveLength(1);
-    expect(mocks.workerOptions[0].dataDir).toBe('idb://journal-db-pg18');
+    expect(mocks.workerOptions[0].dataDir).toBe(DATA_DIRS.pg19);
     expect(invoked()).toEqual([]);
     expect(mocks.events).not.toContain('cipher-loaded');
     expect(isLeftoverSession()).toBe(false);
@@ -916,19 +934,19 @@ describe('Android: encryption off by default, an experimental opt-in (#1435)', (
 
   it('turns an app lock left on off quietly, without asking for the key', async () => {
     onPlatform('android');
-    const items = stubLocalStorage([['journal-app-lock', 'true']]);
+    items.set('journal-app-lock', 'true');
     const { getDatabase } = await loadDatabaseModule();
 
     await getDatabase();
 
     expect(invoked()).toEqual(['invoke:plugin:journal-db-key|set_app_lock']);
     expect(items.get('journal-app-lock')).toBe('false');
-    expect(mocks.workerOptions[0].dataDir).toBe('idb://journal-db-pg18');
+    expect(mocks.workerOptions[0].dataDir).toBe(DATA_DIRS.pg19);
   });
 
   type Store = 'synced' | 'unsynced' | 'uncountable' | 'key missing' | 'corrupt';
   // The encrypted store an earlier build left → what the boot opens, and whether it deletes that store.
-  const table: Array<[Store, 'plain' | 'encrypted to sync it', boolean]> = [
+  const outcomes: Array<[Store, 'plain' | 'encrypted to sync it', boolean]> = [
     ['synced', 'plain', true],
     ['unsynced', 'encrypted to sync it', false],
     ['uncountable', 'plain', false],
@@ -936,19 +954,20 @@ describe('Android: encryption off by default, an experimental opt-in (#1435)', (
     ['corrupt', 'plain', true],
   ];
 
-  it.each(table)('store left %s: opens %s (deletes it: %s)', async (store, opens, deletes) => {
+  const table = (['pg18', 'pg19'] as const).flatMap((engine) => outcomes.map((outcome) => [engine, ...outcome] as const));
+
+  it.each(table)('%s store left %s: opens %s (deletes it: %s)', async (engine, store, opens, deletes) => {
     onPlatform('android');
-    const items = stubLocalStorage([
+    items = new Map([
       ['journal-app-lock', 'true'],
       ['journal-unsaved-edits:sealed-note', 'sealed:AAAA'],
       ['journal-unsaved-edits:plain-note', 'AAAA'],
     ]);
-    mocks.encryptedPresent = true;
+    const database = { engine, encrypted: true };
+    await leave(database, store === 'uncountable' ? 'unreadable' : store === 'unsynced' ? 3 : 0);
     mocks.queryCache = new Uint8Array([1, 2, 3]);
-    if (store === 'unsynced') mocks.encryptedUnsynced = 3;
-    if (store === 'uncountable') mocks.encryptedUnreadable = true;
     if (store === 'key missing') mocks.keyAnswer = 'missing';
-    if (store === 'corrupt') mocks.encryptedOpenError = 'CorruptStoreError';
+    if (store === 'corrupt') mocks.openError[`${engine} encrypted`] = 'CorruptStoreError';
     const { getDatabase, isLeftoverSession } = await loadDatabaseModule();
 
     await getDatabase();
@@ -957,7 +976,7 @@ describe('Android: encryption off by default, an experimental opt-in (#1435)', (
     expect(invoked().slice(0, 2)).toEqual(['invoke:plugin:journal-db-key|set_app_lock', 'invoke:plugin:journal-db-key|database_key']);
     const last = mocks.workerOptions.at(-1) as { key?: CryptoKey; dataDir?: string };
     if (opens === 'plain') {
-      expect(last.dataDir).toBe('idb://journal-db-pg18');
+      expect(last.dataDir).toBe(DATA_DIRS.pg19);
       expect(isLeftoverSession()).toBe(false);
     } else {
       expect(last.key).toBeInstanceOf(CryptoKey);
@@ -965,25 +984,61 @@ describe('Android: encryption off by default, an experimental opt-in (#1435)', (
       expect(isLeftoverSession()).toBe(true);
     }
     // Nothing is copied: the plain database fills through the first sync.
-    expect(mocks.events).not.toContain('restore');
-    expect(STORE.every((event) => mocks.events.includes(event))).toBe(deletes);
+    expect(mocks.events).not.toContain('journal-restore');
+    expect(deleted()).toEqual(deletes ? indexedDbNames(database) : []);
     expect(mocks.events.includes('idb-delete:journal-query-cache')).toBe(deletes);
     expect(items.has('journal-unsaved-edits:sealed-note')).toBe(!deletes);
     expect(items.get('journal-unsaved-edits:plain-note')).toBe('AAAA');
     // The plain database opens only once the store is gone.
-    if (deletes) expect(mocks.events.indexOf(STORE[1])).toBeLessThan(mocks.events.lastIndexOf('schema:plain'));
+    if (deletes) expect(mocks.events.indexOf(`delete:${indexedDbNames(database)[1]}`)).toBeLessThan(mocks.events.indexOf('schema:pg19 plain'));
   });
 
   it('leaves a plain query cache alone when it deletes the store', async () => {
     onPlatform('android');
-    stubLocalStorage();
-    mocks.encryptedPresent = true;
+    await leave({ engine: 'pg18', encrypted: true });
     mocks.queryCache = '{"clientState":{}}';
     const { getDatabase } = await loadDatabaseModule();
 
     await getDatabase();
 
-    expect(mocks.events).toContain(STORE[0]);
+    expect(deleted()).toContain('journal-data.a');
     expect(mocks.events).not.toContain('idb-delete:journal-query-cache');
+  });
+});
+
+describe('signing out (#1731)', () => {
+  it('deletes every database but the open one, and never opens one that another tab holds again', async () => {
+    await leave(PG17);
+    await leave(PG18);
+    items.set(VERSION_KEY, '0.5');
+    const { getDatabase, deleteOtherDatabases } = await loadDatabaseModule();
+    await getDatabase();
+    let closeOtherTab = () => {};
+    void locks.request('pglite-election-lock:journal-pglite-pg18', () => new Promise<void>((resolve) => (closeOtherTab = resolve)));
+
+    await deleteOtherDatabases();
+    expect(await present()).toEqual(['/pglite/journal-db-pg18', '/pglite/journal-db-pg19']);
+
+    // The other tab still writes to it.
+    mocks.unsynced['pg18 plain'] = 5;
+    closeOtherTab();
+    await launch();
+    expect(mocks.workerOptions).toEqual([expect.objectContaining({ dataDir: DATA_DIRS.pg19 })]);
+    expect(await present()).toEqual(['/pglite/journal-db-pg19']);
+  });
+
+  it("does not open the next identity's database while a tab still holds the last one's", async () => {
+    // Signed out in a page that ran on the old database, with the new one open elsewhere.
+    await leave(PG19);
+    items.set(RETIRED_KEY, JSON.stringify({ '/pglite/journal-db-pg19': 'discarded' }));
+    let closeOtherTab = () => {};
+    void locks.request('pglite-election-lock:journal-pglite-pg19', () => new Promise<void>((resolve) => (closeOtherTab = resolve)));
+    const { getDatabase, retryDatabase } = await loadDatabaseModule();
+    await expect(getDatabase()).rejects.toThrow('Close the other tabs');
+    expect(mocks.workerOptions).toEqual([]);
+
+    closeOtherTab();
+    await retryDatabase();
+    expect(deleted()).toEqual(['/pglite/journal-db-pg19']);
   });
 });

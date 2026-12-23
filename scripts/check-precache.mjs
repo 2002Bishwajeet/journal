@@ -1,62 +1,38 @@
 /**
- * Fails if a legacy PGlite engine asset reached the service worker precache.
+ * Fails if a retired PGlite engine reached the service worker's precache (#1731), about 17 MB each.
  *
- * vite.config.ts excludes the v0.3/v0.4 wasm/data/initdb by EXACT hash, because
- * all three engines share the `pglite-*`, `initdb-*` and `pg_trgm.tar-*`
- * prefixes and a wildcard would drop the live engine's copies too. Those hashes
- * drift whenever the pglite-v4 dep is bumped, and nothing else notices: the
- * app still works, the precache just silently gains ~30 MB.
+ * vite.config.ts builds their worker and all that only it loads into dist/assets/pglite-v4 and
+ * pglite-v5. The first stays out of the list in sw.js; sw.ts keeps the second, which is in the list,
+ * apart from the precache. So the rest of the list must have the files of one Postgres, the live one.
  *
- * Reads the real references out of the built chunks, so it keeps working when
- * the hashes change. Run after `npm run build`.
+ * Run after `npm run build`.
  */
 import fs from 'fs';
 
 const ASSETS = 'dist/assets';
-// e.g. pglite-Da2HFqb0.wasm, initdb-Ctytb-lQ.wasm, pg_trgm.tar-3zayjqji.gz
-const ASSET_REF = /[\w.]+-[\w-]{8}\.(?:wasm|data|gz)/g;
-// pglite-engine is the main-thread copy of the LIVE engine: it shares the
-// worker's wasm/data, which stay precached. Only the chunk itself is excluded.
-const LEGACY_ASSET_OWNER = /^(?:pglite-v4|pglite-tools)-/;
-const EXCLUDED_CHUNK = /^(?:pglite-v4|pglite-tools|pglite-engine)-.*\.js$/;
+const KEPT_APART = 'assets/pglite-v5/';
 
-const refs = (file) =>
-    [...fs.readFileSync(`${ASSETS}/${file}`, 'utf8').matchAll(ASSET_REF)].map((m) => m[0]);
+const listed = [...new Set([...fs.readFileSync('dist/sw.js', 'utf8').matchAll(/"url":"([^"]+)"/g)].map((m) => m[1].replace(/^\//, '')))];
+const precached = listed.filter((url) => !url.startsWith(KEPT_APART));
+const problems = [];
 
-const precached = new Set(
-    [...fs.readFileSync('dist/sw.js', 'utf8').matchAll(/"url":"([^"]+)"/g)]
-        .map((m) => m[1].replace(/^\//, '')),
-);
-
-const scripts = fs.readdirSync(ASSETS).filter((f) => f.endsWith('.js'));
-const legacyOwners = scripts.filter((f) => LEGACY_ASSET_OWNER.test(f));
-if (!legacyOwners.length) {
-    throw new Error(`no legacy pglite chunks in ${ASSETS} — did the manualChunks names change?`);
+for (const dir of ['pglite-v4', 'pglite-v5']) {
+    if (!fs.readdirSync(`${ASSETS}/${dir}`).some((file) => file.endsWith('.wasm'))) problems.push(`${ASSETS}/${dir} has no engine`);
 }
-
-// Anything a non-legacy chunk also references is live and belongs in the cache.
-const live = new Set(scripts.filter((f) => !LEGACY_ASSET_OWNER.test(f)).flatMap(refs));
-
-const leaked = new Set();
-for (const chunk of scripts.filter((f) => EXCLUDED_CHUNK.test(f))) {
-    if (precached.has(`assets/${chunk}`)) leaked.add(chunk);
+for (const file of [/\/pglite-[^/]+\.wasm$/, /\/pglite-[^/]+\.data$/, /\/initdb-[^/]+\.wasm$/, /\/pg_trgm[^/]+\.gz$/, /\/unaccent[^/]+\.gz$/]) {
+    const found = precached.filter((url) => file.test(url));
+    if (found.length !== 1) problems.push(`the precache needs one file like ${file}, the live engine's, and has: ${found.join(', ') || 'none'}`);
 }
-for (const chunk of legacyOwners) {
-    for (const asset of refs(chunk)) {
-        if (!live.has(asset) && precached.has(`assets/${asset}`)) {
-            leaked.add(`${asset}  (referenced by ${chunk})`);
-        }
-    }
-}
+problems.push(...precached.filter((url) => /pglite-v\d|pglite-old-worker|pg_dump/.test(url)).map((url) => `${url} is precached`));
+// Offline, a device whose database still has to move needs all of it.
+const oldEngine = fs.readdirSync(`${ASSETS}/pglite-v5`).filter((file) => !listed.includes(KEPT_APART + file));
+if (oldEngine.length) problems.push(`sw.ts can't cache ${oldEngine.join(', ')} for an offline move`);
 
-if (leaked.size) {
-    console.error(
-        '::error::Legacy PGlite assets entered the precache. Update the exact hashes in vite.config.ts globIgnores:\n  ' +
-        [...leaked].join('\n  '),
-    );
+if (problems.length) {
+    console.error(`::error::The service worker's file list is wrong. See separateOldEngines in vite.config.ts:\n  ${problems.join('\n  ')}`);
     process.exit(1);
 }
 
 // Fewer than the build's reported entry count: a few icons are listed twice
 // (once via includeAssets/manifest icons, once via the glob) and dedup here.
-console.log(`Legacy PGlite engines excluded. ${precached.size} unique precache URLs.`);
+console.log(`Retired PGlite engines kept out of the precache. ${precached.length} unique precache URLs.`);

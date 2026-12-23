@@ -1,7 +1,7 @@
 /**
  * Leader side of PGlite's multi-tab worker — the `worker()` entry point.
  *
- * Adapted from @electric-sql/pglite 0.5.16, src/worker/index.ts (`worker`,
+ * Adapted from @electric-sql/pglite 0.6.4, src/worker/index.ts (`worker`,
  * `connectTab`, `makeWorkerApi`, `acquireLock`).
  * Copyright ElectricSQL; licensed under the Apache License, Version 2.0
  * (http://www.apache.org/licenses/LICENSE-2.0). Modified as listed below.
@@ -28,7 +28,7 @@
 import type { PGlite } from '@electric-sql/pglite';
 import type { PGliteWorkerOptions, WorkerOptions } from '@electric-sql/pglite/worker';
 
-export const ADAPTED_FROM_PGLITE_VERSION = '0.5.16';
+export const ADAPTED_FROM_PGLITE_VERSION = '0.6.4';
 
 const TAB_CLOSED = 'PGlite: this tab\'s connection to the database worker was closed';
 
@@ -199,8 +199,8 @@ function makeWorkerApi(tabId: string, db: PGlite) {
         return result;
       }
     },
-    async dumpDataDir(compression?: Parameters<PGlite['dumpDataDir']>[0]) {
-      return await db.dumpDataDir(compression);
+    async dumpDataDir(compression?: Parameters<PGlite['dumpDataDir']>[0], doCheckpoint?: boolean) {
+      return await db.dumpDataDir(compression, doCheckpoint);
     },
     async syncToFs() {
       return await db.syncToFs();

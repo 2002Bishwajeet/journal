@@ -2,13 +2,11 @@
  * The worker's init() is the only place an option can be dropped on its way to
  * the engine: PGliteWorker posts every option except `extensions` to the worker
  * verbatim, but init() picks the fields it passes to `new PGlite({...})` by
- * hand. These tests pin that the durability flag actually arrives there — a
- * silent drop would leave the migrating launch running relaxed, where a COMMIT
- * returns before the write reaches IndexedDB.
+ * hand. Without relaxed durability every query would wait for an IndexedDB flush.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-type InitOptions = { dataDir?: string; relaxedDurability?: boolean; key?: CryptoKey };
+type InitOptions = { dataDir?: string; key?: CryptoKey };
 
 type InitFn = (options: InitOptions) => Promise<unknown>;
 
@@ -33,6 +31,14 @@ async function loadWorkerInit(): Promise<InitFn> {
     PGlite: class FakePGlite {
       static defaultStartParams = ['--single'];
       waitReady = mocks.openError ? Promise.reject(mocks.openError) : Promise.resolve();
+      static create = async (options: Record<string, unknown>) => new FakePGlite(options);
+      transaction = (run: (tx: FakePGlite) => Promise<void>) => run(this);
+      // The engine asks its filesystem to flush after each query.
+      exec = async () => {
+        mocks.flushLog.push('sql');
+        await (mocks.pgliteArgs[0].fs as { syncToFs(relaxed: boolean): Promise<void> }).syncToFs(true);
+      };
+      query = async () => {};
       constructor(options: Record<string, unknown>) {
         mocks.pgliteArgs.push(options);
       }
@@ -90,24 +96,32 @@ describe('pglite worker init', () => {
   it('passes relaxed durability to the engine by default', async () => {
     const init = await loadWorkerInit();
 
-    await init({ dataDir: 'idb://journal-db-pg18' });
+    await init({ dataDir: 'idb://journal-db-pg19' });
 
-    expect(mocks.pgliteArgs[0].dataDir).toBe('idb://journal-db-pg18');
+    expect(mocks.pgliteArgs[0].dataDir).toBe('idb://journal-db-pg19');
     expect(mocks.pgliteArgs[0].relaxedDurability).toBe(true);
   });
 
-  it('honours a durable launch instead of silently dropping the flag', async () => {
-    const init = await loadWorkerInit();
+  it('stores a restored database in one flush, once every statement ran, and only then answers (#1731)', async () => {
+    await loadWorkerInit();
+    const answer = new Promise((resolve) => vi.mocked(postMessage).mockImplementation((message) => {
+      if ((message as { type: string }).type !== 'journal-job-progress') resolve(message);
+    }));
 
-    await init({ dataDir: 'idb://journal-db-pg18', relaxedDurability: false });
+    for (const [type, listener] of vi.mocked(addEventListener).mock.calls) {
+      if (type === 'message') (listener as unknown as (event: { data: unknown }) => void)({
+        data: { type: 'journal-restore', dataDir: 'idb://journal-db-pg19', sql: new TextEncoder().encode('CREATE TABLE notes ();'), fingerprint: 'f', unsynced: [] },
+      });
+    }
 
-    expect(mocks.pgliteArgs[0].relaxedDurability).toBe(false);
+    expect(await answer).toEqual({ type: 'journal-job-done', result: undefined });
+    expect(mocks.flushLog).toEqual(['sql', 'sql', 'sql', 'start', 'end']);
   });
 
   it("keeps the engine's start flags and turns WAL recycling off, so a checkpoint deletes old WAL (#1054)", async () => {
     const init = await loadWorkerInit();
 
-    await init({ dataDir: 'idb://journal-db-pg18' });
+    await init({ dataDir: 'idb://journal-db-pg19' });
 
     expect(mocks.pgliteArgs[0].startParams).toEqual(['--single', '-c', 'wal_recycle=off']);
   });
@@ -115,10 +129,10 @@ describe('pglite worker init', () => {
   it('opens the same IndexedDB data dir through its filesystem and marks when Postgres is up', async () => {
     const init = await loadWorkerInit();
 
-    await init({ dataDir: 'idb://journal-db-pg18' });
+    await init({ dataDir: 'idb://journal-db-pg19' });
     await Promise.resolve();
 
-    expect((mocks.pgliteArgs[0].fs as { dataDir: string }).dataDir).toBe('journal-db-pg18');
+    expect((mocks.pgliteArgs[0].fs as { dataDir: string }).dataDir).toBe('journal-db-pg19');
     expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'journal-boot-mark', step: 'db-open' }));
     // The PWA's plain database never loads the encryption package (#1361).
     expect(mocks.cipherLoads).toBe(0);
@@ -134,7 +148,7 @@ describe('pglite worker init', () => {
     expect(mocks.pgliteArgs[0].dataDir).toBeUndefined();
     expect(mocks.pgliteArgs[0].relaxedDurability).toBe(true);
     expect((mocks.pgliteArgs[0].fs as { options: unknown }).options).toEqual({
-      backend: ['journal-data.a', 'journal-data.b'],
+      backend: ['journal-data-19.a', 'journal-data-19.b'],
       key,
       mode: 'open-or-create',
       onProgress: expect.any(Function),
@@ -201,7 +215,7 @@ describe('pglite worker init', () => {
     expect(await answer).toEqual({ type: 'journal-flushed', id: 1 });
     expect(mocks.flushLog).toEqual([]);
 
-    await init({ dataDir: 'idb://journal-db-pg18' });
+    await init({ dataDir: 'idb://journal-db-pg19' });
     await Promise.resolve();
     const fs = mocks.pgliteArgs[0].fs as { syncToFs(relaxed?: boolean): Promise<void> };
     answer = flushed();

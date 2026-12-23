@@ -4,9 +4,10 @@
  * memory instead of IndexedDB (which Node doesn't have).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PGlite } from '@electric-sql/pglite';
+import { PGlite, IdbFs } from '@electric-sql/pglite';
 import { importKek, MemoryBackend, WrongKeyError } from 'pglite-cipher';
 import { PGLITE_START_PARAMS } from '@/lib/db/startParams';
+import { ENCRYPTED_STORE } from '@/lib/db/localDatabases';
 import { createWorkerFs } from '@/lib/db/workerFs';
 
 const store = vi.hoisted(() => ({ backends: [] as unknown[], names: [] as string[] }));
@@ -39,7 +40,7 @@ const MARKER = 'marker-1361-only-in-plaintext';
 const newKey = () => importKek(crypto.getRandomValues(new Uint8Array(32)));
 
 async function open(key: CryptoKey) {
-  const { fs, flush } = await createWorkerFs(undefined, key);
+  const { fs, flush } = await createWorkerFs({ key, encryptedStore: ENCRYPTED_STORE }, IdbFs);
   const pg = await PGlite.create({ fs, relaxedDurability: true, startParams: PGLITE_START_PARAMS });
   return { pg, flush };
 }
@@ -77,7 +78,7 @@ describe('encrypted database (#1361)', () => {
     await first.flush();
     await first.pg.close();
 
-    expect(store.names).toEqual(['journal-data']);
+    expect(store.names).toEqual(['journal-data-19']);
     const stored = await storedBytes();
     expect(stored.length).toBeGreaterThan(0);
     expect(stored).not.toContain(MARKER);

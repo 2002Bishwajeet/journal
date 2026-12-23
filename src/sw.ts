@@ -4,6 +4,7 @@ import { registerRoute, NavigationRoute } from 'workbox-routing';
 import { CacheFirst, NetworkFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { CacheableResponsePlugin } from 'workbox-cacheable-response';
+import { databaseExists, indexedDbNames } from './lib/db/localDatabases';
 import { COLLABORATIVE_FOLDER_ID, JOURNAL_APP_ID, JOURNAL_PUSH_TYPE_EDIT, JOURNAL_PUSH_TYPE_UNSHARE, JOURNAL_TEST_PUSH_TYPE_ID, OTHER_APPS_NOTIFICATION_TAG } from './lib/homebase/config';
 
 declare let self: ServiceWorkerGlobalScope & {
@@ -30,8 +31,31 @@ registerRoute(
     }
 );
 
+// The engine of the PostgreSQL 18 databases that older builds left (#1731, separateOldEngines in
+// vite.config.ts) isn't precached: a device loads it once, to move its database. But that launch may be
+// offline, so while this build installs, a device that still has such a database gets the engine too.
+const OLD_ENGINE_CACHE = 'old-engine';
+const isOldEngine = (path: string) => path.startsWith('assets/pglite-v5/');
+const hasOldDatabase = () => databaseExists(indexedDbNames({ engine: 'pg18', encrypted: false }));
+const files = self.__WB_MANIFEST.map((file) => (typeof file === 'string' ? { url: file, revision: null } : file));
+
 // Precache static assets injected by VitePWA
-precacheAndRoute(self.__WB_MANIFEST);
+precacheAndRoute(files.filter(({ url }) => !isOldEngine(url)));
+
+self.addEventListener('install', (event) => {
+    event.waitUntil(
+        (async () => {
+            if (!(await hasOldDatabase())) return;
+            const cache = await caches.open(OLD_ENGINE_CACHE);
+            await cache.addAll(files.filter(({ url }) => isOldEngine(url)).map(({ url }) => `/${url}`));
+        })().catch((err: unknown) => console.warn('Could not cache the old database engine:', err))
+    );
+});
+
+registerRoute(
+    ({ url, sameOrigin }) => sameOrigin && isOldEngine(url.pathname.slice(1)),
+    new CacheFirst({ cacheName: OLD_ENGINE_CACHE })
+);
 
 // Cleanup old caches
 cleanupOutdatedCaches();
@@ -161,9 +185,10 @@ self.addEventListener('activate', (event) => {
         (async () => {
             // Clean up old caches
             const cacheNames = await caches.keys();
+            const keepsOldEngine = await hasOldDatabase();
             await Promise.all(
                 cacheNames
-                    .filter((name) => !['static-resources', 'images', 'api-cache'].includes(name) && !name.startsWith('webllm') && name !== 'react-block' && !name.startsWith('workbox-'))
+                    .filter((name) => !['static-resources', 'images', 'api-cache'].includes(name) && !name.startsWith('webllm') && name !== 'react-block' && !name.startsWith('workbox-') && !(name === OLD_ENGINE_CACHE && keepsOldEngine))
                     .map((name) => caches.delete(name))
             );
 

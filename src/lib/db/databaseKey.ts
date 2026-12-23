@@ -1,4 +1,5 @@
 import { nativePlatform } from '../native';
+import { databaseExists, indexedDbNames, LOCAL_DATABASES } from './localDatabases';
 
 /**
  * Android's database is encrypted only on a device that opted in (#1435), an experimental
@@ -48,12 +49,6 @@ export function encryptionOff(): boolean {
 export function usesEncryptedDatabase(): boolean {
   return inTauriApp() && !encryptionOff();
 }
-
-/**
- * The encrypted database's IndexedDB store (#1361): the databases `journal-data.a` and
- * `.b`, the pair a data key rotation needs. The name says nothing about what it holds.
- */
-export const ENCRYPTED_STORE = 'journal-data';
 
 /** Set when Lock now or the lock timeout locked this window (#1363); Unlock clears it. */
 export const LOCKED_SESSION_KEY = 'journal-app-locked';
@@ -135,8 +130,8 @@ async function loadKeyBytes(): Promise<Uint8Array<ArrayBuffer>> {
   if ('passphrase' in answer) {
     passphraseDevice = true;
     if (passphrase === null) {
-      const { databaseExists } = await import('./pglite-migrate');
-      throw new PassphraseNeededError(!(await databaseExists([`${ENCRYPTED_STORE}.a`])));
+      const encrypted = LOCAL_DATABASES.filter((database) => database.encrypted);
+      throw new PassphraseNeededError(!(await databaseExists(encrypted.flatMap(indexedDbNames))));
     }
     return derivePassphraseKey(passphrase, Uint8Array.from(answer.passphrase));
   }

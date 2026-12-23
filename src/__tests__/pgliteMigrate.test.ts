@@ -1,30 +1,31 @@
 /**
- * Tests for the lazy legacy PGlite → v0.5 migration path (plan 007, PG18 bump).
+ * Finding, reading and deleting the databases older builds left (#1731), with fake engines.
  *
- * The legacy engines (~10 MB WASM each) and pg_dump must be imported ONLY when a
- * leftover legacy database actually exists, the right engine and database must
- * be picked, and a dump failure on a present DB must surface a tagged error (not
- * a silent null) so the caller skips version-stamping and retries next launch.
+ * A retired engine (about 17 MB) must be imported ONLY when its database is there, the right engine and
+ * database must be picked, a dump that fails must say so, and a database goes only when nothing in it can
+ * be lost. pgliteLegacyDump.test.ts and pgliteMove.test.ts do the same with the real engines.
  *
- * The fakes below answer the three probes the migration makes — table count,
- * relation existence, row count — because "does this database hold anything"
- * has to be decided by ROWS: every '0.4' user has the app's empty schema in
- * `postgres`, whether or not their data was left behind in template1.
- *
- * The test environment (node) ships no IndexedDB or localStorage, so each case
- * injects controlled fakes.
+ * The fakes below answer the three probes the dump makes — table count, relation existence, a row —
+ * because "does this database hold anything" has to be decided by ROWS: every '0.4' user has the app's
+ * empty schema in `postgres`, whether or not their data was left behind in template1.
  */
+import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { indexedDbNames, type LocalDatabase } from '../lib/db/localDatabases';
+import { locks, resetDevice, storage } from './databaseTabs';
 
-// Import spies fire whenever a mocked module is imported, plus knobs per case.
+const PG17: LocalDatabase = { engine: 'pg17', encrypted: false };
+const PG18: LocalDatabase = { engine: 'pg18', encrypted: false };
+const DUMP = '--\n-- PostgreSQL database dump\n';
+
 const mocks = {
-  v4Import: vi.fn(),
-  pgDumpImport: vi.fn(),
-  v4Create: vi.fn(),
-  currentImport: vi.fn(),
-  currentCreate: vi.fn(),
-  pgDump: vi.fn(),
+  // The engine and the database each data dir was opened with, in order.
+  opened: [] as string[],
+  dumped: [] as string[],
   v4CreateError: null as Error | null,
+  pgDumpError: null as Error | null,
+  // What happens to the stored database while an engine loads it.
+  duringOpen: async () => {},
   // Per database: public tables, rows in the app's data tables, and whether
   // those data tables exist at all (a v0.3-era schema may not have them).
   tableCounts: { postgres: 3, template1: 0 } as Record<string, number>,
@@ -32,103 +33,89 @@ const mocks = {
   relationsPresent: { postgres: true, template1: true } as Record<string, boolean>,
 };
 
-/** Answers the migration's probes for a given database. */
-function fakeQuery(database: string, sql: string) {
-  if (sql.includes('information_schema.tables')) {
-    return { rows: [{ cnt: mocks.tableCounts[database] ?? 0 }] };
+/** A retired engine that answers the dump's probes. */
+function fakeEngine(name: string) {
+  class FakePGlite {
+    static defaultStartParams = [];
+    database: string;
+    constructor(database = 'postgres') {
+      this.database = database;
+    }
+    static async create({ database }: { database?: string }) {
+      await mocks.duringOpen();
+      if (name === 'v4' && mocks.v4CreateError) throw mocks.v4CreateError;
+      const pg = new FakePGlite(database);
+      mocks.opened.push(`${name} ${pg.database}`);
+      return pg;
+    }
+    async query(sql: string) {
+      if (sql.includes('pg_tables')) return { rows: [{ count: mocks.tableCounts[this.database] }] };
+      if (sql.includes('to_regclass')) return { rows: [{ present: mocks.relationsPresent[this.database] }] };
+      return { rows: mocks.rowCounts[this.database] ? [{}] : [] };
+    }
+    async exec() {}
+    async close() {}
   }
-  if (sql.includes('to_regclass')) {
-    return { rows: [{ present: mocks.relationsPresent[database] ?? false }] };
-  }
-  if (sql.includes('count(*)')) {
-    return { rows: [{ rows: mocks.rowCounts[database] ?? 0 }] };
-  }
-  return { rows: [] };
+  return { PGlite: FakePGlite, IdbFs: class {} };
 }
 
-/**
- * Fresh module graph per test: vi.resetModules + vi.doMock re-register the mock
- * factories, so each factory (and its import spy) runs on the test's first
- * `await import(...)` of that module — and never if the engine isn't imported.
- */
-async function loadMigrate() {
+beforeEach(() => {
+  resetDevice();
+  Object.assign(mocks, {
+    opened: [],
+    dumped: [],
+    v4CreateError: null,
+    pgDumpError: null,
+    duringOpen: async () => {},
+    // An ordinary 0.4 user with notes in `postgres`.
+    tableCounts: { postgres: 3, template1: 0 },
+    rowCounts: { postgres: 5, template1: 0 },
+    relationsPresent: { postgres: true, template1: true },
+  });
   vi.resetModules();
-  vi.doMock('pglite-v4', () => {
-    mocks.v4Import();
-    class FakePGliteV4 {
-      database: string;
-      constructor(database = 'postgres') {
-        this.database = database;
-      }
-      static async create(...args: unknown[]) {
-        mocks.v4Create(...args);
-        if (mocks.v4CreateError) throw mocks.v4CreateError;
-        const options = (typeof args[0] === 'string' ? args[1] : args[0]) as { database?: string } | undefined;
-        return new FakePGliteV4(options?.database);
-      }
-      async query(sql: string) {
-        return fakeQuery(this.database, sql);
-      }
-      async close() {}
-    }
-    return { PGlite: FakePGliteV4 };
-  });
-  vi.doMock('pglite-v4/contrib/pg_trgm', () => ({ pg_trgm: { name: 'pg_trgm-v4' } }));
-  vi.doMock('@electric-sql/pglite', () => {
-    mocks.currentImport();
-    class FakePGlite {
-      database: string;
-      constructor(database = 'postgres') {
-        this.database = database;
-      }
-      static async create(...args: unknown[]) {
-        mocks.currentCreate(...args);
-        const options = (typeof args[0] === 'string' ? args[1] : args[0]) as { database?: string } | undefined;
-        return new FakePGlite(options?.database);
-      }
-      async query(sql: string) {
-        return fakeQuery(this.database, sql);
-      }
-      async close() {}
-    }
-    return { PGlite: FakePGlite };
-  });
-  vi.doMock('@electric-sql/pglite/contrib/pg_trgm', () => ({ pg_trgm: { name: 'pg_trgm-current' } }));
-  vi.doMock('@electric-sql/pglite/contrib/unaccent', () => ({ unaccent: { name: 'unaccent-current' } }));
-  vi.doMock('@electric-sql/pglite-tools/pg_dump', () => {
-    mocks.pgDumpImport();
-    return { pgDump: mocks.pgDump };
-  });
-  return import('../lib/db/pglite-migrate');
-}
-
-/** A fake IDBFactory exposing `databases()` (the modern fast path). */
-function idbWithDatabases(names: string[]) {
-  const deleted: string[] = [];
-  const idb = {
-    databases: async () => names.map((name) => ({ name })),
-    deleteDatabase(name: string) {
-      deleted.push(name);
-      const req: { onsuccess: (() => void) | null; onerror: (() => void) | null } = {
-        onsuccess: null,
-        onerror: null,
-      };
-      queueMicrotask(() => req.onsuccess?.());
-      return req;
+  vi.doMock('pglite-v4', () => fakeEngine('v4'));
+  vi.doMock('pglite-v5', () => fakeEngine('v5'));
+  vi.doMock('@electric-sql/pglite-tools/pg_dump', () => ({
+    pgDump: async ({ pg }: { pg: { database: string } }) => {
+      if (mocks.pgDumpError) throw mocks.pgDumpError;
+      new TextDecoder().decode(new TextEncoder().encode(`${DUMP}-- of ${pg.database}`));
     },
-  };
-  return { idb: idb as unknown as IDBFactory, deleted };
+  }));
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.doUnmock('pglite-v4');
+  vi.doUnmock('pglite-v5');
+  vi.doUnmock('@electric-sql/pglite-tools/pg_dump');
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** Writes a file to a database's data dir, as its engine does, and makes the data dir first. */
+async function write(database: LocalDatabase, at: number, [name] = indexedDbNames(database)) {
+  await new Promise<void>((resolve) => {
+    const request = indexedDB.open(name, 21);
+    request.onupgradeneeded = () => request.result.createObjectStore('FILE_DATA').createIndex('timestamp', 'timestamp');
+    request.onsuccess = () => {
+      const tx = request.result.transaction('FILE_DATA', 'readwrite');
+      tx.objectStore('FILE_DATA').put({ timestamp: new Date(at), contents: new Uint8Array([at]) }, `${name}/base/1`);
+      tx.oncomplete = () => {
+        request.result.close();
+        resolve();
+      };
+    };
+  });
 }
 
-/** localStorage stand-in: the node test env has none, and the flags use it. */
-function stubLocalStorage(initial: Record<string, string> = {}) {
-  const store = new Map(Object.entries(initial));
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => void store.set(key, value),
-    removeItem: (key: string) => void store.delete(key),
-  });
-  return store;
+const databases = async () => (await indexedDB.databases()).map(({ name }) => name);
+const migrate = () => import('../lib/db/pglite-migrate');
+
+/** Dumps the PostgreSQL 17 database: which of its databases the SQL is of, and whether tables stayed behind. */
+async function dump(storedVersion: string | null) {
+  const { dumpOldDatabase } = await import('../lib/db/oldEngines');
+  const { sql, leftBehind } = await dumpOldDatabase({ dataDir: 'idb://journal-db', storedVersion });
+  return { of: sql && new TextDecoder().decode(sql).split('-- of ')[1], leftBehind };
 }
 
 /** localStorage that refuses every write (private mode, quota exhausted). */
@@ -142,351 +129,192 @@ function stubUnwritableLocalStorage() {
   });
 }
 
-/**
- * A fake IDBFactory WITHOUT `databases()` (older Safari), forcing the
- * open()/onupgradeneeded probe. `existing` lists DB names that already exist;
- * any other name triggers onupgradeneeded (a freshly created empty shell) and
- * should be deleted by the probe. Records every deleteDatabase() call.
- */
-function idbFallback(existing: string[] = []) {
-  const deleted: string[] = [];
-  const present = new Set(existing);
-  const idb = {
-    open(name: string) {
-      const req: {
-        result: { close: () => void };
-        onupgradeneeded: (() => void) | null;
-        onsuccess: (() => void) | null;
-        onerror: (() => void) | null;
-      } = { result: { close: () => {} }, onupgradeneeded: null, onsuccess: null, onerror: null };
-      queueMicrotask(() => {
-        if (!present.has(name)) req.onupgradeneeded?.();
-        req.onsuccess?.();
-      });
-      return req;
-    },
-    deleteDatabase(name: string) {
-      deleted.push(name);
-      present.delete(name);
-      const req: { onsuccess: (() => void) | null; onerror: (() => void) | null } = {
-        onsuccess: null,
-        onerror: null,
-      };
-      queueMicrotask(() => req.onsuccess?.());
-      return req;
-    },
-  };
-  return { idb: idb as unknown as IDBFactory, deleted };
-}
+describe('findOldDatabase', () => {
+  it('finds nothing and imports no engine when no old database exists', async () => {
+    const { findOldDatabase } = await migrate();
+    expect(await findOldDatabase(false)).toBeNull();
+    expect(mocks.opened).toEqual([]);
+  });
 
-beforeEach(() => {
-  mocks.v4Import.mockClear();
-  mocks.pgDumpImport.mockClear();
-  mocks.v4Create.mockClear();
-  mocks.currentImport.mockClear();
-  mocks.currentCreate.mockClear();
-  mocks.pgDump.mockReset();
-  mocks.pgDump.mockResolvedValue(new Blob(['-- dump sql']));
-  mocks.v4CreateError = null;
-  // Default: an ordinary 0.4 user with notes in `postgres`.
-  mocks.tableCounts = { postgres: 3, template1: 0 };
-  mocks.rowCounts = { postgres: 5, template1: 0 };
-  mocks.relationsPresent = { postgres: true, template1: true };
-  stubLocalStorage();
+  it('does not leave an empty shell behind when it probes for a missing database', async () => {
+    // Older Safari.
+    Object.defineProperty(indexedDB, 'databases', { value: undefined, configurable: true });
+    const { findOldDatabase } = await migrate();
+    expect(await findOldDatabase(false)).toBeNull();
+    delete (indexedDB as { databases?: unknown }).databases;
+    expect(await databases()).toEqual([]);
+  });
+
+  it('finds nothing for a stored 0.4 version with no database', async () => {
+    storage.set('journal-pglite-version', '0.4');
+    const { findOldDatabase } = await migrate();
+    expect(await findOldDatabase(false)).toBeNull();
+  });
+
+  it('finds the PostgreSQL 17 database first, while the 0.5 build never finished with it', async () => {
+    await write(PG17, 1);
+    await write(PG18, 1);
+    const { findOldDatabase } = await migrate();
+    expect(await findOldDatabase(false)).toEqual(PG17);
+    storage.set('journal-pglite-version', '0.5');
+    expect(await findOldDatabase(false)).toEqual(PG18);
+    // The native app never took notes from it into its encrypted database.
+    storage.clear();
+    expect(await findOldDatabase(true)).toBeNull();
+  });
+
+  it('finds the PostgreSQL 17 database that has no /pglite/ prefix', async () => {
+    await write(PG17, 1, ['journal-db']);
+    const { findOldDatabase } = await migrate();
+    expect(await findOldDatabase(false)).toEqual(PG17);
+  });
+
+  it('leaves a deliberately kept PostgreSQL 17 database alone, loading no engine', async () => {
+    await write(PG17, 1);
+    storage.set('journal-pglite-legacy-kept', 'kept');
+    const { findOldDatabase, deleteRetiredDatabase } = await migrate();
+    expect(await findOldDatabase(false)).toBeNull();
+    await deleteRetiredDatabase(PG17);
+    expect(await databases()).toEqual(['/pglite/journal-db']);
+    expect(mocks.opened).toEqual([]);
+  });
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-function expectNoEngineImported() {
-  expect(mocks.v4Import).not.toHaveBeenCalled();
-  expect(mocks.pgDumpImport).not.toHaveBeenCalled();
-  expect(mocks.currentImport).not.toHaveBeenCalled();
-}
-
-describe('dumpLegacyDatabase', () => {
-  it('resolves null and never imports an engine when no legacy DB exists', async () => {
-    const { dumpLegacyDatabase } = await loadMigrate();
-    vi.stubGlobal('indexedDB', idbWithDatabases([]).idb);
-
-    expect(await dumpLegacyDatabase(null)).toBeNull();
-    expectNoEngineImported();
-  });
-
-  it('does not leave an empty shell behind when the fallback probes a missing DB', async () => {
-    const { dumpLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbFallback([]); // no legacy DB present
-    vi.stubGlobal('indexedDB', idb);
-
-    const result = await dumpLegacyDatabase(null);
-
-    expect(result).toBeNull();
-    // Both candidate names were probed (creating empty shells) and then deleted.
-    expect(deleted).toContain('/pglite/journal-db');
-    expect(deleted).toContain('journal-db');
-    // Detection alone must not load any engine.
-    expectNoEngineImported();
-  });
-
-  it('resolves null without importing an engine for a stored 0.4 version with no DB', async () => {
-    const { dumpLegacyDatabase } = await loadMigrate();
-    vi.stubGlobal('indexedDB', idbWithDatabases([]).idb);
-
-    expect(await dumpLegacyDatabase('0.4')).toBeNull();
-    expectNoEngineImported();
-  });
-
-  it('dumps postgres for an ordinary 0.4 user, never touching template1', async () => {
-    const { dumpLegacyDatabase, PG_DUMP_ARGS } = await loadMigrate();
-    vi.stubGlobal('indexedDB', idbWithDatabases(['/pglite/journal-db']).idb);
-
-    const result = await dumpLegacyDatabase('0.4');
-
-    expect(result).toEqual({ sql: '-- dump sql', fromTemplate1: false });
-    expect(mocks.v4Create).toHaveBeenCalledWith('idb://journal-db', {
-      extensions: { pg_trgm: { name: 'pg_trgm-v4' } },
-    });
-    // postgres has the data, so the template1 detour never happens.
-    expect(mocks.v4Create).not.toHaveBeenCalledWith(
-      'idb://journal-db',
-      expect.objectContaining({ database: 'template1' }),
-    );
-    expect(mocks.pgDump).toHaveBeenCalledWith(expect.objectContaining({ args: PG_DUMP_ARGS }));
+describe('dumpOldDatabase', () => {
+  it('dumps postgres for an ordinary 0.4 user', async () => {
+    await write(PG17, 1);
+    expect(await dump('0.4')).toEqual({ of: 'postgres', leftBehind: false });
+    expect(mocks.opened).toEqual(['v4 postgres', 'v4 template1']);
   });
 
   it('dumps template1 for a 0.4 user whose schema is in postgres but data is not', async () => {
-    const { dumpLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-    // The field state this migration exists for: the shipped 0.4 build ran
-    // initializeSchema against postgres (4 empty tables) while the v0.3 data
-    // stayed in template1. A table-count check would call postgres "populated"
-    // and hand back an empty dump.
+    await write(PG17, 1);
+    // The field state this exists for: the shipped 0.4 build ran initializeSchema
+    // against postgres (4 empty tables) while the v0.3 data stayed in template1. A
+    // table-count check would call postgres "populated" and hand back an empty dump.
     mocks.tableCounts = { postgres: 4, template1: 3 };
     mocks.rowCounts = { postgres: 0, template1: 7 };
-
-    const result = await dumpLegacyDatabase('0.4');
-
-    expect(result).toEqual({ sql: '-- dump sql', fromTemplate1: true });
-    expect(mocks.v4Create).toHaveBeenCalledWith(
-      'idb://journal-db',
-      expect.objectContaining({ database: 'template1' }),
-    );
-    // Their only copy must survive until the restore has committed.
-    expect(deleted).toEqual([]);
+    expect(await dump('0.4')).toEqual({ of: 'template1', leftBehind: false });
   });
 
   it('keeps postgres when neither database holds notes but postgres has content', async () => {
-    const { dumpLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
+    await write(PG17, 1);
     // Folders or app_state only: no notes anywhere, but postgres isn't empty.
     mocks.tableCounts = { postgres: 4, template1: 0 };
     mocks.rowCounts = { postgres: 0, template1: 0 };
-
-    const result = await dumpLegacyDatabase('0.4');
-
-    expect(result).toEqual({ sql: '-- dump sql', fromTemplate1: false });
-    expect(deleted).toEqual([]);
+    expect(await dump('0.4')).toEqual({ of: 'postgres', leftBehind: false });
   });
 
   it('dumps a v0.3 data dir with the v0.4 engine opened on template1', async () => {
-    const { dumpLegacyDatabase } = await loadMigrate();
-    vi.stubGlobal('indexedDB', idbWithDatabases(['/pglite/journal-db']).idb);
-    // A v0.3 schema predates the app's current data tables.
+    await write(PG17, 1);
+    // A v0.3 schema predates the app's current data tables. Both engines are
+    // Postgres 17, and v0.3 stored user tables in template1.
     mocks.tableCounts = { postgres: 0, template1: 3 };
     mocks.relationsPresent = { postgres: false, template1: false };
-
-    const result = await dumpLegacyDatabase(null);
-
-    expect(result).toEqual({ sql: '-- dump sql', fromTemplate1: true });
-    // Both are Postgres 17, so the dir is opened in place — no v0.3 engine and
-    // no datadir tarball round trip. v0.3 stored user tables in template1,
-    // where the v0.4 default is `postgres`.
-    expect(mocks.v4Create).toHaveBeenCalledWith(
-      'idb://journal-db',
-      expect.objectContaining({ database: 'template1' }),
-    );
+    expect(await dump(null)).toEqual({ of: 'template1', leftBehind: false });
+    expect(mocks.opened).toEqual(['v4 template1']);
   });
 
-  it('deletes an empty legacy database instead of leaving it behind', async () => {
-    const { dumpLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
+  it('says when template1 still holds v0.3-era tables that are not in the dump', async () => {
+    await write(PG17, 1);
+    mocks.tableCounts = { postgres: 3, template1: 2 };
+    expect(await dump('0.4')).toEqual({ of: 'postgres', leftBehind: true });
+  });
+
+  it('dumps nothing of an empty database', async () => {
+    await write(PG17, 1);
     mocks.tableCounts = { postgres: 0, template1: 0 };
     mocks.rowCounts = { postgres: 0, template1: 0 };
-
-    expect(await dumpLegacyDatabase('0.4')).toBeNull();
-    expect(mocks.pgDump).not.toHaveBeenCalled();
-    expect(deleted).toContain('/pglite/journal-db');
+    expect(await dump('0.4')).toEqual({ of: null, leftBehind: false });
   });
 
-  it('throws a tagged LegacyMigrationError when a present v0.3 DB fails to dump', async () => {
-    const { dumpLegacyDatabase, LegacyMigrationError } = await loadMigrate();
-    vi.stubGlobal('indexedDB', idbWithDatabases(['journal-db']).idb);
-    mocks.tableCounts = { postgres: 0, template1: 3 };
-    mocks.relationsPresent = { postgres: false, template1: false };
-    mocks.pgDump.mockRejectedValue(new Error('simulated dump failure'));
-
-    await expect(dumpLegacyDatabase(null)).rejects.toBeInstanceOf(LegacyMigrationError);
-    // The engine was in fact loaded (DB present), i.e. this is not the null path.
-    expect(mocks.v4Import).toHaveBeenCalledTimes(1);
+  it('fails, rather than dump nothing, when pg_dump fails', async () => {
+    await write(PG17, 1);
+    mocks.pgDumpError = new Error('simulated pg_dump failure');
+    await expect(dump('0.4')).rejects.toThrow('simulated pg_dump failure');
   });
 
-  it('throws a tagged LegacyMigrationError when pg_dump fails on a present 0.4 DB', async () => {
-    const { dumpLegacyDatabase, LegacyMigrationError } = await loadMigrate();
-    vi.stubGlobal('indexedDB', idbWithDatabases(['/pglite/journal-db']).idb);
-    mocks.pgDump.mockRejectedValue(new Error('simulated pg_dump failure'));
-
-    await expect(dumpLegacyDatabase('0.4')).rejects.toBeInstanceOf(LegacyMigrationError);
+  it('fails when the check of template1 fails: its tables could be left behind unseen', async () => {
+    await write(PG17, 1);
+    mocks.duringOpen = async () => {
+      if (mocks.opened.length === 1) throw new Error('simulated storage failure');
+    };
+    await expect(dump('0.4')).rejects.toThrow('simulated storage failure');
   });
 
-  it('falls back to the current engine when the v0.4 engine refuses a Postgres 18 dir', async () => {
-    const { dumpLegacyDatabase } = await loadMigrate();
-    vi.stubGlobal('indexedDB', idbWithDatabases(['/pglite/journal-db']).idb);
+  it('falls back to the 0.5 engine when the 0.4 engine refuses a PostgreSQL 18 dir', async () => {
+    await write(PG17, 1);
     mocks.v4CreateError = new Error('PGlite failed to initialize properly');
-
-    const result = await dumpLegacyDatabase('0.4');
-
-    expect(result).toEqual({ sql: '-- dump sql', fromTemplate1: false });
-    expect(mocks.currentCreate).toHaveBeenCalledWith('idb://journal-db', {
-      extensions: { pg_trgm: { name: 'pg_trgm-current' }, unaccent: { name: 'unaccent-current' } },
-    });
+    expect(await dump('0.4')).toEqual({ of: 'postgres', leftBehind: false });
+    expect(mocks.opened).toEqual(['v5 postgres', 'v5 template1']);
   });
 
-  it('does not fall back to the current engine on other v0.4 open errors', async () => {
-    const { dumpLegacyDatabase, LegacyMigrationError } = await loadMigrate();
-    vi.stubGlobal('indexedDB', idbWithDatabases(['/pglite/journal-db']).idb);
+  it('does not fall back to the 0.5 engine on other errors', async () => {
+    await write(PG17, 1);
     mocks.v4CreateError = new Error('simulated storage failure');
+    await expect(dump('0.4')).rejects.toThrow('simulated storage failure');
+    expect(mocks.opened).toEqual([]);
+  });
 
-    await expect(dumpLegacyDatabase('0.4')).rejects.toBeInstanceOf(LegacyMigrationError);
-    expect(mocks.currentImport).not.toHaveBeenCalled();
+  it('gives up on a database that another tab keeps changing, rather than dump a mix of two states', async () => {
+    await write(PG17, 1);
+    let at = 1;
+    mocks.duringOpen = () => write(PG17, ++at);
+    await expect(dump('0.4')).rejects.toThrow('kept changing');
   });
 });
 
-describe('retireLegacyDatabase', () => {
-  it('is not authorised by an earlier template1 dump it was not told about', async () => {
-    const { dumpLegacyDatabase, retireLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-    mocks.tableCounts = { postgres: 4, template1: 3 };
-    mocks.rowCounts = { postgres: 0, template1: 7 };
+describe('deleteRetiredDatabase', () => {
+  /** A PostgreSQL 18 database this device is done with. */
+  async function retire() {
+    const { databaseFingerprint } = await import('../lib/db/localDatabases');
+    const functions = await migrate();
+    await write(PG18, 1);
+    functions.setRetiredState(PG18, await databaseFingerprint(PG18));
+    return functions;
+  }
 
-    const dump = await dumpLegacyDatabase('0.4');
-    expect(dump?.fromTemplate1).toBe(true);
-
-    // The fact travels with the dump rather than in module state, so a caller
-    // that doesn't pass it still gets the template1 check — and keeps the data.
-    await retireLegacyDatabase('0.4');
-
-    expect(deleted).toEqual([]);
+  it('deletes a database nothing was written to since', async () => {
+    const { deleteRetiredDatabase, retiredState } = await retire();
+    await deleteRetiredDatabase(PG18);
+    expect(await databases()).toEqual([]);
+    expect(retiredState(PG18)).toBeNull();
   });
 
-  it('deletes when told the dump already carried template1', async () => {
-    const { retireLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-    mocks.tableCounts = { postgres: 4, template1: 3 };
-
-    // That data has just been migrated, so template1 is no longer worth keeping.
-    await retireLegacyDatabase('0.4', true);
-
-    expect(deleted).toContain('/pglite/journal-db');
+  it('keeps one this device is not done with: an absent note is not permission to delete', async () => {
+    await write(PG18, 1);
+    const { deleteRetiredDatabase } = await migrate();
+    await deleteRetiredDatabase(PG18);
+    expect(await databases()).toEqual(['/pglite/journal-db-pg18']);
   });
 
-  it('keeps the legacy database when template1 still holds v0.3-era tables', async () => {
-    const { retireLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-    const store = stubLocalStorage();
-    mocks.tableCounts = { postgres: 3, template1: 2 };
-
-    await retireLegacyDatabase('0.4');
-
-    expect(deleted).toEqual([]);
-    expect(store.get('journal-pglite-legacy-kept')).toBe('kept');
+  it('keeps one that was written to since', async () => {
+    const { deleteRetiredDatabase } = await retire();
+    await write(PG18, 2);
+    await deleteRetiredDatabase(PG18);
+    expect(await databases()).toEqual(['/pglite/journal-db-pg18']);
   });
 
-  it('deletes the legacy database once template1 is empty', async () => {
-    const { retireLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-
-    await retireLegacyDatabase('0.4');
-
-    expect(deleted).toContain('/pglite/journal-db');
+  it('keeps one a tab of the old build has open', async () => {
+    const { deleteRetiredDatabase } = await retire();
+    void locks.request('pglite-election-lock:journal-pglite-pg18', () => new Promise(() => {}));
+    await deleteRetiredDatabase(PG18);
+    expect(await databases()).toEqual(['/pglite/journal-db-pg18']);
   });
 
-  it('keeps the database when the template1 check itself fails', async () => {
-    const { retireLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-    mocks.v4CreateError = new Error('simulated storage failure');
-
-    await retireLegacyDatabase('0.4');
-
-    expect(deleted).toEqual([]);
-  });
-});
-
-describe('cleanUpLegacyDatabase', () => {
-  it('checks template1 before deleting, even with no keep flag recorded', async () => {
-    const { cleanUpLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-    const store = stubLocalStorage(); // nothing recorded
-    mocks.tableCounts = { postgres: 3, template1: 2 };
-
-    await cleanUpLegacyDatabase();
-
-    // An absent flag is not permission to delete — the data decides.
-    expect(deleted).toEqual([]);
-    expect(store.get('journal-pglite-legacy-kept')).toBe('kept');
-  });
-
-  it('deletes a leftover database once template1 is confirmed empty', async () => {
-    const { cleanUpLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-
-    await cleanUpLegacyDatabase();
-
-    expect(deleted).toContain('/pglite/journal-db');
-  });
-
-  it('leaves a deliberately kept legacy database alone, loading no engine', async () => {
-    const { cleanUpLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
-    stubLocalStorage({ 'journal-pglite-legacy-kept': 'kept' });
-
-    await cleanUpLegacyDatabase();
-
-    expect(deleted).toEqual([]);
-    expectNoEngineImported();
-  });
-
-  it('still refuses to delete on the next launch when the keep could not be written', async () => {
-    const { retireLegacyDatabase, cleanUpLegacyDatabase } = await loadMigrate();
-    const { idb, deleted } = idbWithDatabases(['/pglite/journal-db']);
-    vi.stubGlobal('indexedDB', idb);
+  it('keeps it at every launch when the note could not be written', async () => {
+    await write(PG18, 1);
     stubUnwritableLocalStorage();
-    mocks.tableCounts = { postgres: 3, template1: 2 };
-
-    // The keep is decided but cannot be persisted...
-    await expect(retireLegacyDatabase('0.4')).resolves.toBeUndefined();
-    expect(deleted).toEqual([]);
-
-    // ...so the next launch sees no flag at all. It must still not delete.
-    await cleanUpLegacyDatabase();
-    expect(deleted).toEqual([]);
+    const { deleteRetiredDatabase, setRetiredState } = await migrate();
+    setRetiredState(PG18, 'a fingerprint');
+    await deleteRetiredDatabase(PG18);
+    expect(await databases()).toEqual(['/pglite/journal-db-pg18']);
   });
 });
 
 describe('storage flags', () => {
   it('reports a failed keep or skip instead of pretending it stuck', async () => {
-    const { preserveLegacyDatabase, skipLegacyMigration } = await loadMigrate();
+    const { preserveLegacyDatabase, skipLegacyMigration } = await migrate();
     stubUnwritableLocalStorage();
 
     expect(preserveLegacyDatabase()).toBe(false);
@@ -494,7 +322,7 @@ describe('storage flags', () => {
   });
 
   it('survives a localStorage that throws on every access', async () => {
-    const { getStoredPGliteVersion, setStoredPGliteVersion, legacyMigrationSkipped } = await loadMigrate();
+    const { getStoredPGliteVersion, setStoredPGliteVersion, legacyMigrationSkipped, movesKeepStopping, noteMoveStarted } = await migrate();
     vi.stubGlobal('localStorage', {
       getItem: () => {
         throw new Error('SecurityError');
@@ -507,13 +335,14 @@ describe('storage flags', () => {
 
     // Safari private mode would otherwise fail the boot on every launch.
     expect(getStoredPGliteVersion()).toBeNull();
-    expect(setStoredPGliteVersion('0.5')).toBe(false);
+    expect(setStoredPGliteVersion('0.6')).toBe(false);
     expect(legacyMigrationSkipped()).toBe(false);
+    noteMoveStarted();
+    expect(movesKeepStopping()).toBe(false);
   });
 
   it('round-trips the skip flag', async () => {
-    const { skipLegacyMigration, legacyMigrationSkipped } = await loadMigrate();
-    stubLocalStorage();
+    const { skipLegacyMigration, legacyMigrationSkipped } = await migrate();
 
     expect(legacyMigrationSkipped()).toBe(false);
     expect(skipLegacyMigration()).toBe(true);
