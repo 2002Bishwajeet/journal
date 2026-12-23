@@ -156,7 +156,7 @@ jobs:
           echo "native/ at $(git -C native rev-parse --short HEAD)"
 
       - name: Use the latest stable Xcode
-        uses: maxim-lobanov/setup-xcode@v1
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
 
@@ -179,7 +179,7 @@ jobs:
       # native/scripts/apple-targets.rb (npm run native:ios:targets) needs the xcodeproj gem,
       # and scripts/ios-project.mjs runs XcodeGen.
       - name: Use Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.3'
 
@@ -189,12 +189,12 @@ jobs:
           gem install xcodeproj
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-apple-ios
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
 
