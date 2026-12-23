@@ -117,7 +117,7 @@ await step('hidden', async () => {
 
 await step('sign-out', async () => {
   queue('hand-3', 'Never imported');
-  await tap(`type == 'XCUIElementTypeButton' AND label == 'Settings'`);
+  await tap(`type == 'XCUIElementTypeButton' AND label == 'Back to Settings'`);
   await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS 'Account'`);
   await tap(`type == 'XCUIElementTypeButton' AND label == 'Sign out'`);
   await find(`type == 'XCUIElementTypeStaticText' AND label == 'Sign out?'`);

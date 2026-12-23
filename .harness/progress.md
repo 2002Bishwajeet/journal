@@ -2,21 +2,22 @@
 
 Done: the Swift code and its tests (branch of the same name in the private `native/` repo), the target script, the
 release and Simulator workflows, Siri names, docs, release note, and `e2e/ios/intents-check.ts`. Main is merged into both
-repos, up to b2dc607e here (phone search #1701, phone Back #1702, paywall #1716). Lint, `npm run build` and the related
-Vitest files pass on the merge.
+repos, up to 87d49318 here. Lint, `npm run build` and the related Vitest files pass on the merge.
 
-Simulator proof: run 51287763026 on 8d50bce2 passed every share, widgets, intents and bridge step. It is older than the
-refactor of the check's helpers (01714742) and the merge of main, so the same job runs again on the merged branch.
+Simulator proof: run 51287763026 on 8d50bce2 passed every share, widgets, intents and bridge step. Run 51303503854 on
+2dae2352 failed five steps:
 
-Known: `leave` in `e2e/ios/bridge-check.ts` (`snapshot.json` has the last title within 5 s of leaving the app) fails now
-and then.
+- `search` and `open-note`: a real bug. iOS did not find the app for its own link (-10814) and the intent ignored that.
+  The intents now hand the link to the app delegate (native 5cea1f0). Needs the next Simulator run: Swift does not
+  compile on Linux.
+- `sign-out`: the check looked for the Back label from before #1702. Fixed in `e2e/ios/bridge-check.ts`.
+- `widgets-recent-tap`: the app hung on its first screen after a cold start. Not explained: there is no log of the app
+  from that time. The same step failed on the branch of #1700 (run 51281619782), so it is not this branch's.
+- `leave`: the edit reached `snapshot.json` 22.8 s after the app was left, on a Mac with a load average of 314. Also
+  failed on the branches of #1699 (51301241675) and #1700 (51292966176).
 
-- Here it failed in 51274096934 and passed in the next run, with no change to the app in between.
-- It also failed in 51279192580, the branch of #1699, which has none of this branch's code and does not touch the
-  snapshot's writer. Other steps had failed there before it, so one cause for both is not proven.
-- It passed in 51281619782, the branch of #1700; only the widgets check failed there.
-- So it is not this branch's, and needs an issue of its own. The limit is #1691's: do not raise it here to get a green
-  run. A failed `leave` writes `leave-top.txt` and logs whether the edit came late or never.
+The last two can fail again on a busy runner and need an issue of their own. Do not raise the limits or add a retry here
+to get a green run.
 
 Before the journal PR merges: merge the private repo's PR first, then point the `native` gitlink at its main. Delete
 the branch `probe/1106` when the check is green. Owner: register the App ID `com.biswa.journal.intents` with the App
