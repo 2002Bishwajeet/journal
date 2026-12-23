@@ -99,8 +99,13 @@ export async function isRetired(database: LocalDatabase, state = retiredState(da
   return state === DISCARDED || (state !== null && state === (await databaseFingerprint(database)));
 }
 
-/** The id of the PGliteWorker on a database, which names the lock its leader tab holds. */
-export const workerId = ({ engine }: LocalDatabase) => `journal-pglite-${engine}`;
+/**
+ * The id of the PGliteWorker on a database, which names the lock its leader tab holds. A page can't
+ * delete a database that shares the id of the one it runs on. The two PostgreSQL 18 ones do share it, as
+ * in the 0.5 build, whose tabs this lock must keep out.
+ */
+export const workerId = ({ engine, encrypted }: LocalDatabase) =>
+  `journal-pglite-${engine}${encrypted && engine === 'pg19' ? '-encrypted' : ''}`;
 
 // A worker that was just stopped still holds its lock for a moment.
 const LOCK_WAIT_MS = 2000;

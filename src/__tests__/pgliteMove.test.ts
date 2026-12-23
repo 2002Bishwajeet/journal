@@ -12,6 +12,7 @@ import { allRows, editPg18, HARD_TEXT, NOTE, openPg18, SECRET, SEED_SQL, seedPg1
 
 const PLAIN_18 = '/pglite/journal-db-pg18';
 const PLAIN_19 = '/pglite/journal-db-pg19';
+const ENCRYPTED_19 = ['journal-data-19.a', 'journal-data-19.b'];
 const PG18 = { engine: 'pg18', encrypted: false } as const;
 const KEY_BYTES = Array<number>(32).fill(7);
 const newKey = () => importKek(Uint8Array.from(KEY_BYTES));
@@ -30,6 +31,14 @@ vi.mock('idb-keyval', () => ({ get: async () => undefined, set: async () => {}, 
 function onDesktop(platform = 'macos') {
   inNativeApp(platform);
   native.answer = { key: KEY_BYTES };
+}
+
+/** An Android device with a synced plain database of the live engine, whose user then turns encryption on. */
+async function optInOnAndroid() {
+  onDesktop('android');
+  await launch((db) => db.exec(SYNCED_SQL));
+  expect(await databases()).toEqual([PLAIN_19]);
+  storage.set('journal-android-encryption', 'true');
 }
 
 const databases = async () => (await indexedDB.databases()).map(({ name }) => name).sort();
@@ -404,6 +413,30 @@ describe('deleting the old database', () => {
     });
     expect(started('start old engine')).toBe(1);
     expect(storage.get('journal-pglite-retired')).toBe('{}');
+  }, 120_000);
+});
+
+describe('turning encryption on, on Android', () => {
+  it('deletes the plain database once the encrypted one is open', async () => {
+    await optInOnAndroid();
+    await launch(async (db) => {
+      expect(await majorOf(db)).toBe('19');
+      await waitUntilDeleted(PLAIN_19);
+    });
+    expect(await databases()).toEqual(ENCRYPTED_19);
+  }, 120_000);
+
+  it('a sign-out deletes a plain database that was kept, as its changes could not be counted', async () => {
+    await optInOnAndroid();
+    let starts = 0;
+    hooks.start = (worker) => {
+      if (++starts === 1) setTimeout(() => worker.fail());
+    };
+    await launch(async (_, tab) => {
+      expect(await databases()).toEqual([PLAIN_19, ...ENCRYPTED_19]);
+      await tab.deleteOtherDatabases();
+      expect(await databases()).toEqual(ENCRYPTED_19);
+    });
   }, 120_000);
 });
 

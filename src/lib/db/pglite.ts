@@ -265,9 +265,9 @@ function startWorker({ engine }: LocalDatabase): Worker {
 async function createWorkerInstance(database: LocalDatabase, key: CryptoKey | null): Promise<PGliteInterface> {
   const options: Record<string, unknown> = {
     ...sourceOf(database, key),
-    // One per engine: PGliteWorker derives its leader election lock from it, so sharing one with an
-    // old-build tab would run our queries against that tab's database. The PostgreSQL 18 one is the
-    // 0.5 build's, as both are then on the same database.
+    // PGliteWorker derives its leader election lock from it, so sharing one with an old-build tab
+    // would run our queries against that tab's database. The PostgreSQL 18 one is the 0.5 build's,
+    // as both are then on the same database.
     id: workerId(database),
     extensions: { live },
   };
