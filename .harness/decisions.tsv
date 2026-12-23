@@ -1,6 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-23T15:56:37Z	start	New branch from origin/main	No earlier branch; #1735 is merged and did not stop the fault	fc7c8ed9; CI run 51352246084	the failing run contains #1735
-2026-12-23T15:56:37Z	build	Measure the gap from max(clientHeight, innerHeight), not innerHeight	No event is guaranteed when Safari gives innerHeight back; clientHeight already has the full height at the last visual viewport event	src/lib/keyboardViewport.ts followKeyboardBottom	regression test fails before (0px), passes after (223px)
-2026-12-23T15:56:37Z	build	Rejected: recompute after a timeout or a few frames	It would guess when Safari is done, and the sheet would show behind the keyboard until then	src/lib/keyboardViewport.ts	not built
-2026-12-23T15:56:37Z	build	Left followKeyboard (desktop dialogs) alone	The link form is a sheet on every touch layout; the scope is only what the criterion forces	src/components/ui/responsive-sheet.tsx	reported as a follow-up
-2026-12-23T15:56:37Z	verify	Log the sheet vars and each viewport event in the link sheet step	The run that failed logged neither, so clientHeight staying at 659 is still an assumption	e2e/ios/safari-check.ts	ios-safari run started after the push
