@@ -12,7 +12,7 @@ interface UseLayoutUrlActionsOptions {
     createNote: (folderId: string) => Promise<{ docId: string; folderId: string }>;
     openSearch: (open: boolean, query?: string) => void;
     openToday: () => Promise<void>;
-    /** useCanEditAnswer(): ?action=today waits while it is undefined, as opening may create the note (#1176). */
+    /** useCanEditAnswer(): ?action=new and ?action=today wait while it is undefined, as both may create a note (#1176). */
     canEdit: boolean | undefined;
     openCollaborate: (note: NoteListEntry) => void;
 }
@@ -63,25 +63,23 @@ export function useLayoutUrlActions({
                 const query = searchParams.get('q');
                 if (query) openSearch(true, query);
                 else openSearch(true);
-            } else if (action === 'new') {
+            // Read-only (#1176): no note, only the cleanup below.
+            } else if (action === 'new' && canEdit !== false) {
                 // Cold start: wait for folders, or resolveNoteFolderId falls back to Main.
                 if (isFolderLoading || canEdit === undefined || handledNewNoteRef.current) return;
                 handledNewNoteRef.current = true;
 
-                // Read-only (#1176): no note, only the cleanup below.
-                if (canEdit) {
-                    const targetFolderId = resolveNoteFolderId(folderId, folders);
-                    const { docId, folderId: newFolderId } = await createNote(targetFolderId);
-                    markNewNote(docId);
-                    // The new URL has no ?action, so skip the setSearchParams cleanup
-                    // below: it would resolve against the stale pathname and overwrite
-                    // this entry, bouncing back to "/".
-                    navigate(`/${newFolderId}/${docId}`, {
-                        replace: true,
-                        viewTransition: true,
-                    });
-                    return;
-                }
+                const targetFolderId = resolveNoteFolderId(folderId, folders);
+                const { docId, folderId: newFolderId } = await createNote(targetFolderId);
+                markNewNote(docId);
+                // The new URL has no ?action, so skip the setSearchParams cleanup
+                // below: it would resolve against the stale pathname and overwrite
+                // this entry, bouncing back to "/".
+                navigate(`/${newFolderId}/${docId}`, {
+                    replace: true,
+                    viewTransition: true,
+                });
+                return;
             } else if (action === 'today') {
                 if (canEdit === undefined || handledTodayRef.current) return;
                 handledTodayRef.current = true;

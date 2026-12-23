@@ -61,7 +61,8 @@ export function parseNativeDeepLink(link: string): NativeDeepLink | null {
  * The in-app route for a parsed link. `noteFolderId` is the note's folder (the editor
  * route is `/:folderId/:noteId`). `new` opens a blank note (#1696); with a title or a
  * text it opens the share-target screen, which prefills the fields and saves only when the
- * user confirms, so a link never writes text of its own. Every route here is behind the AuthGuard, which keeps the URL across sign-in (#186).
+ * user confirms, so a link never writes text of its own. Every route here is behind the
+ * AuthGuard, which keeps the URL across sign-in (#186).
  */
 export function nativeDeepLinkRoute(link: NativeDeepLink, noteFolderId: string): string {
     switch (link.kind) {
