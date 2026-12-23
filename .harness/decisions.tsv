@@ -4,3 +4,7 @@ ts	phase	decision	why	evidence	result
 2026-12-23T06:26:38+05:30	plan	verify.sh takes ios-share job steps as evidence for the Swift and Simulator criteria	no Swift toolchain or Mac here	.harness/verify.sh	ok
 2026-12-23T06:59:46+05:30	unit	WidgetState + JournalWidgets target written; Swift tests pass on macOS	the extension compiled and is embedded in the app	ios-safari run 51213958218, native 7b807bf	10 tests pass; Simulator script still a probe
 2026-12-23T07:34:37+05:30	implement	Simulator check drives SpringBoard: gallery, Home Screen, Lock Screen, clock	WidgetKit has no other way to show the real gallery and taps	ios-safari run 51222420540	gallery and Home Screen work
+2026-12-23T09:50:19+05:30	start	continued the pushed branch: Swift and Simulator probe exist, assertions missing	earlier session ended mid-unit	930154ef	ok
+2026-12-23T09:50:19+05:30	implement	merged main; native branch merged with native main (#42) and the gitlink moved	the submodule conflicted	native a88e7fd	ok
+2026-12-23T09:50:19+05:30	implement	the last probe run is green but not proof: its w-lock-pick step failed and the probe workflow hid it	the step ran `|| ls`	ios-safari run 51229024894	replaced by assertions
+2026-12-23T09:50:19+05:30	implement	widgets-check.ts asserts previews, 7 cold taps, refresh and midnight; bridge-check.ts looks at the hidden and signed-out widgets	the redacted and signed-out states need the real purge	e2e/ios/widgets-check.ts, e2e/ios/bridge-check.ts	needs an ios-share run
