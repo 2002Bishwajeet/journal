@@ -25,6 +25,9 @@ async function tapFirst(predicate: string, timeout?: number) {
 
 const launch = (bundleId: string) => browser.execute('mobile: launchApp', { bundleId });
 const close = (bundleId: string) => browser.execute('mobile: terminateApp', { bundleId });
+/** What the Simulator logged since `start`. */
+const logSince = (start: number, predicate: string) =>
+  simctl('spawn', UDID, 'log', 'show', '--last', `${Math.ceil((Date.now() - start) / 1000)}`, '--predicate', predicate);
 
 /** Answers an intent that asks for its text. */
 async function answer(question: string, value: string) {
@@ -58,8 +61,7 @@ async function startShortcuts() {
   const start = Date.now();
   await launch(SHORTCUTS);
   const indexed = () =>
-    simctl('spawn', UDID, 'log', 'show', '--last', `${Math.ceil((Date.now() - start) / 1000)}`, '--predicate', 'process == "siriactionsd" AND eventMessage CONTAINS "Reindex complete"')
-      .includes('Reindex complete for request');
+    logSince(start, 'process == "siriactionsd" AND eventMessage CONTAINS "Reindex complete"').includes('Reindex complete for request');
   await waitFor('the index', indexed, 120_000).then(
     () => console.log(`Shortcuts had its index ${Date.now() - start} ms after it started`),
     (error: Error) => console.log(`::warning::Shortcuts: ${error.message}`),
@@ -105,13 +107,23 @@ async function fillText(value: string) {
   await (await all(`visible == true AND ${button('Done')}`)).at(-1)!.click();
 }
 
-/** Runs one of Journal's actions in a new shortcut, with `value` in its Text slot if there is one. */
-async function runAction(action: string, value?: string) {
+/**
+ * Runs one of Journal's actions in a new shortcut, with `value` in its Text slot if there is one. `first` is
+ * what it shows first. iOS runs a shortcut in a process of its own, which once did not start (run
+ * 51319189587). Nothing had called Journal then, so only that case starts over, once.
+ */
+async function runAction(action: string, first: string, value?: string, startOver = true) {
   await journalActions();
   await tapFirst(text(action));
   if (value) await fillText(value);
   await screenshot(`intents-shortcut-${action}`);
+  const start = Date.now();
   await tapFirst(button('Run Shortcut'));
+  if (!startOver || (await find(first).catch(() => null))) return;
+  if (logSince(start, 'process == "BackgroundShortcutRunner"').includes(APP)) return;
+  console.log(`::warning::${action}: iOS did not start the shortcut`);
+  writeFileSync(`${OUT}/not-started-${action}.log`, logSince(start, 'subsystem == "com.apple.shortcuts"'));
+  await runAction(action, first, value, false);
 }
 
 await step('start', async () => {
@@ -140,8 +152,8 @@ await step('list', async () => {
 });
 
 await step('with-text', async () => {
-  await adds('append_today', 'Call the plumber', () => runAction('Add to today', 'Call the plumber'));
-  await adds('new_note', 'Paint samples', () => runAction('New note', 'Paint samples'));
+  await adds('append_today', 'Call the plumber', () => runAction('Add to today', text('Added'), 'Call the plumber'));
+  await adds('new_note', 'Paint samples', () => runAction('New note', text('Added'), 'Paint samples'));
 });
 
 // Siri in the Simulator can stay silent, so this only warns.
@@ -184,23 +196,24 @@ await step('journal', async () => {
   await close(APP);
 });
 
+const searchFor = (query: string) => `label == 'Search notes' AND value == '${query}'`;
 const searched = async (query: string) => {
-  await find(`label == 'Search notes' AND value == '${query}'`, 60_000);
+  await find(searchFor(query), 60_000);
   await waitFor(`${query} in the results`, () => shown(`label CONTAINS '${query}' AND label != 'Search notes'`));
   await screenshot(`intents-search-${query}`);
 };
 await step('search', async () => {
-  await runAction('Search notes');
+  await runAction('Search notes', text('What should I look for?'));
   await answer('What should I look for?', 'Oat milk');
   await searched('Oat milk');
   await close(APP);
-  await runAction('Search notes', 'Paint samples');
+  await runAction('Search notes', searchFor('Paint samples'), 'Paint samples');
   await searched('Paint samples');
   await close(APP);
 });
 
 await step('open-note', async () => {
-  await runAction('Open note');
+  await runAction('Open note', `label CONTAINS 'Oat milk'`);
   await tapFirst(`label CONTAINS 'Oat milk'`);
   await waitFor('the note', () => shown(`label == 'Note title' AND value == 'Oat milk'`), 60_000);
   await screenshot('intents-open-note');

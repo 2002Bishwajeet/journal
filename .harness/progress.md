@@ -4,20 +4,20 @@ Done: the Swift code and its tests (branch of the same name in the private `nati
 release and Simulator workflows, Siri names, docs, release note, and `e2e/ios/intents-check.ts`. Main is merged into both
 repos, up to 87d49318 here. Lint, `npm run build` and the related Vitest files pass on the merge.
 
-Simulator proof: run 51287763026 on 8d50bce2 passed every share, widgets, intents and bridge step. Run 51303503854 on
-2dae2352 failed five steps:
+Simulator proof: run 51287763026 on 8d50bce2 passed every share, widgets, intents and bridge step. Run 51319189587 on
+0720ef3a passed the share and bridge steps, Open note (so the link fix of native 5cea1f0 works) and the rest of the
+intents, but failed:
 
-- `search` and `open-note`: a real bug. iOS did not find the app for its own link (-10814) and the intent ignored that.
-  The intents now hand the link to the app delegate (native 5cea1f0). Needs the next Simulator run: Swift does not
-  compile on Linux.
-- `sign-out`: the check looked for the Back label from before #1702. Fixed in `e2e/ios/bridge-check.ts`.
-- `widgets-recent-tap`: the app hung on its first screen after a cold start. Not explained: there is no log of the app
-  from that time. The same step failed on the branch of #1700 (run 51281619782), so it is not this branch's.
-- `leave`: the edit reached `snapshot.json` 22.8 s after the app was left, on a Mac with a load average of 314. Also
-  failed on the branches of #1699 (51301241675) and #1700 (51292966176).
+- `search`: iOS never started the process that runs the shortcut, so nothing called Journal. Why is not known. The check
+  now runs such a shortcut once more, with a warning, and keeps `not-started-<action>.log` in the artifact: read it if
+  the warning shows up again. Search notes has not run yet with the link fix.
+- `widgets-lock`, and `widgets-lock-taps` after it: the check tapped the Lock Screen editor before it had drawn its
+  slots. It now taps again when the list of widgets did not open.
 
-The last two can fail again on a busy runner and need an issue of their own. Do not raise the limits or add a retry here
-to get a green run.
+Two failures of earlier runs passed in this one without a change and can come back on a busy runner. Neither is this
+branch's: `widgets-recent-tap` (the app hung on its first screen, also on the branch of #1700, run 51281619782) and
+`leave` (the edit reached `snapshot.json` too late, also on the branches of #1699 and #1700, runs 51301241675 and
+51292966176). They need an issue of their own. Do not raise the limits or add a retry for them here.
 
 Before the journal PR merges: merge the private repo's PR first, then point the `native` gitlink at its main. Delete
 the branch `probe/1106` when the check is green. Owner: register the App ID `com.biswa.journal.intents` with the App
