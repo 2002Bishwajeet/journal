@@ -10,7 +10,7 @@ const DATA_DIRS = { 'pglite-v4': 'idb://journal-db', 'pglite-v5': 'idb://journal
 /** The version stamp an app build on that engine left. */
 const VERSIONS = { 'pglite-v4': '0.4', 'pglite-v5': '0.5' };
 
-const NOTE_TITLE = 'Note from an older build';
+export const NOTE_TITLE = 'Note from an older build';
 
 // Served on a static same-origin page, never the app shell, so the app can't
 // boot and move the data mid-seed. The origin check guards the real local DB.

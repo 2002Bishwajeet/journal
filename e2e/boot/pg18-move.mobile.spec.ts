@@ -1,6 +1,6 @@
 import { devices, type Page } from '@playwright/test';
 import { test, expect, waitForAppReady, withFencedPage } from '../fixtures';
-import { expectOldNote, seedOldDatabase } from '../support/oldDatabase';
+import { expectOldNote, NOTE_TITLE, seedOldDatabase } from '../support/oldDatabase';
 import { assertTestOrigin } from '../support/origin-guard';
 
 // The first launch after the update to PGlite 0.6 (PostgreSQL 19) on a device whose notes are in a
@@ -24,9 +24,10 @@ test('moves the PostgreSQL 18 database at the first launch, and deletes it at th
     await expectOldNote(page);
     expect(await databases(page)).toEqual(expect.arrayContaining(['/pglite/journal-db-pg18', '/pglite/journal-db-pg19']));
 
+    // The reload stays in the note's folder, where a phone hides the list of folders.
     await page.reload();
     await waitForAppReady(page);
-    await expectOldNote(page);
+    await expect(page.getByText(NOTE_TITLE)).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => databases(page), { timeout: 20_000 }).not.toContain('/pglite/journal-db-pg18');
   });
 });
