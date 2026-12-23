@@ -77,8 +77,17 @@ await step('photo', async () => {
   await shareToJournal();
 });
 await step('journal', async () => {
-  await browser.execute('mobile: launchApp', { bundleId: APP });
-  await tap(`label BEGINSWITH 'Main'`, 120_000);
+  const start = async () => {
+    await browser.execute('mobile: launchApp', { bundleId: APP });
+    await tap(`label BEGINSWITH 'Main'`, 120_000);
+  };
+  // On a new Simulator, WebKit's GPU process can hang at the first launch: the app stays white until it starts again.
+  await start().catch(async (error: Error) => {
+    console.log(`::warning::journal: the first launch showed no page (${error.message}), starting again`);
+    await screenshot('journal-first-launch');
+    await browser.execute('mobile: terminateApp', { bundleId: APP });
+    await start();
+  });
   await find(`label CONTAINS 'Lisbon trip plan'`);
   await browser.waitUntil(async () => (await browser.$$(`-ios predicate string:type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note'`).length) >= 2, {
     timeout: 30_000,

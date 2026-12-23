@@ -452,11 +452,11 @@ fn allow_swipe_navigation(webview: tauri::webview::PlatformWebview) {
     }
 }
 
-/// iOS: lays the page out over the whole screen (#1699). The web view's scroll view
-/// adjusts its content for the safe areas by default, and WebKit takes those insets
-/// off the page's height, though the page (`viewport-fit=cover`) starts at the top of
-/// the screen and pads itself with `env(safe-area-inset-*)`. So it ended above the
-/// bottom by both insets. Set before the first load, which lays the page out once.
+/// iOS: lays the page out over the whole screen (#1699). WebKit insets the scroll view
+/// by the safe areas until it reads the page's `viewport-fit=cover`, and takes those
+/// insets off the page's height. It then drops the insets but keeps that height, so the
+/// page ended above the bottom of the screen by both. Set before the first load: set
+/// later, it changes nothing.
 #[cfg(target_os = "ios")]
 fn fill_screen(webview: tauri::webview::PlatformWebview) {
     use objc2::runtime::AnyObject;
