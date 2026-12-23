@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useNotes } from '@/hooks/useNotes';
@@ -6,7 +6,7 @@ import { useMoveNote } from '@/hooks/useMoveNote';
 import { resolveNoteFolderId } from '@/hooks/useFolders';
 import type { NoteListEntry } from '@/types';
 import { slideNavigate } from '@/lib/navDirection';
-import { markNewNote } from '@/lib/newNoteFocus';
+import { closeKeyboardUnlessNew, createNewNote } from '@/lib/newNoteFocus';
 import { useBackTo } from '@/hooks/useBackTo';
 import { getCanEdit } from '@/hooks/useCanEdit';
 
@@ -53,6 +53,9 @@ export function useNoteActions({
         unarchiveNote: { mutateAsync: unarchiveNote },
         emptyTrash: { mutateAsync: emptyTrashMutation },
     } = useNotes();
+
+    // Back, or another screen, before the new note's title is ready (#1730).
+    useEffect(() => closeKeyboardUnlessNew(noteId), [folderId, noteId, selectedTag, savedSearchId]);
 
     // Trash / Archive actions — stable handlers with user-visible error feedback.
     const restoreFromTrash = useCallback(
@@ -173,9 +176,8 @@ export function useNoteActions({
     const createAndOpen = async (targetFolderId: string | undefined) => {
         // Read-only (#1176): the buttons are hidden; this also stops the tray's New note.
         if (!getCanEdit()) return;
-        const { docId, folderId: newFolderId } = await createNote(newNoteTarget(targetFolderId));
+        const { docId, folderId: newFolderId } = await createNewNote(() => createNote(newNoteTarget(targetFolderId)));
         if (docId) {
-            markNewNote(docId);
             slideNavigate("forward", () => navigate(`/${newFolderId}/${docId}`));
         }
     };
