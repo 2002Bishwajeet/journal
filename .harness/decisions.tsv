@@ -1,8 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-23T14:30:34+05:30	start	new branch from origin/main	no earlier work on this issue	f0737af5	contract committed
-2026-12-23T14:30:34+05:30	implement	only an open (swiped) row skips the dialog	the hidden button is also reachable by keyboard, on desktop too, where the confirm must stay	src/components/layout/NoteList.tsx:501	done
-2026-12-23T14:30:34+05:30	implement	Undo restores the note but does not reopen it	the criterion asks for the folder, pin and tags; the user may have opened another note in the meantime	src/hooks/useNoteActions.ts:156	done
-2026-12-23T14:30:34+05:30	implement	trash and restore use networkMode always	the default paused them offline, so a failed move said nothing	src/hooks/useNotes.ts:245	done
-2026-12-23T14:30:34+05:30	implement	toast action buttons get a 44 px minimum width on touch	only the height was set	src/components/ui/sonner.tsx:45	done
-2026-12-23T14:30:34+05:30	implement	Undo does not bring version history back	trash drops snapshots once confirmed (#1070), as before; not a criterion	src/hooks/useNotes.ts:124	left as is
-2026-12-23T14:30:34+05:30	verify	lint, build and verify.sh	unit finished	.harness/verify.sh	pass; e2e runs on CI
