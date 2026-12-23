@@ -169,7 +169,6 @@ test('the swiped row moves to Trash with no dialog, and Undo brings it back', as
 
     await undo.tap();
     await expect(row).toBeVisible();
-    // It comes back shut.
     expect(await trashShown(row)).toBe(false);
   });
 });

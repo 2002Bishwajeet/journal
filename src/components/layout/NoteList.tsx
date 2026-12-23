@@ -498,9 +498,7 @@ const NoteItem = memo(function NoteItem({
               onClick={(e) => {
                 e.stopPropagation();
                 haptic("medium");
-                // The keyboard reaches this button without a swipe; only the swipe skips the confirm.
                 if (!isSwiped) return onDeleteNote(note.docId);
-                // Shut the row, so it comes back shut after Undo or a failed move.
                 onSwipeChange(note.docId, false);
                 onSwipeTrash(note.docId);
               }}
