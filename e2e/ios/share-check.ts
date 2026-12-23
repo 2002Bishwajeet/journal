@@ -1,17 +1,14 @@
 // Share → Journal in the iOS Simulator (#1018): shares a Safari page, a text and a photo from
 // other apps, then opens Journal and checks that each is a note. CI only (the ios-share job in
 // .github/workflows/ios-safari.yml); see "iOS Safari" in e2e/README.md.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { remote } from 'webdriverio';
+import { APP, APP_GROUP, OUT, UDID, browser, failures, find, screenshot, simctl, step, tap } from './app.ts';
 
-const OUT = 'test-results/ios-share';
 const PAGE = 'http://127.0.0.1:4174/';
 const TEXT = 'Pack the blue notebook';
-const UDID = process.env.IOS_UDID!;
-mkdirSync(OUT, { recursive: true });
 
 const server = createServer((_, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
@@ -19,38 +16,7 @@ const server = createServer((_, res) => {
 <h1>Lisbon trip plan</h1><button style="font-size:24px" onclick="navigator.share({ text: '${TEXT}' })">Share text</button>`);
 }).listen(4174, '127.0.0.1');
 
-const startSession = () => remote({
-  hostname: '127.0.0.1',
-  port: 4723,
-  logLevel: 'warn',
-  connectionRetryTimeout: 240_000,
-  connectionRetryCount: 0,
-  capabilities: {
-    platformName: 'iOS',
-    'appium:automationName': 'XCUITest',
-    'appium:udid': UDID,
-    'appium:usePrebuiltWDA': true,
-    'appium:derivedDataPath': process.env.WDA_DERIVED_DATA,
-    'appium:wdaLaunchTimeout': 240_000,
-    'appium:newCommandTimeout': 300,
-  },
-});
-// The first launch of WebDriverAgent on a new Simulator can hang, as in safari-check.ts.
-const browser = await startSession().catch(startSession);
-
-let shots = 0;
-const screenshot = (name: string) => browser.saveScreenshot(`${OUT}/${String(++shots).padStart(2, '0')}-${name}.png`);
-
-/** The first shown element that matches the iOS predicate. */
-async function find(predicate: string, timeout = 30_000) {
-  const el = browser.$(`-ios predicate string:visible == true AND ${predicate}`);
-  await el.waitForDisplayed({ timeout, timeoutMsg: `timed out waiting for ${predicate}` });
-  return el;
-}
-const tap = async (predicate: string, timeout?: number) => (await find(predicate, timeout)).click();
-
-const simctl = (...args: string[]) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
-const SHARES = `${simctl('get_app_container', UDID, 'com.biswa.journal', 'group.id.biswa.journal').trim()}/Shares`;
+const SHARES = `${APP_GROUP}/Shares`;
 /** The shares waiting in the App Group. */
 const pendingShares = () => (existsSync(SHARES) ? readdirSync(SHARES).filter((file) => file.endsWith('.json')).length : 0);
 
@@ -65,19 +31,6 @@ async function shareToJournal() {
 // "Saved to Journal" shows for a second, too short for a screenshot.
 const video = spawn('xcrun', ['simctl', 'io', UDID, 'recordVideo', '--codec=h264', `${OUT}/share.mp4`], { stdio: 'inherit' });
 
-const failures: string[] = [];
-/** Runs one step; a failed one leaves a screenshot and the element tree, and the next still runs. */
-async function step(name: string, run: () => Promise<unknown>) {
-  try {
-    await run();
-    console.log(`✓ ${name}`);
-  } catch (error) {
-    failures.push(name);
-    console.log(`::error::${name}: ${(error as Error).message}`);
-    await screenshot(`${name}-failed`).catch(() => {});
-    writeFileSync(`${OUT}/${name}-failed.xml`, await browser.getPageSource().catch(String));
-  }
-}
 const openPage = async () => {
   await browser.execute('mobile: deepLink', { url: PAGE, bundleId: 'com.apple.mobilesafari' });
   await find(`label == 'Share text'`);
@@ -123,7 +76,7 @@ await step('photo', async () => {
   await shareToJournal();
 });
 await step('journal', async () => {
-  await browser.execute('mobile: launchApp', { bundleId: 'com.biswa.journal' });
+  await browser.execute('mobile: launchApp', { bundleId: APP });
   await tap(`label BEGINSWITH 'Main'`, 120_000);
   await find(`label CONTAINS 'Lisbon trip plan'`);
   await browser.waitUntil(async () => (await browser.$$(`-ios predicate string:type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note'`).length) >= 2, {

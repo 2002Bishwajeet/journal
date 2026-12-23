@@ -4,13 +4,16 @@ import { retrieveIdentity } from '@homebase-id/js-lib/auth';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { todayTitle } from '@/hooks/useDailyNote';
 import { getActiveNoteByTitle, NOTE_LIST_SQL } from '@/lib/db';
-import { hasNativePlugin, invokeNative } from '@/lib/native';
+import { invokeNative } from '@/lib/native';
 import {
+    BRIDGE_ACTIONS_EVENT,
     BRIDGE_PLUGIN,
     BRIDGE_RECENT_LIMIT,
+    bridgeSignedIn,
     buildBridgeSnapshot,
     checkBridgeIdentity,
     getShowNotesOutsideApp,
+    hasNativeBridge,
     notesVisibleOutsideApp,
     setShowNotesOutsideApp,
     subscribeNotesVisibility,
@@ -33,14 +36,19 @@ interface RecentRow {
 
 const isForeground = () => document.visibilityState === 'visible';
 
+// One import at a time, also across a new licence or a remount: the native queue keeps an
+// action until its ack, so two at once would both import it.
+let running = Promise.resolve();
+
 /**
  * Native app with the bridge plugin: mirrors the snapshot for widgets, intents, Spotlight
- * and watch apps (debounced, after every edit or sync, and on return to the app), and
- * imports the actions they queued on launch and on return to the app. `license` gates
- * the import. Does nothing on the web and in the public build.
+ * and watch apps (debounced, after every edit or sync, on leaving and on return to the app), and
+ * imports the actions they queued on launch, on return to the app and when the plugin says
+ * one was queued. `license` gates the import; nothing runs until it is known. Does nothing
+ * on the web and in the public build.
  */
-export function useNativeBridge(license: BridgeLicense): void {
-    const enabled = hasNativePlugin(BRIDGE_PLUGIN);
+export function useNativeBridge(license: BridgeLicense | undefined): void {
+    const enabled = hasNativeBridge();
     const visible = useSyncExternalStore(subscribeNotesVisibility, notesVisibleOutsideApp);
     const navigate = useNavigate();
     // BrowserRouter's navigate changes with every route; draining only follows launch and foreground.
@@ -49,7 +57,7 @@ export function useNativeBridge(license: BridgeLicense): void {
         navigateRef.current = navigate;
     });
     // Primitives, so a caller's fresh licence object doesn't rewrite or drain on every render.
-    const { state, trialEndsAt, updatesUntil } = license;
+    const { state, trialEndsAt, updatesUntil } = license ?? {};
     // A live query re-emits on every local edit and sync write.
     const { data: rows, isLoading } = useLiveQuery<RecentRow>(RECENT_SQL, [], 'doc_id', enabled);
 
@@ -59,16 +67,18 @@ export function useNativeBridge(license: BridgeLicense): void {
     }, [enabled]);
 
     useEffect(() => {
-        if (!enabled || isLoading) return;
+        if (!enabled || isLoading || !state) return;
         const current: BridgeLicense = { state, trialEndsAt, updatesUntil };
         let timer: ReturnType<typeof setTimeout> | undefined;
         const write = async () => {
             const now = new Date();
             const today = await getActiveNoteByTitle(todayTitle(now));
+            if (!bridgeSignedIn()) return;
             const snapshot = buildBridgeSnapshot({
                 now,
                 timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                visible,
+                // As of now: the notes may have turned hidden, and been purged, since the write began.
+                visible: notesVisibleOutsideApp(),
                 license: current,
                 todayId: today?.docId ?? null,
                 recent: rows.map((row) => ({
@@ -80,48 +90,44 @@ export function useNativeBridge(license: BridgeLicense): void {
             });
             await invokeNative(BRIDGE_PLUGIN, 'bridge_write_snapshot', { snapshot });
         };
+        // No wait once the user leaves the app: iOS soon stops the page.
         const schedule = () => {
             clearTimeout(timer);
             timer = setTimeout(() => {
                 write().catch((err: unknown) => console.error('[useNativeBridge] Snapshot write failed:', err));
-            }, SNAPSHOT_DEBOUNCE_MS);
+            }, isForeground() ? SNAPSHOT_DEBOUNCE_MS : 0);
         };
-        // Back in the app: "today" may have rolled over while it was away.
+        schedule();
+        // Back in the app, "today" may have rolled over while it was away.
+        document.addEventListener('visibilitychange', schedule);
+        return () => {
+            clearTimeout(timer);
+            document.removeEventListener('visibilitychange', schedule);
+        };
+    }, [enabled, isLoading, rows, visible, state, trialEndsAt, updatesUntil]);
+
+    useEffect(() => {
+        if (!enabled || !state) return;
+        const current: BridgeLicense = { state, trialEndsAt, updatesUntil };
+        const drain = async () => {
+            const actions = (await invokeNative<BridgeAction[]>(BRIDGE_PLUGIN, 'bridge_take_actions')) ?? [];
+            const { ack, open } = await importBridgeActions(actions, current);
+            if (ack.length > 0) await invokeNative(BRIDGE_PLUGIN, 'bridge_ack', { ids: ack });
+            if (open) navigateRef.current(`/${open.folderId}/${open.docId}`);
+        };
+        const schedule = () => {
+            running = running.then(drain).catch((err: unknown) => console.error('[useNativeBridge] Draining actions failed:', err));
+        };
         const onForeground = () => {
             if (isForeground()) schedule();
         };
         schedule();
         document.addEventListener('visibilitychange', onForeground);
+        window.addEventListener(BRIDGE_ACTIONS_EVENT, schedule);
         return () => {
-            clearTimeout(timer);
             document.removeEventListener('visibilitychange', onForeground);
+            window.removeEventListener(BRIDGE_ACTIONS_EVENT, schedule);
         };
-    }, [enabled, isLoading, rows, visible, state, trialEndsAt, updatesUntil]);
-
-    useEffect(() => {
-        if (!enabled) return;
-        const current: BridgeLicense = { state, trialEndsAt, updatesUntil };
-        let draining = false;
-        const drain = async () => {
-            if (draining) return;
-            draining = true;
-            try {
-                const actions = (await invokeNative<BridgeAction[]>(BRIDGE_PLUGIN, 'bridge_take_actions')) ?? [];
-                const { ack, open } = await importBridgeActions(actions, current);
-                if (ack.length > 0) await invokeNative(BRIDGE_PLUGIN, 'bridge_ack', { ids: ack });
-                if (open) navigateRef.current(`/${open.folderId}/${open.docId}`);
-            } catch (err) {
-                console.error('[useNativeBridge] Draining actions failed:', err);
-            } finally {
-                draining = false;
-            }
-        };
-        const onForeground = () => {
-            if (isForeground()) void drain();
-        };
-        void drain();
-        document.addEventListener('visibilitychange', onForeground);
-        return () => document.removeEventListener('visibilitychange', onForeground);
     }, [enabled, state, trialEndsAt, updatesUntil]);
 }
 

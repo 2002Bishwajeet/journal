@@ -2,12 +2,15 @@
 // run outside the web view and can't read PGlite, so the app mirrors a small snapshot for
 // them and drains the actions they queue. The schema is bridgeSchema.json; the native
 // writers (iOS #1097, Android #1125) only move the bytes.
-import { invokeNative } from '@/lib/native';
+import { hasNativePlugin, invokeNative, nativePlatform } from '@/lib/native';
 import { clearDockMenu } from '@/lib/native/dockMenu';
+import type { Entitlement } from '@/lib/premiumStub';
 import { localDateKey } from '@/lib/reminderSchedule';
 
 /** The premium Tauri plugin that writes the snapshot and holds the action queue. */
 export const BRIDGE_PLUGIN = 'journal-bridge';
+/** The plugin sends the page this event when another process queued an action. */
+export const BRIDGE_ACTIONS_EVENT = 'journal-bridge-actions';
 export const BRIDGE_SCHEMA_VERSION = 1;
 export const BRIDGE_RECENT_LIMIT = 20;
 export const BRIDGE_SNIPPET_LENGTH = 120;
@@ -21,8 +24,28 @@ export interface BridgeLicense {
     updatesUntil?: string;
 }
 
-/** Until the licence lands (#301), the app has none, so the bridge accepts no actions. */
+/** True where the plugin is registered. Its name is in the plugin list on every platform. */
+export function hasNativeBridge(): boolean {
+    return nativePlatform() === 'ios' && hasNativePlugin(BRIDGE_PLUGIN);
+}
+
 export const NO_LICENSE: BridgeLicense = { state: 'none' };
+
+/** The app's entitlement (#1173) as the snapshot carries it. Undefined while it is being read. */
+export function bridgeLicense({ status, trialEndsAt, updatesUntil }: Entitlement): BridgeLicense | undefined {
+    switch (status) {
+        case undefined:
+            return undefined;
+        case 'unlocked':
+            return { state: 'licensed', updatesUntil };
+        case 'trial':
+            return { state: 'trial', trialEndsAt };
+        case 'trial-not-started':
+            return NO_LICENSE;
+        default:
+            return { state: 'expired', trialEndsAt };
+    }
+}
 
 export function licenseAllowsActions(license: BridgeLicense): boolean {
     return license.state === 'trial' || license.state === 'licensed';
@@ -123,14 +146,23 @@ export type BridgePurgeReason = 'hidden' | 'sign-out' | 'account-switch';
  * without the bridge plugin (the web, the public build).
  */
 export async function emitBridgePurge(reason: BridgePurgeReason): Promise<void> {
+    const bridge = hasNativeBridge();
+    // Before the wipe: a snapshot write still to come must not bring the files back.
+    if (bridge && reason === 'sign-out') localStorage.setItem(BRIDGE_IDENTITY_KEY, '');
     try {
-        await Promise.all([invokeNative(BRIDGE_PLUGIN, 'bridge_wipe', { reason }), clearDockMenu()]);
+        await Promise.all([bridge && invokeNative(BRIDGE_PLUGIN, 'bridge_wipe', { reason }), clearDockMenu()]);
     } catch (err) {
         console.warn('[bridge] Purge failed:', err);
     }
 }
 
+/** Who the bridge last wrote for; empty after a sign-out. */
 const BRIDGE_IDENTITY_KEY = 'journal-bridge-identity';
+
+/** False from sign-out until the next sign-in. */
+export function bridgeSignedIn(): boolean {
+    return !!localStorage.getItem(BRIDGE_IDENTITY_KEY);
+}
 
 /** Purges once when the app runs as a different identity than the one the bridge last wrote for. */
 export async function checkBridgeIdentity(identity: string): Promise<void> {

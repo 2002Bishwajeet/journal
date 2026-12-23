@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { z } from 'zod';
 import bridgeSchema from '@/lib/native/bridgeSchema.json';
+import fixtures from './fixtures/nativeBridge.json';
 
 const invoke = vi.hoisted(() => vi.fn<(cmd: string, args?: unknown) => Promise<undefined>>(async () => undefined));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
@@ -13,17 +14,21 @@ import {
     BRIDGE_RECENT_LIMIT,
     BRIDGE_SNIPPET_LENGTH,
     NO_LICENSE,
+    bridgeLicense,
     buildBridgeSnapshot,
     checkBridgeIdentity,
     emitBridgePurge,
     getShowNotesOutsideApp,
+    licenseAllowsActions,
     notesVisibleOutsideApp,
     setShowNotesOutsideApp,
     subscribeNotesVisibility,
     type BridgeAction,
+    type BridgeLicense,
     type BridgeSnapshot,
     type BridgeSnapshotState,
 } from '@/lib/native/bridge';
+import type { Entitlement } from '@/lib/premiumStub';
 
 const validator = (def: string) => z.fromJSONSchema({ ...bridgeSchema, $ref: `#/$defs/${def}` } as Parameters<typeof z.fromJSONSchema>[0]);
 const snapshotSchema = validator('snapshot');
@@ -67,31 +72,10 @@ describe('bridgeSchema.json', () => {
         expect(bridgeSchema.$defs.visibleSnapshot.properties.recent.items.properties.snippet.maxLength).toBe(BRIDGE_SNIPPET_LENGTH);
     });
 
-    const visible: BridgeSnapshot = {
-        schemaVersion: 1,
-        updatedAt: '2026-06-10T12:00:00.000Z',
-        localDate: '2026-06-10',
-        timeZone: 'Europe/Berlin',
-        redacted: false,
-        license: { state: 'licensed', updatesUntil: '2027-06-10T00:00:00.000Z' },
-        today: { id: null, title: '2026-06-10', exists: false },
-        recent: [{ id: 'a', title: 'Groceries', snippet: 'Milk, eggs', modified: '2026-06-10T11:00:00.000Z' }],
-    };
-    const redacted: BridgeSnapshot = {
-        schemaVersion: 1,
-        updatedAt: '2026-06-10T12:00:00.000Z',
-        localDate: '2026-06-10',
-        timeZone: 'Europe/Berlin',
-        redacted: true,
-        license: { state: 'expired' },
-        today: { id: 'b', exists: true },
-        recent: [{ id: 'a', modified: '2026-06-10T11:00:00.000Z' }],
-    };
-    const actions: BridgeAction[] = [
-        { id: '1', type: 'new_note', text: 'Idea\nmore', createdAt: '2026-06-10T11:00:00.000Z', source: 'widget' },
-        { id: '2', type: 'append_today', text: 'Ran 5k', createdAt: '2026-06-10T11:01:00.000Z', source: 'watch' },
-        { id: '3', type: 'open', noteId: 'a', createdAt: '2026-06-10T11:02:00.000Z', source: 'spotlight' },
-    ];
+    // The Swift tests (native/apple/JournalBridge) decode and write the same file (#1097).
+    const visible = fixtures.visible as BridgeSnapshot;
+    const redacted = fixtures.redacted as BridgeSnapshot;
+    const actions = fixtures.actions as BridgeAction[];
 
     it.each([
         ['a visible snapshot', visible],
@@ -222,6 +206,28 @@ describe('buildBridgeSnapshot', () => {
 
     it('passes no licence on as none', () => {
         expect(buildBridgeSnapshot(state({ license: NO_LICENSE })).license).toEqual({ state: 'none' });
+    });
+});
+
+describe('bridgeLicense', () => {
+    const refresh = async () => {};
+
+    it.each<[Omit<Entitlement, 'refresh'>, BridgeLicense]>([
+        [{ status: 'unlocked', canEdit: true }, { state: 'licensed' }],
+        [{ status: 'unlocked', canEdit: true, updatesUntil: '2027-06-10T00:00:00.000Z' }, { state: 'licensed', updatesUntil: '2027-06-10T00:00:00.000Z' }],
+        [{ status: 'trial', canEdit: true, trialEndsAt: '2026-06-13T12:00:00.000Z' }, { state: 'trial', trialEndsAt: '2026-06-13T12:00:00.000Z' }],
+        [{ status: 'trial-not-started', canEdit: false }, { state: 'none' }],
+        [{ status: 'locked', canEdit: false, trialEndsAt: '2026-06-09T12:00:00.000Z' }, { state: 'expired', trialEndsAt: '2026-06-09T12:00:00.000Z' }],
+        [{ status: 'offline-expired', canEdit: false }, { state: 'expired' }],
+    ])('of $status is $state', (entitlement, license) => {
+        const answer = bridgeLicense({ ...entitlement, refresh });
+        expect(answer).toEqual(license);
+        expect(licenseAllowsActions(answer!)).toBe(entitlement.canEdit);
+        expect(snapshotSchema.safeParse(JSON.parse(JSON.stringify(buildBridgeSnapshot(state({ license: answer }))))).success).toBe(true);
+    });
+
+    it('is unknown while the entitlement is read', () => {
+        expect(bridgeLicense({ status: undefined, canEdit: true, refresh })).toBeUndefined();
     });
 });
 
