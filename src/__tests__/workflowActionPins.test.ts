@@ -32,6 +32,15 @@ describe("release and deploy workflows", () => {
     expect(unpinnedThirdParty(line)).toEqual([line]);
   });
 
+  it.each(["desktop-release", "ios-release", "android-release"])(
+    "%s names the Rust toolchain, which a pinned commit has no default for",
+    (name) => {
+      expect(read(`workflows/${name}.yml`)).toMatch(
+        /dtolnay\/rust-toolchain@.*\n\s+with:\n\s+toolchain: stable/,
+      );
+    },
+  );
+
   it("Dependabot updates github-actions", () => {
     expect(read("dependabot.yml")).toMatch(
       /package-ecosystem: "github-actions"/,
