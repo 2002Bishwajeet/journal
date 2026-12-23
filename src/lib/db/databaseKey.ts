@@ -1,4 +1,5 @@
 import { nativePlatform } from '../native';
+import { databaseExists, indexedDbNames, LOCAL_DATABASES } from './localDatabases';
 
 /**
  * Android's database is encrypted only on a device that opted in (#1435), an experimental
@@ -129,7 +130,6 @@ async function loadKeyBytes(): Promise<Uint8Array<ArrayBuffer>> {
   if ('passphrase' in answer) {
     passphraseDevice = true;
     if (passphrase === null) {
-      const { databaseExists, indexedDbNames, LOCAL_DATABASES } = await import('./localDatabases');
       const encrypted = LOCAL_DATABASES.filter((database) => database.encrypted);
       throw new PassphraseNeededError(!(await databaseExists(encrypted.flatMap(indexedDbNames))));
     }
