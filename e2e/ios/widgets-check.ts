@@ -202,12 +202,16 @@ await step('widgets-midnight', async () => {
 
 // The Simulator has no StandBy. A tinted Home Screen draws the widgets in the same accented mode.
 await step('widgets-tinted', async () => {
-  await home();
-  await hold(200, 700);
-  await browser.pause(1000);
-  await touch(70, 30); // Edit
-  await browser.pause(1500);
-  await press(`type == 'XCUIElementTypeButton' AND label == 'Customize'`);
+  const customize = async () => {
+    await home();
+    await hold(200, 700);
+    await browser.pause(1000);
+    await touch(70, 30); // Edit
+    await browser.pause(1500);
+    await press(`type == 'XCUIElementTypeButton' AND label == 'Customize'`);
+  };
+  // A slow Simulator can lose the hold or the tap.
+  await customize().catch(customize);
   await press(`label == 'Tinted'`);
   await touch(200, 60);
   await browser.pause(3000);

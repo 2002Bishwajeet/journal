@@ -16,6 +16,10 @@ them was the check, not the app: `.harness/decisions.tsv`, the last rows. The fi
 Can come back on a busy runner, and is not this branch's: `widgets-recent-tap` (the app hung on its first screen, also
 on the branch of #1700, run 51281619782).
 
+Run 51375047138 was cancelled at the 90 minutes of `ios-share` on a very slow Mac: without-text passed, and the list of
+Shortcuts stayed empty. So the App Intents now run in the job `ios-intents`, next to `ios-share`, and a list that stays
+empty is tried 4 times in the whole check. `widgets-tinted` starts over once.
+
 Next: read the Simulator run started on this commit (`ios-safari.yml`, `share_only=true`). If a step fails, look first
 for the text that an earlier step should have queued: `journal`, `search` and `open-note` need Oat milk.
 

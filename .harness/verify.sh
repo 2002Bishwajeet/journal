@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The Swift side needs a Mac: the ios-share job of .github/workflows/ios-safari.yml runs the JournalIntents
+# The Swift side needs a Mac: the ios-intents job of .github/workflows/ios-safari.yml runs the JournalIntents
 # tests and e2e/ios/intents-check.ts (the Shortcuts app and Siri in the Simulator). Only there:
 #   "Shortcuts lists the three actions; the App Shortcuts phrases work in Siri …"
 #   "App Shortcuts `phrases` cannot contain free-text (`String`) parameters … `$text.requestValue("What should I add?")`"

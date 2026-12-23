@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       share_only:
-        description: Run only the ios-share job
+        description: Run only the ios-share and ios-intents jobs
         type: boolean
         default: false
   pull_request:
@@ -133,10 +133,10 @@ jobs:
 
   # Share → Journal (#1018): shares a page, a text and a photo to the app in the Simulator and
   # screenshots the three notes (e2e/ios/share-check.ts). Then the widgets on the Home Screen and the
-  # Lock Screen (#1105, e2e/ios/widgets-check.ts), the App Intents (#1106, e2e/ios/intents-check.ts), and
-  # the App Group files both read (#1097, e2e/ios/bridge-check.ts). It needs the private native/.
+  # Lock Screen (#1105, e2e/ios/widgets-check.ts), and the App Group files they read (#1097,
+  # e2e/ios/bridge-check.ts). It needs the private native/.
   ios-share:
-    if: >-
+    if: &app_check >-
       github.event_name == 'workflow_dispatch' ||
       (contains(github.event.pull_request.labels.*.name, 'ios-check') &&
        (github.event.action != 'labeled' || github.event.label.name == 'ios-check'))
@@ -146,7 +146,8 @@ jobs:
       contents: read
       packages: read
     steps:
-      - name: Checkout
+      - &checkout_native
+        name: Checkout
         uses: actions/checkout@v7
         with:
           submodules: true
@@ -162,33 +163,40 @@ jobs:
       - *npmrc
       - *deps
 
-      - name: Use Ruby
+      - &ruby
+        name: Use Ruby
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.3'
 
-      - name: Install XcodeGen and xcodeproj
+      - &xcodegen
+        name: Install XcodeGen and xcodeproj
         run: |
           brew install xcodegen
           gem install xcodeproj
 
-      - name: Install Rust
+      - &rust
+        name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios-sim
 
-      - name: Cache cargo
+      - &cargo_cache
+        name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: ios-share
 
       # The hermetic sign-in goes into the page: the app has its own origin and no server to sign in to.
-      - name: Build the page (e2e mode)
+      - &page
+        name: Build the page (e2e mode)
         run: |
           npx vite build --mode e2e
           node e2e/ios/seed-app.mjs
 
-      - name: Build the app for the Simulator
+      - &app
+        name: Build the app for the Simulator
         run: |
           npm run tauri:ios:init
           npx tauri ios build --debug --target aarch64-sim --config '{"build":{"beforeBuildCommand":""}}'
@@ -215,10 +223,6 @@ jobs:
         working-directory: native/apple/JournalBridgePlugin
         run: xcodebuild test -scheme JournalBridgePlugin -destination "id=$IOS_UDID"
 
-      - name: Test the JournalIntents Swift package
-        working-directory: native/apple/JournalIntents
-        run: xcodebuild test -scheme JournalIntents -destination "id=$IOS_UDID"
-
       - name: Test the journal-iap command names
         working-directory: native/apple/JournalIap
         run: xcodebuild test -scheme JournalIap -only-testing:JournalIapTests/PluginCommandsTests -destination "id=$IOS_UDID"
@@ -239,11 +243,6 @@ jobs:
         if: ${{ !cancelled() && env.IOS_APP }}
         run: node e2e/ios/widgets-check.ts
 
-      # After the widgets, which start on a day without a note.
-      - name: Run the App Intents from Shortcuts and Siri
-        if: ${{ !cancelled() && env.IOS_APP }}
-        run: node e2e/ios/intents-check.ts
-
       - name: Edit, queue, hide and sign out, and check the App Group files
         if: ${{ !cancelled() && env.IOS_APP }}
         run: node e2e/ios/bridge-check.ts
@@ -253,6 +252,51 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ios-share-${{ github.run_attempt }}
+          path: |
+            test-results/ios-share/
+            appium.log
+          retention-days: 14
+
+  # The App Intents from the Shortcuts app and Siri (#1106, e2e/ios/intents-check.ts). On a Mac of its own:
+  # after the checks above, a slow one ran past the 90 minutes.
+  ios-intents:
+    if: *app_check
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - *checkout_native
+      - *node
+      - *npmrc
+      - *deps
+      - *ruby
+      - *xcodegen
+      - *rust
+      - *cargo_cache
+      - *page
+      - *app
+      - *boot
+
+      - name: Test the JournalIntents Swift package
+        working-directory: native/apple/JournalIntents
+        run: xcodebuild test -scheme JournalIntents -destination "id=$IOS_UDID"
+
+      - *appium
+      - *wda
+      - *start
+
+      - name: Run the App Intents from Shortcuts and Siri
+        run: |
+          xcrun simctl install "$IOS_UDID" "$IOS_APP"
+          node e2e/ios/intents-check.ts
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-intents-${{ github.run_attempt }}
           path: |
             test-results/ios-share/
             appium.log

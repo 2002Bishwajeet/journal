@@ -1,8 +1,7 @@
 // The App Intents in the iOS Simulator (#1106): runs New note and Add to today from the Shortcuts app
 // without text and with it while Journal is closed, and asks Siri. Then opens Journal, checks that each
-// text is there once, and runs Search notes and Open note. Runs after widgets-check.ts, which needs a day
-// without a note.
-// CI only (the ios-share job in .github/workflows/ios-safari.yml).
+// text is there once, and runs Search notes and Open note.
+// CI only (the ios-intents job in .github/workflows/ios-safari.yml).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { BridgeAction } from '../../src/lib/native/bridge.ts';
 import { APP, APP_GROUP, OUT, UDID, all, backTo, browser, failures, find, openMain, screenshot, simctl, step, tap, waitFor } from './app.ts';
@@ -62,14 +61,17 @@ async function startShortcuts() {
   await launch(SHORTCUTS);
   const indexed = () =>
     logSince(start, 'process == "siriactionsd" AND eventMessage CONTAINS "Reindex complete"').includes('Reindex complete for request');
-  await waitFor('the index', indexed, 120_000).then(
+  // Each look at the log takes the Simulator's Mac seconds of CPU, which the index needs too.
+  await waitFor('the index', indexed, 120_000, 5000).then(
     () => console.log(`Shortcuts had its index ${Date.now() - start} ms after it started`),
     (error: Error) => console.log(`::warning::Shortcuts: ${error.message}`),
   );
 }
 
+// Of the whole check: each takes 3 minutes, and a Simulator that never fills the list fails every step.
+let emptyLists = 0;
 /** Opens a new shortcut on the list of Journal's actions. */
-async function journalActions(tries = 4) {
+async function journalActions() {
   await startShortcuts();
   await tap(button('Create Shortcut'));
   const app = text('Journal Dev');
@@ -77,8 +79,8 @@ async function journalActions(tries = 4) {
     await waitFor('Journal in the list of actions', async () => (await all(app).length) > 0, 60_000);
   } catch (error) {
     // The editor doesn't fill a list that was empty when it opened.
-    if (tries === 1) throw error;
-    return journalActions(tries - 1);
+    if (++emptyLists >= 4) throw error;
+    return journalActions();
   }
   const list = await all(`type == 'XCUIElementTypeTable'`)[0];
   for (let swipes = 0; swipes < 8 && !(await shown(app)); swipes++) {
@@ -133,8 +135,15 @@ const runAction = (action: string, first: string, value?: string) =>
   });
 
 await step('start', async () => {
-  await launch(APP);
-  await waitFor('snapshot.json', () => existsSync(SNAPSHOT), 120_000);
+  const start = async () => {
+    await launch(APP);
+    await waitFor('snapshot.json', () => existsSync(SNAPSHOT), 120_000);
+  };
+  // The first launch on a new Simulator can hang, as in share-check.ts.
+  await start().catch(async () => {
+    await close(APP);
+    await start();
+  });
   await browser.pause(3000);
   await close(APP);
   await startShortcuts();
@@ -190,7 +199,8 @@ await step('journal', async () => {
   await launch(APP);
   await waitFor('Journal to take the actions', () => queued().length === 0, 60_000);
   await waitFor('the texts in snapshot.json', () => added.every((value) => times(value) > 0));
-  // Journal starts on its last note. The folders are past the last Back.
+  // Journal starts on its last note, if it had one open. The folders are past the last Back.
+  await find(`type == 'XCUIElementTypeButton' AND (label == 'Main' OR label BEGINSWITH 'Back to')`, 60_000);
   await backTo(button('Main'));
   await openMain('Oat milk');
   await screenshot('intents-journal');

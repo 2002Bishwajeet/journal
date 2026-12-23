@@ -1,5 +1,5 @@
-// The Appium session of the ios-share job's checks (share-check.ts, widgets-check.ts,
-// intents-check.ts, bridge-check.ts), which drive the iOS app in the Simulator and read its App Group
+// The Appium session of the checks in the ios-share job (share-check.ts, widgets-check.ts, bridge-check.ts)
+// and the ios-intents job (intents-check.ts), which drive the iOS app in the Simulator and read its App Group
 // container from the Mac.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -42,8 +42,8 @@ export const tap = async (predicate: string, timeout?: number) => (await find(pr
 /** Every match, also those iOS says are not visible. */
 export const all = (predicate: string) => browser.$$(`-ios predicate string:${predicate}`);
 
-export const waitFor = (what: string, check: () => boolean | Promise<boolean>, timeout = 30_000) =>
-  browser.waitUntil(async () => check(), { timeout, interval: 100, timeoutMsg: `timed out waiting for ${what}` });
+export const waitFor = (what: string, check: () => boolean | Promise<boolean>, timeout = 30_000, interval = 100) =>
+  browser.waitUntil(async () => check(), { timeout, interval, timeoutMsg: `timed out waiting for ${what}` });
 
 /** Goes Back through the app's screens until one has `predicate`. */
 export async function backTo(predicate: string) {
