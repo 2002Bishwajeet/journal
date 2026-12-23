@@ -148,7 +148,7 @@ jobs:
       if: ${{ !cancelled() && env.IOS_APP }}
       run: 'xcrun simctl install "$IOS_UDID" "$IOS_APP"
 
-        node e2e/ios/intents-check.ts'
+        node e2e/ios/intents-probe.ts'
     - name: Upload screenshots
       if: always()
       uses: actions/upload-artifact@v7
