@@ -76,6 +76,7 @@ const REGISTER_LIMIT_ALL = 60;
 const AUTHORIZE_LIMIT_ALL = 300;
 /** Seconds a new registration lasts until the client's first sign-in. */
 const UNUSED_CLIENT_TTL = 60 * 60;
+const CLIENT_TTL = 7 * DAY;
 /** Registered clients the store holds before it refuses more. */
 const MAX_CLIENTS = 5000;
 /** Per client IP per minute: upload pages and uploads. */
@@ -198,7 +199,7 @@ export function createHostedApp({ origin, kv, uploads, homebase = realHomebase, 
         scopesSupported: ['journal', 'offline_access'],
         clientIdMetadataDocumentEnabled: true,
         // Unauthenticated DCR fills the store: a client unused for a week registers again.
-        clientRegistrationTTL: 7 * DAY,
+        clientRegistrationTTL: CLIENT_TTL,
         accessTokenTTL: 60 * 60,
         // Sliding: each refresh moves a grant's end to 30 days after it, so a connector in use never expires.
         refreshTokenTTL: 30 * DAY,
@@ -298,8 +299,8 @@ export function createHostedApp({ origin, kv, uploads, homebase = realHomebase, 
     }
 
     /**
-     * The library has one lifetime for every registered client, so a new record is cut to UNUSED_CLIENT_TTL. It renews
-     * a client past half of `clientRegistrationTTL` on a token response, which this stamp already is.
+     * The library has one lifetime for every registered client, so a new record is cut to UNUSED_CLIENT_TTL and loses
+     * `registrationExpiresAt`: it renews any stamped client on a 200 from the token endpoint, a junk revocation too.
      */
     async function registerClient(request: Request): Promise<Response> {
         const response = await as.fetch(request, env, ctx());
@@ -307,8 +308,24 @@ export function createHostedApp({ origin, kv, uploads, homebase = realHomebase, 
         const { client_id } = (await response.clone().json()) as { client_id: string };
         const key = `client:${client_id}`;
         const record = (await kv.get(key, 'json')) as Record<string, unknown>;
-        const registrationExpiresAt = Math.floor(Date.now() / 1000) + UNUSED_CLIENT_TTL;
-        await kv.put(key, JSON.stringify({ ...record, registrationExpiresAt }), { expiration: registrationExpiresAt });
+        await kv.put(key, JSON.stringify({ ...record, registrationExpiresAt: undefined }), { expirationTtl: UNUSED_CLIENT_TTL });
+        return response;
+    }
+
+    /** A client's first issued token puts back the stamp, so the library keeps renewing it from there. */
+    async function token(request: Request): Promise<Response> {
+        const response = await as.fetch(request, env, ctx());
+        if (!response.ok) return response;
+        // A revocation is a 200 with no body.
+        const body = (await response.clone().json().catch(() => null)) as { access_token?: string } | null;
+        if (!body?.access_token) return response;
+        const key = `client:${(await oauth.unwrapToken(body.access_token))!.grant.clientId}`;
+        // A CIMD client has no record.
+        const record = (await kv.get(key, 'json')) as { registrationExpiresAt?: number } | null;
+        if (record && record.registrationExpiresAt === undefined) {
+            const registrationExpiresAt = Math.floor(Date.now() / 1000) + CLIENT_TTL;
+            await kv.put(key, JSON.stringify({ ...record, registrationExpiresAt }), { expiration: registrationExpiresAt });
+        }
         return response;
     }
 
@@ -434,7 +451,7 @@ export function createHostedApp({ origin, kv, uploads, homebase = realHomebase, 
             }
             // Exact paths only: the resource server would also take every path under /journal as protected.
             if (pathname === MCP_PATH || pathname === PRM_PATH) return rs.fetch(request, env, ctx());
-            if (pathname === TOKEN_PATH && !allowToken(clientIp(request))) return tooMany();
+            if (pathname === TOKEN_PATH) return allowToken(clientIp(request)) ? token(request) : tooMany();
             if (pathname === REGISTER_PATH) {
                 if (!allowRegister(clientIp(request)) || !allowRegisterAll('')) return tooMany();
                 if (kv.count('client:') >= MAX_CLIENTS) {

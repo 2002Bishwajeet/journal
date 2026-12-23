@@ -581,6 +581,7 @@ describe('hosted MCP: the OAuth flow', () => {
         expect(response.status).toBe(201);
         const { client_id } = (await response.json()) as { client_id: string };
         return {
+            id: client_id,
             signIn: () => connectCimd(s, DCR_CLIENT.redirect_uris[0], client_id),
             /** Seconds until the stored registration is gone, or null once it is. */
             async lifetime() {
@@ -590,6 +591,15 @@ describe('hosted MCP: the OAuth flow', () => {
         };
     }
     const wait = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
+
+    it('does not extend a client that only revokes a junk token', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+        const s = setup();
+        const client = await dcrClient(s);
+        const revoked = await s.appFetch(`${ISSUER}/oauth/token`, form({ client_id: client.id, token: 'x' }));
+        expect(revoked.status).toBe(200);
+        expect(await client.lifetime()).toBe(60 * 60);
+    });
 
     it('removes a client that never signed in after one hour', async () => {
         vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
