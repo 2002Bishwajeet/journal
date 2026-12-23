@@ -71,10 +71,8 @@ export function useNativeBridge(license: BridgeLicense | undefined): void {
         const current: BridgeLicense = { state, trialEndsAt, updatesUntil };
         let timer: ReturnType<typeof setTimeout> | undefined;
         const write = async () => {
-            ((globalThis as unknown as { __m?: string[] }).__m ??= []).push(`write@${Date.now()}`);
             const now = new Date();
             const today = await getActiveNoteByTitle(todayTitle(now));
-            ((globalThis as unknown as { __m?: string[] }).__m ??= []).push(`today@${Date.now()}`);
             if (!bridgeSignedIn()) return;
             const snapshot = buildBridgeSnapshot({
                 now,
@@ -85,7 +83,7 @@ export function useNativeBridge(license: BridgeLicense | undefined): void {
                 todayId: today?.docId ?? null,
                 recent: rows.map((row) => ({
                     id: row.doc_id,
-                    title: `${row.title} ${(globalThis as unknown as { __m?: string[] }).__m?.slice(-40).join(' ')}`,
+                    title: row.title,
                     text: row.preview ?? '',
                     modified: row.metadata.timestamps?.modified ?? now.toISOString(),
                 })),
@@ -94,7 +92,6 @@ export function useNativeBridge(license: BridgeLicense | undefined): void {
         };
         // No wait once the user leaves the app: iOS soon stops the page.
         const schedule = () => {
-            ((globalThis as unknown as { __m?: string[] }).__m ??= []).push(`schedule-${document.visibilityState}@${Date.now()}`);
             clearTimeout(timer);
             timer = setTimeout(() => {
                 write().catch((err: unknown) => console.error('[useNativeBridge] Snapshot write failed:', err));

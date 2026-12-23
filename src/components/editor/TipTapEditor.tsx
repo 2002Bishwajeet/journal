@@ -114,13 +114,12 @@ export default function TipTapEditor({
   // ponytail: a flip landing inside the 500ms window after the last keystroke
   // still writes the pre-flip snapshot. Read it from a store if that matters.
   const debouncedMetadataUpdate = useRef(
-    debounce((run: () => void) => { ((globalThis as unknown as { __m?: string[] }).__m ??= []).push(`save@${Date.now()}`); run(); }, 500)
+    debounce((run: () => void) => run(), 500)
   ).current;
 
   // Handle title changes
   const handleTitleChange = (newTitle: string) => {
     setTitle(newTitle);
-    ((globalThis as unknown as { __m?: string[] }).__m ??= []).push(`type@${Date.now()}`);
     debouncedMetadataUpdate(() =>
       onMetadataChange?.({
         ...metadata,
