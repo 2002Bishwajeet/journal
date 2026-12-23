@@ -155,7 +155,7 @@
     "typescript": "~6.0.3",
     "typescript-7": "npm:typescript@~7.0.2",
     "typescript-eslint": "^8.76.0",
-    "undici": "8.13.1",
+    "undici": "8.14.1",
     "vite": "^8.4.4",
     "vite-node": "6.0.0",
     "vite-plugin-pwa": "^2.0.0",
