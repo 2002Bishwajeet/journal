@@ -23,3 +23,4 @@ ts	phase	decision	why	evidence	result
 2026-12-23T11:54:48+05:30	fix	the check taps along the line of the action until the keyboard opens	iOS has the action as one element, so its Text slot cannot be found by label	run 51256780179 with-text-failed.xml; e2e/ios/intents-check.ts fillText	Simulator run pending
 2026-12-23T11:54:48+05:30	fix	openMain taps the folder again when its notes do not show	the tap came as the page appeared; the video shows the list of folders never left	run 51256780179 share.mp4; e2e/ios/app.ts	Simulator run pending
 2026-12-23T11:54:48+05:30	unit	lint, npm run build and the related Vitest files pass		local	ok
+2026-12-23T12:00:18+05:30	handoff	started the fixed checks in the Simulator on this branch	the result comes from a run outside the gate	actions run 51265545622	waiting
