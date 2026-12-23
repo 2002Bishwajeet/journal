@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import { getDatabase } from '../pglite';
+import { updateSyncStatus } from './syncRecords';
 import type { SearchIndexEntry, DocumentMetadata, SnapshotMeta } from '@/types';
 
 // Document Updates (Yjs blobs)
@@ -200,6 +201,33 @@ export async function updateSearchIndexMetadata(
          WHERE doc_id = $1`,
         [docId, title, JSON.stringify(metadata)]
     );
+}
+
+/**
+ * Gives a note the title its page copied on unload (#1691) and marks it pending, in one step.
+ * False when the row has that title already, or one the copy doesn't replace, or was changed
+ * after `at` (another tab or device can have put an old title back).
+ */
+export async function restoreTitle(docId: string, title: string, from: string[], at: string): Promise<boolean> {
+    const db = await getDatabase();
+    return db.transaction(async (tx) => {
+        const { rows } = await tx.query(
+            `UPDATE search_index
+             SET title = $2,
+                 metadata = metadata || jsonb_build_object(
+                     'title', $2::text,
+                     'timestamps', COALESCE(metadata->'timestamps', '{}'::jsonb) || jsonb_build_object('modified', $4::text)),
+                 search_vector = journal_search_vector($2, plain_text_content, metadata->'tags'),
+                 vector_version = 2,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE doc_id = $1 AND title <> $2 AND title = ANY($3::text[])
+               AND COALESCE((metadata->'timestamps'->>'modified')::timestamptz <= $4::timestamptz, TRUE)
+             RETURNING doc_id`,
+            [docId, title, from, at]
+        );
+        if (rows.length > 0) await updateSyncStatus(docId, 'pending', tx);
+        return rows.length > 0;
+    });
 }
 
 /**

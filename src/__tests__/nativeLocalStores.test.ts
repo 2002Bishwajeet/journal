@@ -545,6 +545,20 @@ describe('the sealed unload copies of edits', () => {
         expect(unsavedEditDocIds()).toEqual([]);
     });
 
+    it('seals the unload copy of a title, and one left in plaintext at boot', async () => {
+        const { saveUnsavedTitle, sealPlaintextCopies } = await import('@/lib/yjs/unsavedEdits');
+        const title = { title: MARKER, from: ['Old'], at: '2026-06-10T12:00:00.000Z' };
+        localStorage.setItem('journal-unsaved-title:note-2', Buffer.from(JSON.stringify(title)).toString('base64'));
+        await openDatabase();
+        await saveUnsavedTitle('note-1', title);
+        await sealPlaintextCopies();
+        for (const id of ['note-1', 'note-2']) expect(raw(localStorage, `journal-unsaved-title:${id}`)).toMatch(/^sealed:/);
+        expect(storedText()).not.toContain(MARKER);
+        const { unseal } = await import('@/lib/db/sealed');
+        const sealed = Buffer.from(raw(localStorage, 'journal-unsaved-title:note-1')!.slice('sealed:'.length), 'base64');
+        expect(JSON.parse(new TextDecoder().decode(await unseal(new Uint8Array(sealed), 'journal-unsaved-title:note-1')))).toEqual(title);
+    });
+
     it('closing a desktop window answers once every open note\'s copy is written', async () => {
         const { installCloseFlush } = await import('@/lib/native/closeFlush');
         await installCloseFlush();

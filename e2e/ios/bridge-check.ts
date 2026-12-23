@@ -47,8 +47,7 @@ await step('leave', async () => {
   await browser.execute('mobile: pressButton', { name: 'home' });
   const left = Date.now();
   try {
-    // iOS suspends the app about 30 s after it is left; the edit must be there before that.
-    await waitFor('the last edit in snapshot.json', () => titled('yak') === 1, 20_000);
+    await waitFor('the last edit in snapshot.json', () => titled('yak') === 1, 5000);
     console.log(`snapshot.json had the last edit ${Date.now() - left} ms after the app was left`);
   } finally {
     // The next steps need the app open, also when this one fails.
