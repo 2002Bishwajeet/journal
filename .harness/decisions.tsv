@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T06:26:38+05:30	start	new branch from origin/main	no remote branch existed	02c125bc	ok
+2026-12-23T06:26:38+05:30	plan	widget rules (state, timeline) live in the JournalBridge package; the extension symlinks them	Swift tests already run there without signing	native/apple/JournalBridge	ok
+2026-12-23T06:26:38+05:30	plan	verify.sh takes ios-share job steps as evidence for the Swift and Simulator criteria	no Swift toolchain or Mac here	.harness/verify.sh	ok
+2026-12-23T06:59:46+05:30	unit	WidgetState + JournalWidgets target written; Swift tests pass on macOS	the extension compiled and is embedded in the app	ios-safari run 51213958218, native 7b807bf	10 tests pass; Simulator script still a probe

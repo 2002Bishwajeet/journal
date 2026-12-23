@@ -64,10 +64,12 @@ the extension targets in `native/apple/targets.json` and the App Group
 ### iOS extensions
 
 Each extension target has its own App ID, `com.biswa.journal.<bundleIdSuffix>`.
-`ShareExtension` (Share → Journal, #1018) is `com.biswa.journal.share`. Before
-`ios-release.yml` can ship it, register the App ID once at Certificates,
-Identifiers & Profiles → Identifiers → + → App IDs → App: turn on App Groups and
-pick `group.id.biswa.journal` (App Store Connect's API can't pick the group).
+`ShareExtension` (Share → Journal, #1018) is `com.biswa.journal.share`, and
+`JournalWidgets` (Home Screen, Lock Screen and StandBy widgets, #1105) is
+`com.biswa.journal.widgets`. Before `ios-release.yml` can ship one, register its
+App ID once at Certificates, Identifiers & Profiles → Identifiers → + → App IDs →
+App: turn on App Groups and pick `group.id.biswa.journal` (App Store Connect's API
+can't pick the group).
 The next release build makes its App Store profile. Without the App ID the build
 goes out without the extension and the run shows a warning.
 
