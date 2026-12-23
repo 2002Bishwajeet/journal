@@ -303,7 +303,6 @@ function RemoveButton({ label, ...props }: ReturnType<typeof keepInputFocus> & {
   );
 }
 
-/** The backdrop and the search in it. While it fades out it is inert: taps and keys go to the page under it. */
 function SearchRoot(props: ComponentProps<typeof motion.div>) {
   return <motion.div data-search-root inert={!useIsPresent()} {...props} />;
 }
@@ -346,7 +345,6 @@ export default function SearchModal({
 
   const reducedMotion = useReducedMotion();
 
-  // On a phone the first row is not a selection to show until a hardware keyboard's arrows move it.
   const shownIndex = palette || arrowsUsed ? selectedIndex : -1;
 
   // Entries are in display order, so a section is a run of equal `section`s.
@@ -372,7 +370,6 @@ export default function SearchModal({
       key="search"
       className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm"
       onClick={handleClose}
-      // The palette fades in with CSS (below) and closes at once.
       initial={palette ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={palette ? undefined : { opacity: 0, transition: reducedMotion ? { duration: 0 } : transitions.sheetExit }}

@@ -31,7 +31,6 @@ test('search fills the screen, has a tall Cancel button, and opens a result', as
     }
 
     let dialog = await openSearch(page);
-    // Measure and take the screenshots after the fade in.
     await settle(page);
     const box = await dialog.boundingBox();
     expect(box!.x).toBe(0);
@@ -46,7 +45,6 @@ test('search fills the screen, has a tall Cancel button, and opens a result', as
     const input = dialog.getByPlaceholder('Search notes...');
     await inBothThemes(page, async (theme) => {
       await input.fill('');
-      // The page's paper background, not a card's white, and no row looks selected.
       expect(await dialog.evaluate((el) => getComputedStyle(el).backgroundColor === getComputedStyle(document.body).backgroundColor)).toBe(true);
       await expect(dialog.locator('[role="option"][aria-selected="true"]')).toHaveCount(0);
       await page.screenshot({ path: test.info().outputPath(`search-empty-${theme}-393x852.png`) });

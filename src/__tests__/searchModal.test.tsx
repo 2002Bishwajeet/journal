@@ -13,7 +13,6 @@ const handleRemoveChip = vi.fn();
 const handleFilterButton = vi.fn();
 // Rows a test puts above the default ones.
 let extraEntries: unknown[] = [];
-// What a test changes in the hook's return value.
 let overrides: Record<string, unknown> = {};
 const handleKeyDown = vi.fn();
 let reducedMotion = false;
@@ -277,7 +276,6 @@ describe('SearchModal', () => {
     expect(dialog()!.textContent).toBe(text);
     expect(document.querySelector('[data-search-root]')!.hasAttribute('inert')).toBe(true);
 
-    // Opened again before it is gone: the same search, usable.
     render(true);
     expect(document.querySelectorAll('[data-search-root]')).toHaveLength(1);
     expect(document.querySelector('[data-search-root]')!.hasAttribute('inert')).toBe(false);
@@ -398,7 +396,6 @@ describe('SearchModal', () => {
     const vv = Object.assign(new EventTarget(), { height: 852, offsetTop: 0, scale: 1 });
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 852, configurable: true });
-    // Mount again, with the viewport above.
     renderAt(390, true);
     const sheet = document.querySelector<HTMLElement>('[role="dialog"]')!;
     const vars = () => [sheet.style.getPropertyValue('--dialog-top'), sheet.style.getPropertyValue('--dialog-max-h')];
