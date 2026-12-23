@@ -2,6 +2,7 @@
 // notes and signs out, and checks the files widgets and intents would read, and the widgets
 // widgets-check.ts added (#1105). Runs after share-check.ts, which leaves a note to edit. CI only (the
 // ios-share job in .github/workflows/ios-safari.yml).
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { BridgeAction, BridgeSnapshot } from '../../src/lib/native/bridge.ts';
 import { APP, APP_GROUP, OUT, UDID, browser, failures, find, home, lockScreen, screenshot, simctl, step, tap, widgetsShow } from './app.ts';
@@ -46,9 +47,18 @@ await step('leave', async () => {
   await (await find(`label == 'Note title'`)).addValue('yak');
   await browser.execute('mobile: pressButton', { name: 'home' });
   const left = Date.now();
+  const written = () => titled('yak') === 1;
   try {
-    await waitFor('the last edit in snapshot.json', () => titled('yak') === 1, 5000);
+    await waitFor('the last edit in snapshot.json', written, 5000);
     console.log(`snapshot.json had the last edit ${Date.now() - left} ms after the app was left`);
+  } catch (error) {
+    // Late or never, and what had the CPU: an app in the background gets only what the rest of the Mac leaves it.
+    writeFileSync(`${OUT}/leave-top.txt`, execFileSync('top', ['-l', '2', '-o', 'cpu', '-n', '25', '-stats', 'pid,command,cpu,time,state']));
+    await waitFor('', written, 20_000).then(
+      () => console.log(`::warning::leave: the last edit came ${Date.now() - left} ms after the app was left`),
+      () => console.log('::warning::leave: the last edit did not come while the app was in the background'),
+    );
+    throw error;
   } finally {
     // The next steps need the app open, also when this one fails.
     await browser.execute('mobile: activateApp', { bundleId: APP });
