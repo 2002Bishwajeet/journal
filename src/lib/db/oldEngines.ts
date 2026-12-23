@@ -5,7 +5,8 @@
 import type { IdbFs, PGlite } from '@electric-sql/pglite';
 import type { DatabaseSource, OpenedDatabase } from './databaseWorker';
 import { databaseFingerprint, DATA_DIRS, PG18_ENCRYPTED_STORE } from './localDatabases';
-import { countUnsyncedChanges } from './queries/unsyncedChanges';
+import { countUnsyncedChanges, listUnsyncedChanges } from './queries/unsyncedChanges';
+import type { DumpOrigin } from './restoreDump';
 import { initializeSchema } from './schema';
 import { createDetachedFs, type WorkerFs } from './workerFs';
 
@@ -148,24 +149,27 @@ async function dump(pg: PGlite): Promise<Uint8Array<ArrayBuffer>> {
   return pgDumpBytes(pg);
 }
 
-export interface OldDatabaseDump {
+export interface OldDatabaseDump extends DumpOrigin {
   /** Null when the database has no tables, so there is nothing to move. */
   sql: Uint8Array<ArrayBuffer> | null;
-  /** The state of the old database the dump was made from. */
-  fingerprint: string;
   /** The old database has PGlite 0.3's tables in `template1`, which are not in the dump. */
   leftBehind: boolean;
 }
 
 /** An old database as SQL: Postgres can't open the files of another major version. */
 export async function dumpOldDatabase(old: OldDatabase): Promise<OldDatabaseDump> {
-  const main = await readOldDatabase(old, async (pg) => ({
-    hasNotes: await holdsNotes(pg),
-    sql: (await tableCount(pg)) > 0 ? await dump(pg) : null,
-  }));
-  if (old.dataDir !== DATA_DIRS.pg17 || old.storedVersion === null) {
-    return { sql: main.sql, fingerprint: main.fingerprint, leftBehind: false };
-  }
+  const pg17 = old.dataDir === DATA_DIRS.pg17;
+  const main = await readOldDatabase(old, async (pg) => {
+    const hasNotes = await holdsNotes(pg);
+    const sql = (await tableCount(pg)) > 0 ? await dump(pg) : null;
+    // Never counted again for a PostgreSQL 17 database.
+    if (!sql || pg17) return { hasNotes, sql, unsynced: [] };
+    // After the dump, and only in the copy: an older build's tables may lack what the list reads.
+    await initializeSchema(pg);
+    return { hasNotes, sql, unsynced: await listUnsyncedChanges(pg) };
+  });
+  const { fingerprint, unsynced } = main;
+  if (!pg17 || old.storedVersion === null) return { sql: main.sql, fingerprint, unsynced, leftBehind: false };
   const template1 = await readOldDatabase(old, async (pg) => ({
     tables: await tableCount(pg),
     sql: !main.hasNotes && (await holdsNotes(pg)) ? await dump(pg) : null,
@@ -173,17 +177,18 @@ export async function dumpOldDatabase(old: OldDatabase): Promise<OldDatabaseDump
   if (template1.sql) console.warn("[DB] Moving PGlite 0.3's notes, left in template1");
   return {
     sql: template1.sql ?? main.sql,
-    fingerprint: main.fingerprint,
+    fingerprint,
+    unsynced,
     leftBehind: template1.sql === null && template1.tables > 0,
   };
 }
 
-/** How many changes in an old database never synced, in the state its fingerprint names. */
-export function countOldChanges(old: OldDatabase): Promise<{ unsynced: number; fingerprint: string }> {
+/** How many changes in an old database never synced, without the `known` ones, in the state its fingerprint names. */
+export function countOldChanges(old: OldDatabase, known: string[]): Promise<{ unsynced: number; fingerprint: string }> {
   return readOldDatabase(old, async (pg) => {
     if ((await tableCount(pg)) === 0) return { unsynced: 0 };
     // Only in the copy: an older build's tables may lack what the count reads.
     await initializeSchema(pg);
-    return { unsynced: await countUnsyncedChanges(pg) };
+    return { unsynced: await countUnsyncedChanges(pg, known) };
   });
 }

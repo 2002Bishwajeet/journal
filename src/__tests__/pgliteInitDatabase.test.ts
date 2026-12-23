@@ -85,12 +85,12 @@ function fakeDb(kind: Kind) {
       return [];
     },
     query: async (sql: string) => {
-      if (sql.includes('AS unsynced')) {
+      if (sql.includes('AS change')) {
         if (mocks.unsynced[kind] === 'unreadable') throw new Error('simulated unreadable database');
-        return answer([{ unsynced: mocks.unsynced[kind] }]);
+        return answer(Array.from({ length: mocks.unsynced[kind] ?? 0 }, (_, i) => ({ change: `change ${i}` })));
       }
       if (sql.includes('AS restored')) return answer([{ complete: mocks.tables.has(kind), restored: mocks.tables.get(kind) != null }]);
-      if (sql.startsWith('SELECT fingerprint')) return answer([{ fingerprint: mocks.tables.get(kind) }]);
+      if (sql.startsWith('SELECT fingerprint')) return answer([{ fingerprint: mocks.tables.get(kind), unsynced: [] }]);
       return answer([]);
     },
     close: async () => void mocks.events.push('close'),
@@ -146,7 +146,7 @@ class FakeWorker extends EventTarget {
     const fingerprint = await databaseFingerprint(database);
     if (job.type === 'journal-dump') {
       if (mocks.dumpError) throw mocks.dumpError;
-      return { sql: new Uint8Array([1]), fingerprint, leftBehind: mocks.leftBehind };
+      return { sql: new Uint8Array([1]), fingerprint, unsynced: [], leftBehind: mocks.leftBehind };
     }
     if (mocks.unsynced[kind] === 'unreadable') throw new Error('simulated unreadable database');
     return { unsynced: mocks.unsynced[kind], fingerprint };

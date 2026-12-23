@@ -4,7 +4,7 @@ import { unaccent } from '@electric-sql/pglite/contrib/unaccent';
 import { live } from '@electric-sql/pglite/live';
 import { serveDatabase, serveJob, type DatabaseSource } from './databaseWorker';
 import { ENCRYPTED_STORE } from './localDatabases';
-import { restoreDump } from './restoreDump';
+import { restoreDump, type DumpOrigin } from './restoreDump';
 import { PGLITE_START_PARAMS } from './startParams';
 import { createDetachedFs, createWorkerFs } from './workerFs';
 
@@ -24,15 +24,14 @@ serveDatabase<DatabaseSource>(async ({ dataDir, key }) => {
   return { pg, flush };
 });
 
-export interface RestoreJob extends DatabaseSource {
+export interface RestoreJob extends DatabaseSource, DumpOrigin {
   type: 'journal-restore';
   sql: Uint8Array;
-  fingerprint: string;
 }
 
 // The second half of a move from an older engine (moveDatabase in pglite.ts). Nothing is stored until
 // the whole database is restored, and then in one IndexedDB transaction.
-serveJob<RestoreJob>('journal-restore', async ({ dataDir, key, sql, fingerprint }, onProgress) => {
+serveJob<RestoreJob>('journal-restore', async ({ dataDir, key, sql, fingerprint, unsynced }, onProgress) => {
   const { fs, flush } = await createDetachedFs({ dataDir, key, encryptedStore: ENCRYPTED_STORE }, 'create', IdbFs);
   const pg = await PGlite.create({
     fs,
@@ -40,7 +39,7 @@ serveJob<RestoreJob>('journal-restore', async ({ dataDir, key, sql, fingerprint 
     startParams: [...PGLITE_START_PARAMS, '-c', 'wal_level=minimal', '-c', 'max_wal_senders=0'],
     extensions: { pg_trgm, unaccent },
   });
-  await restoreDump(pg, sql, fingerprint, onProgress);
+  await restoreDump(pg, sql, { fingerprint, unsynced }, onProgress);
   await pg.exec('CHECKPOINT');
   await flush();
   return {};

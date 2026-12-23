@@ -27,7 +27,7 @@ import {
 import type { CountJob, DumpJob } from './pglite-old-worker';
 import type { RestoreJob } from './pglite-worker';
 import type { OldDatabaseDump } from './oldEngines';
-import { readRestored } from './restoreDump';
+import { readRestored, type DumpOrigin } from './restoreDump';
 import { countUnsyncedChanges } from './queries/unsyncedChanges';
 import { initializeSchema, TRIGRAM_SEARCH_SQL } from './schema';
 import { reloadPage } from '../reloadReason';
@@ -401,10 +401,10 @@ async function moveDatabase(old: LocalDatabase, target: LocalDatabase, key: Cryp
     reportDatabaseUpdate(50);
     // An earlier attempt may have left one that opens and is empty.
     await deleteDatabase(target);
-    const { sql } = dump;
+    const { sql, unsynced } = dump;
     const fingerprint = dump.leftBehind ? '' : dump.fingerprint;
     if (sql) {
-      await runJob(target, { type: 'journal-restore', ...sourceOf(target, key), sql, fingerprint }, [sql.buffer], (percent) =>
+      await runJob(target, { type: 'journal-restore', ...sourceOf(target, key), sql, fingerprint, unsynced }, [sql.buffer], (percent) =>
         reportDatabaseUpdate(50 + Math.floor(percent * 0.45)),
       );
     }
@@ -436,14 +436,16 @@ async function moveDatabase(old: LocalDatabase, target: LocalDatabase, key: Cryp
 /**
  * Opens a database this device is done with, when it has changes that never synced, so that this
  * launch's syncs send them: ones a tab on an old build saved after the move, or ones in a database
- * of the other kind, plain or encrypted (#1362, #1435). Null: it has none and can be deleted.
+ * of the other kind, plain or encrypted (#1362, #1435). `known` are the changes the new database got in
+ * the move: sync may have stopped retrying one, and would bring every launch back here. Null: it has no
+ * other changes and can be deleted.
  */
-async function openLeftover(database: LocalDatabase, key: CryptoKey | null): Promise<PGliteInterface | null> {
+async function openLeftover(database: LocalDatabase, key: CryptoKey | null, known: string[] = []): Promise<PGliteInterface | null> {
   if (!(await databaseExists(indexedDbNames(database))) || (await isRetired(database))) return null;
   let db: PGliteInterface | null = null;
   let unsynced: number;
   if (database.engine === 'pg18') {
-    const count = await runJob<{ unsynced: number; fingerprint: string }>(database, { type: 'journal-count-changes', ...sourceOf(database, key) });
+    const count = await runJob<{ unsynced: number; fingerprint: string }>(database, { type: 'journal-count-changes', ...sourceOf(database, key), known });
     unsynced = count.unsynced;
     if (unsynced === 0) setRetiredState(database, count.fingerprint);
   } else {
@@ -460,14 +462,14 @@ async function openLeftover(database: LocalDatabase, key: CryptoKey | null): Pro
   return db ?? openWorkerDatabase(database, key);
 }
 
-/** Opens the live engine's database, if one is there with its tables in it, and tells which old database they came from. */
-async function openIfComplete(target: LocalDatabase, key: CryptoKey | null): Promise<{ db: PGliteInterface; fingerprint: string | null } | null> {
+/** Opens the live engine's database, if one is there with its tables in it, and tells what they were dumped from. */
+async function openIfComplete(target: LocalDatabase, key: CryptoKey | null): Promise<{ db: PGliteInterface; origin: DumpOrigin | null } | null> {
   if (!(await databaseExists(indexedDbNames(target)))) return null;
   let db: PGliteInterface | undefined;
   try {
     db = await createWorkerInstance(target, key);
-    const { complete, fingerprint } = await Promise.race([readRestored(db), workerOpenFailed]);
-    if (complete) return { db, fingerprint };
+    const { complete, origin } = await Promise.race([readRestored(db), workerOpenFailed]);
+    if (complete) return { db, origin };
   } catch (err) {
     // An encrypted one whose first write was cut short. Any other error says nothing of what is in it.
     if (!(err instanceof Error && err.name === 'IncompleteStoreError')) {
@@ -484,11 +486,12 @@ async function openBesideOld(old: LocalDatabase, target: LocalDatabase, key: Cry
   if (retiredState(old) === DISCARDED) return openWorkerDatabase(target, key);
   const complete = await openIfComplete(target, key);
   if (!complete) return moveDatabase(old, target, key);
+  const { db, origin } = complete;
   // The move was cut short after its last write, before it was noted here, or localStorage was full.
-  if (retiredState(old) === null && complete.fingerprint !== null) noteMoved(old, complete.fingerprint);
-  if (old.engine === 'pg17' || (await isRetired(old, retiredState(old) ?? complete.fingerprint))) return setUpDatabase(target, complete.db);
-  await complete.db.close();
-  const leftover = await openLeftover(old, key).catch((err: unknown) => {
+  if (retiredState(old) === null && origin) noteMoved(old, origin.fingerprint);
+  if (old.engine === 'pg17' || (await isRetired(old, retiredState(old) ?? origin?.fingerprint))) return setUpDatabase(target, db);
+  await db.close();
+  const leftover = await openLeftover(old, key, origin?.unsynced).catch((err: unknown) => {
     // Its changes can't be counted, so it is kept. A later launch tries again.
     console.warn('[DB] Could not read the old database; keeping it:', err);
     return null;

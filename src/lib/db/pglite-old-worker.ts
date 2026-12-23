@@ -23,6 +23,8 @@ serveJob<DumpJob>('journal-dump', async (old) => {
 
 export interface CountJob extends OldDatabase {
   type: 'journal-count-changes';
+  /** The unsynced changes the new database already has. */
+  known: string[];
 }
 
-serveJob<CountJob>('journal-count-changes', async (old) => ({ result: await countOldChanges(old) }));
+serveJob<CountJob>('journal-count-changes', async ({ known, ...old }) => ({ result: await countOldChanges(old, known) }));

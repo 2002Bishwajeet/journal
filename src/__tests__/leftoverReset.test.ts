@@ -10,7 +10,11 @@ import { createTestDatabase, closeTestDatabase, resetTestDatabase } from './test
 vi.mock('@/lib/db/pglite', () => import('./pgliteMock'));
 import { setTestDb } from './pgliteMock';
 
-import { upsertSearchIndex, upsertSyncRecord, createFolder, savePendingImageUpload, countUnsyncedChanges } from '@/lib/db/queries';
+import {
+    upsertSearchIndex, upsertSyncRecord, updateSyncStatus, markPendingDelete, migrateExistingDataToSync, createFolder, renameFolder,
+    savePendingImageUpload, updateImageUploadStatus, createSavedSearch, updateSavedSearch, deleteSavedSearch, recordSyncError,
+    countUnsyncedChanges, listUnsyncedChanges,
+} from '@/lib/db/queries';
 import { MAIN_FOLDER_ID } from '@/lib/homebase';
 import { leftoverPushFailed } from '@/hooks/useLeftoverReset';
 import type { SyncResult } from '@/lib/homebase/SyncService';
@@ -70,6 +74,48 @@ describe('countUnsyncedChanges', () => {
         });
 
         expect(await countUnsyncedChanges(db)).toBe(4);
+    });
+});
+
+describe('listUnsyncedChanges', () => {
+    const IMAGE = '66666666-6666-4666-8666-666666666666';
+    const SEARCH = '77777777-7777-4777-8777-777777777777';
+
+    beforeEach(async () => {
+        await resetTestDatabase();
+        await addNote(NOTE);
+        await addNote(NOTE_WITHOUT_RECORD);
+        await createFolder(FOLDER, 'Work');
+        await upsertSyncRecord({ localId: NOTE, entityType: 'note', syncStatus: 'pending', remoteFileId: 'r-note' });
+        await upsertSyncRecord({ localId: FOLDER, entityType: 'folder', syncStatus: 'pending', remoteFileId: 'r-folder' });
+        await upsertSyncRecord({ localId: MAIN_FOLDER_ID, entityType: 'folder', syncStatus: 'synced', remoteFileId: 'r-main' });
+        await savePendingImageUpload({
+            id: IMAGE, noteDocId: NOTE, blobData: new Uint8Array([1]), contentType: 'image/png', status: 'pending', retryCount: 0, createdAt: new Date().toISOString(),
+        });
+        await createSavedSearch({ id: SEARCH, name: 'Mine', query: 'tag:x' });
+    });
+
+    it.each<[string, () => Promise<unknown>]>([
+        ['an edit of a note', () => updateSyncStatus(NOTE, 'pending')],
+        ['the delete of a note', () => markPendingDelete(NOTE)],
+        ['an edit of a note without a sync record', () => db.query(`UPDATE search_index SET plain_text_content = 'edited' WHERE doc_id = $1`, [NOTE_WITHOUT_RECORD])],
+        ["a folder's new name, which leaves its generation", () => renameFolder(FOLDER, 'Home')],
+        ['an edit of a saved search', () => updateSavedSearch(SEARCH, { query: 'tag:y' })],
+        ['the delete of a saved search', () => deleteSavedSearch(SEARCH)],
+    ])('%s is one new change', async (_, edit) => {
+        const known = await listUnsyncedChanges(db);
+        expect(known).toHaveLength(5);
+        await edit();
+        expect(await countUnsyncedChanges(db)).toBe(5);
+        expect(await countUnsyncedChanges(db, known)).toBe(1);
+    });
+
+    it('a sync that could not send them makes no new change', async () => {
+        const known = await listUnsyncedChanges(db);
+        await migrateExistingDataToSync();
+        await recordSyncError(NOTE, 'note', 'push', 'refused', { permanent: true });
+        await updateImageUploadStatus(IMAGE, 'failed_permanent');
+        expect(await countUnsyncedChanges(db, known)).toBe(0);
     });
 });
 

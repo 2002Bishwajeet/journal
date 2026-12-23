@@ -110,7 +110,7 @@ describe('pglite worker init', () => {
 
     for (const [type, listener] of vi.mocked(addEventListener).mock.calls) {
       if (type === 'message') (listener as unknown as (event: { data: unknown }) => void)({
-        data: { type: 'journal-restore', dataDir: 'idb://journal-db-pg19', sql: new TextEncoder().encode('CREATE TABLE notes ();'), fingerprint: 'f' },
+        data: { type: 'journal-restore', dataDir: 'idb://journal-db-pg19', sql: new TextEncoder().encode('CREATE TABLE notes ();'), fingerprint: 'f', unsynced: [] },
       });
     }
 

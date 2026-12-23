@@ -8,7 +8,7 @@ import { PGlite, type PGliteInterface } from '@electric-sql/pglite';
 import { EncryptedFs, importKek, IndexedDbBackend } from 'pglite-cipher';
 import { databaseFingerprint } from '@/lib/db/localDatabases';
 import { closeTabs, enginesOverlapped, hooks, inNativeApp, locks, openTab, pageEvent, resetDevice, storage, workerLog } from './databaseTabs';
-import { allRows, editPg18, HARD_TEXT, NOTE, openPg18, SECRET, seedPg17, seedPg18, SYNCED_SQL } from './oldDatabases';
+import { allRows, editPg18, HARD_TEXT, NOTE, openPg18, SECRET, SEED_SQL, seedPg17, seedPg18, SYNCED_SQL } from './oldDatabases';
 
 const PLAIN_18 = '/pglite/journal-db-pg18';
 const PLAIN_19 = '/pglite/journal-db-pg19';
@@ -354,6 +354,30 @@ describe('deleting the old database', () => {
       await waitUntilDeleted(PLAIN_18);
     });
     expect(enginesOverlapped()).toBe(false);
+  }, 120_000);
+
+  it('deleting the old database does not wait for a change the new one already has, which sync stopped retrying', async () => {
+    const written = '33333333-3333-4333-8333-333333333333';
+    await seedPg18(undefined, `${SEED_SQL} ${SYNCED_SQL}
+      UPDATE sync_records SET sync_status = 'pending' WHERE local_id = '${NOTE}';
+      UPDATE sync_errors SET permanent = TRUE;`);
+    await launch(async () => {});
+    await editPg18(`
+      INSERT INTO search_index (doc_id, title) VALUES ('${written}', 'written after the move');
+      INSERT INTO sync_records (local_id, entity_type, sync_status) VALUES ('${written}', 'note', 'pending');`);
+
+    // The syncs of this launch send the note the old build wrote, and refuse the other one again.
+    await launch(async (db) => {
+      expect(await majorOf(db)).toBe('18');
+      await db.exec(`UPDATE sync_records SET sync_status = 'synced' WHERE local_id = '${written}'; UPDATE sync_errors SET retry_count = 9;`);
+    });
+
+    await launch(async (db) => {
+      expect(await majorOf(db)).toBe('19');
+      const kept = await db.query('SELECT sync_status, dirty_generation FROM sync_records WHERE local_id = $1', [NOTE]);
+      expect(kept.rows).toEqual([{ sync_status: 'pending', dirty_generation: 3 }]);
+      await waitUntilDeleted(PLAIN_18);
+    });
   }, 120_000);
 
   it('deleting the old database, the encrypted pair, that is stopped halfway never opens the half left', async () => {

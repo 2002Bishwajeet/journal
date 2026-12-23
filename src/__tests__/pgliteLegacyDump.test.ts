@@ -69,8 +69,8 @@ async function seedV4(sql: string, database?: string) {
 
 const dump = (storedVersion: string | null = '0.4') => dumpOldDatabase({ dataDir: DATA_DIRS.pg17, storedVersion });
 
-async function restore(target: PGlite, { sql, fingerprint }: Awaited<ReturnType<typeof dump>>) {
-  await restoreDump(target, sql!, fingerprint);
+async function restore(target: PGlite, { sql, ...origin }: Awaited<ReturnType<typeof dump>>) {
+  await restoreDump(target, sql!, origin);
   // The app restores in an engine of its own: pg_dump empties the search_path for the session.
   await target.exec('RESET search_path;');
 }
@@ -143,7 +143,7 @@ describe('a PostgreSQL 17 database, dumped and restored into the live engine', (
   it('never restores twice, and tells which state of the old database it has', async () => {
     await seedV4(LEGACY_SEED);
     const target = await newTarget();
-    expect(await readRestored(target)).toEqual({ complete: false, fingerprint: null });
+    expect(await readRestored(target)).toEqual({ complete: false, origin: null });
     const dumped = await dump();
     await restore(target, dumped);
     // Leaves a row of its own behind (the sequence check), so a second restore
@@ -153,7 +153,7 @@ describe('a PostgreSQL 17 database, dumped and restored into the live engine', (
     await expect(restore(target, dumped)).rejects.toThrow('already exists');
     const rows = await target.query<{ c: number }>(`SELECT count(*)::int AS c FROM document_updates`);
     expect(rows.rows[0].c).toBe(3);
-    expect(await readRestored(target)).toEqual({ complete: true, fingerprint: dumped.fingerprint });
+    expect(await readRestored(target)).toEqual({ complete: true, origin: { fingerprint: dumped.fingerprint, unsynced: [] } });
     await target.close();
   }, 60_000);
 

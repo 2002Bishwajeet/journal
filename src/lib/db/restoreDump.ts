@@ -1,6 +1,7 @@
 import type { PGliteInterface, Transaction } from '@electric-sql/pglite';
 
-// Written in the transaction that restores the rows: names the state of the old database they came from.
+// Written in the transaction that restores the rows: names the state of the old database they came from,
+// and the changes in it that had not synced (listUnsyncedChanges).
 const RESTORED_TABLE = 'public.restored_database';
 
 // How much SQL runs at once: Postgres parses a whole batch into memory first.
@@ -50,14 +51,20 @@ export function* splitDump(sql: Uint8Array, batchBytes = BATCH_BYTES): Generator
   if (start < sql.length) yield { statements: decoder.decode(sql.subarray(start)), end: sql.length };
 }
 
+/** The state of the old database a dump was made from. */
+export interface DumpOrigin {
+  fingerprint: string;
+  unsynced: string[];
+}
+
 /**
- * Restores a dump in one transaction, with the fingerprint of the database it came from. Into an
- * empty database only: the tables of an earlier restore make this one fail.
+ * Restores a dump in one transaction, with the fingerprint and the unsynced changes of the database it
+ * came from. Into an empty database only: the tables of an earlier restore make this one fail.
  */
 export async function restoreDump(
   database: PGliteInterface,
   sql: Uint8Array,
-  fingerprint: string,
+  { fingerprint, unsynced }: DumpOrigin,
   onProgress: (percent: number) => void = () => {},
 ): Promise<void> {
   await database.transaction(async (tx: Transaction) => {
@@ -65,20 +72,20 @@ export async function restoreDump(
       await tx.exec(statements);
       onProgress(Math.floor((end / sql.length) * 100));
     }
-    await tx.exec(`CREATE TABLE ${RESTORED_TABLE} (fingerprint TEXT NOT NULL)`);
-    await tx.query(`INSERT INTO ${RESTORED_TABLE} VALUES ($1)`, [fingerprint]);
+    await tx.exec(`CREATE TABLE ${RESTORED_TABLE} (fingerprint TEXT NOT NULL, unsynced TEXT[] NOT NULL)`);
+    await tx.query(`INSERT INTO ${RESTORED_TABLE} VALUES ($1, $2)`, [fingerprint, unsynced]);
   });
 }
 
 /**
- * Whether a database has its tables, and the fingerprint restoreDump left, if any. Tables come from a
+ * Whether a database has its tables, and what restoreDump noted of the old one, if any. Tables come from a
  * finished restore, or from the first launch with nothing to move. That a database opens proves
  * nothing: a move that was cut short can leave one that is empty.
  */
-export async function readRestored(database: PGliteInterface): Promise<{ complete: boolean; fingerprint: string | null }> {
+export async function readRestored(database: PGliteInterface): Promise<{ complete: boolean; origin: DumpOrigin | null }> {
   const { rows } = await database.query<{ complete: boolean; restored: boolean }>(
     `SELECT EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public') AS complete, to_regclass('${RESTORED_TABLE}') IS NOT NULL AS restored`,
   );
-  const stamp = rows[0].restored ? (await database.query<{ fingerprint: string }>(`SELECT fingerprint FROM ${RESTORED_TABLE}`)).rows[0] : undefined;
-  return { complete: rows[0].complete, fingerprint: stamp?.fingerprint ?? null };
+  const origin = rows[0].restored ? (await database.query<DumpOrigin>(`SELECT fingerprint, unsynced FROM ${RESTORED_TABLE}`)).rows[0] : null;
+  return { complete: rows[0].complete, origin };
 }
