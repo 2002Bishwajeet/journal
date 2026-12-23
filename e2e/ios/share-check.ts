@@ -105,8 +105,7 @@ const place = async (predicate: string) => {
   return { top: y, bottom: y + (await el.getSize()).height };
 };
 const backToList = () => tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Back to'`);
-/** Fails when the page of the note list ends above the bottom of the screen (#1699). */
-async function checkHeight() {
+async function checkPageReachesBottom() {
   const { bottom } = await place(`type == 'XCUIElementTypeButton' AND label == 'Settings'`);
   const { height } = await browser.getWindowSize();
   console.log(`the tab buttons end at ${bottom}, the screen at ${height}`);
@@ -116,7 +115,7 @@ async function checkHeight() {
 await step('height', async () => {
   await backToList();
   await browser.pause(1000);
-  await checkHeight();
+  await checkPageReachesBottom();
 });
 await step('keyboard', async () => {
   await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS '${TEXT}'`);
@@ -137,7 +136,7 @@ await step('keyboard', async () => {
   await backToList();
   await browser.pause(1000);
   await screenshot('journal-list-after-keyboard');
-  await checkHeight();
+  await checkPageReachesBottom();
 });
 
 video.kill('SIGINT');
