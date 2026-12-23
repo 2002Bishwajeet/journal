@@ -4,6 +4,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 /**
@@ -11,20 +12,22 @@ import { Label } from "@/components/ui/label";
  * (`htmlFor={id}`) and stretched over the whole row, so the row is the touch
  * target and clicking anywhere on it operates the control. Group rows in an
  * `overflow-hidden rounded-xl border bg-card` container; rows draw their own
- * dividers. A control too wide to sit beside the text wraps under it.
+ * dividers. On a phone a Button takes its own full-width line under the text
+ * (#1729); a switch or select stays beside the label. A control too wide to sit
+ * beside the text wraps under it.
  */
 export function SettingsRow({
   id,
   label,
   description,
   control,
-  stacked,
+  stacked = isValidElement(control) && control.type === Button,
 }: {
   id: string;
   label: ReactNode;
   description?: ReactNode;
   control: ReactNode;
-  /** On a phone the control takes its own full-width line under the text. */
+  /** On a phone the control takes its own full-width line under the text (default: only a Button). */
   stacked?: boolean;
 }) {
   const descId = `${id}-desc`;
@@ -51,7 +54,7 @@ export function SettingsRow({
           </p>
         )}
       </div>
-      <div className={stacked ? "relative max-md:w-full" : "relative"}>{boundControl}</div>
+      <div className={stacked ? "relative max-md:w-full max-md:*:w-full" : "relative"}>{boundControl}</div>
     </div>
   );
 }
