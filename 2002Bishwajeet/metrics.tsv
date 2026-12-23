@@ -1,4 +1,4 @@
-run	kind	issue	pr	rounds	attempts	wall_min	published	stalls	false_rejections	idle_lane_min	out_tokens	withdrawn_unchanged	attempted	review_partial
+run	kind	issue	pr	rounds	attempts	wall_min	published	stalls	false_rejections	idle_lane_min	out_tokens	withdrawn_unchanged	attempted	review_partial	ci_wait_lane_min	parked
 2026-12-21T22:18:24+01:00	pr	1526	1620	2	1	14								
 2026-12-21T22:18:24+01:00	pr	1610	1622	1	1	25								
 2026-12-21T22:18:24+01:00	pr	1525	1623	7	2	184								
@@ -34,3 +34,6 @@ run	kind	issue	pr	rounds	attempts	wall_min	published	stalls	false_rejections	idl
 2026-12-23T12:00:00+05:30	pr	1684	1692	2	1	107								
 2026-12-23T12:00:00+05:30	wave						1	0	0	215	355963	0	3	0
 2026-12-23T12:00:00+05:30	wave						0	0	0	0	100045	0	1	0
+2026-12-23T17:42:39+05:30	pr	1715	1724	1	1	18										
+2026-12-23T17:42:39+05:30	pr	1716	1725	1	1	29										
+2026-12-23T17:42:39+05:30	wave						2	0	0	2	142274	0	2	0	10	0
