@@ -115,8 +115,8 @@ async function check(name: string, keyboardUp = false): Promise<Layout> {
 const waitFor = (what: string, condition: () => boolean, timeout = 30_000) =>
   browser.waitUntil(() => browser.execute(condition), { timeout, interval: 250, timeoutMsg: `timed out waiting for ${what}` });
 
-// A note's Back names its folder ("Back to Main", #825); the list's Back is "Back to notes".
-const noteBack = 'button[aria-label^="Back to "]:not([aria-label="Back to notes"])';
+// A note's Back names its folder ("Back to Main", #825); the list's Back is "Back to Journal".
+const noteBack = 'button[aria-label^="Back to "]:not([aria-label="Back to Journal"])';
 
 async function tap(selector: string, index = 0) {
   // $$ and an index: WebdriverIO 10's $() fails when the selector matches several elements.
@@ -402,7 +402,7 @@ try {
   await waitFor('the folder options to close', () => !document.querySelector('[role="menu"]'));
 
   await tap('[aria-label="Folders"] button');
-  await browser.$('button[aria-label="Back to notes"]').waitForDisplayed({ timeout: 30_000 });
+  await browser.$('button[aria-label="Back to Journal"]').waitForDisplayed({ timeout: 30_000 });
   await check('note-list');
 
   // Tab stacks (#859): Notes (home, folder) -> Shared -> Notes rebuilds the history, so one Back
@@ -422,7 +422,7 @@ try {
   console.log(`${stackProblems.length ? '✗' : '✓'} tab-stacks${stackProblems.map((p) => `\n    ${p}`).join('')}`);
   // Back to the folder list for the steps below.
   await tap('[aria-label="Folders"] button');
-  await browser.$('button[aria-label="Back to notes"]').waitForDisplayed({ timeout: 30_000 });
+  await browser.$('button[aria-label="Back to Journal"]').waitForDisplayed({ timeout: 30_000 });
 
   // On a phone, New note is the floating button (#878).
   await tap('button[aria-label="New note"]');
@@ -541,7 +541,7 @@ try {
   await typeAndReload('Before the root', 'load-root', 'load-root');
   // The root opens the last note on a phone: back to the sidebar with the app's own back buttons.
   await tap(noteBack);
-  await tap('[aria-label="Back to notes"]');
+  await tap('[aria-label="Back to Journal"]');
   await waitFor('the sidebar', () => {
     const r = document.querySelector('[aria-label="Sidebar"]')?.getBoundingClientRect();
     return !!r && r.width > 0 && r.left >= 0 && r.right <= innerWidth + 1;
@@ -584,7 +584,7 @@ try {
   summary.push(`| edge swipe-back from a note list | | ${homeAfterSwipe ? 'back on home' : 'did not go back'} |`);
   if (!homeAfterSwipe) {
     warnings.push('The edge swipe did not go back from a note list either, so this Simulator cannot check it.');
-    await tap('[aria-label="Back to notes"]');
+    await tap('[aria-label="Back to Journal"]');
   }
   await tap('button=Settings');
   await waitFor('Settings', dialogOpen);
@@ -713,7 +713,7 @@ try {
       summary.push('| push-pop recording | push-pop.mp4 | |');
       if ((await browser.execute(() => location.pathname)) === before) {
         warnings.push('The edge swipe did not go back in Safari, so the recording shows the in-app Back only.');
-        await tap('[aria-label="Back to notes"]');
+        await tap('[aria-label="Back to Journal"]');
       }
       const recorded = await browser.execute(() => (window as unknown as { slides: string[] }).slides);
       if (JSON.stringify(recorded) !== JSON.stringify(expected)) {

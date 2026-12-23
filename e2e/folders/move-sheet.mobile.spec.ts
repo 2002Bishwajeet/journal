@@ -16,7 +16,7 @@ async function openMoveSheet(page: Page) {
   await foldersNav(page).getByRole('button', { name: 'Main', exact: true }).tap();
   await page.getByRole('button', { name: 'New note', exact: true }).tap();
   await expect(page.getByRole('textbox', { name: 'Note title' })).toBeVisible();
-  await page.getByRole('button', { name: /^Back to (?!notes$)/ }).tap();
+  await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).tap();
   // Back navigates inside the slide's view transition, a frame later.
   await expect.poll(() => new URL(page.url()).pathname.split('/').filter(Boolean).length).toBe(1);
   await expect(noteRow(page)).toHaveCount(1);
@@ -62,7 +62,7 @@ test('New folder… makes a folder and moves the note into it', async ({ browser
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(noteRow(page)).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Back to notes' }).click();
+    await page.getByRole('button', { name: 'Back to Journal' }).click();
     await foldersNav(page).getByRole('button', { name: 'Ideas', exact: true }).click();
     await expect(noteRow(page)).toHaveCount(1);
   });

@@ -10,7 +10,6 @@ import {
   ChevronDown,
   ChevronRight,
   ArrowUpDown,
-  ChevronLeft,
   Bot,
   Lock,
   Rss,
@@ -69,15 +68,14 @@ interface NoteListProps {
   className?: string;
   /** Identifies the current view (folder or tag); changing it resets the render budget. */
   viewKey?: string;
-  /** Phone and tablet: the large title (#830), Back handler and trailing slot that replace the pane's own header. */
+  /** Phone and tablet: the large title (#830), leading and trailing slots that replace the pane's own header. */
   title?: string;
   /** Desktop: the header's text instead of "Notes" (a saved search's query, #1646). */
   heading?: string;
   /** Phone and tablet: what an empty list shows instead of "No notes yet" (#830). */
   emptyState?: ReactNode;
-  onBack?: () => void;
-  /** Accessible name of the Back button (the tablet one opens the folders). */
-  backLabel?: string;
+  /** The header's leading button: Back on a phone, Show folders on a tablet. */
+  back?: ReactNode;
   trailing?: ReactNode;
   /** Phone (#1162): the sync pill, in the bar's middle above the large title. */
   barStatus?: ReactNode;
@@ -103,8 +101,7 @@ export default function NoteList({
   title,
   heading,
   emptyState,
-  onBack,
-  backLabel = "Back to notes",
+  back,
   trailing,
   barStatus,
   notice,
@@ -264,17 +261,7 @@ export default function NoteList({
           title ? largeTitleBarClass(largeTitle.collapsed) : "flex items-center h-12 px-3 border-b border-border shrink-0",
         )}
       >
-        {onBack && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={backLabel}
-            className="h-8 w-8 shrink-0 pointer-coarse:size-11"
-            onClick={onBack}
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </Button>
-        )}
+        {back}
         {title ? (
           <>
             {barStatus}

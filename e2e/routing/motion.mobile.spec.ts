@@ -75,10 +75,17 @@ async function slide(page: Page, act: () => Promise<void>) {
   );
 }
 
-const noteBack = (page: Page) => page.getByRole('button', { name: /^Back to (?!notes$)/ });
-const listBack = (page: Page) => page.getByRole('button', { name: 'Back to notes' });
+const noteBack = (page: Page) => page.getByRole('button', { name: /^Back to (?!Journal$)/ });
+const listBack = (page: Page) => page.getByRole('button', { name: 'Back to Journal' });
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Sidebar' });
 const row = (page: Page) => page.getByTestId('note-row').first();
+
+async function openSettings(page: Page) {
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
 
 /** A folder with one note in it; ends on the sidebar. */
 async function folderWithNote(page: Page) {
@@ -156,6 +163,36 @@ test('push, pop, a bottom sheet and a centred dialog run with the motion tokens'
   });
 });
 
+test('Settings pages slide in and out like screens; the system Back plays no slide', async ({ browser }) => {
+  await withMobilePage(browser, async (page) => {
+    await record(page);
+    const dialog = await openSettings(page);
+    const region = dialog.getByRole('region');
+    const overlays = () => page.evaluate(() => history.state?.usr?.overlays?.length ?? 0);
+
+    await slide(page, () => dialog.getByRole('button', { name: 'Appearance', exact: true }).click());
+    await expect(region).toHaveCount(1);
+    await slide(page, () => dialog.getByRole('button', { name: 'Back to Settings' }).click());
+    await expect(region).toHaveCount(0);
+    const slides = await runs(page, 'slide-');
+    expect(slides.map((s) => s.what)).toEqual(['slide-forward', 'slide-back']);
+    const ease = curve(await token(page, '--ease-standard'));
+    const push = await ms(page, '--duration-push');
+    for (const s of slides) {
+      expect(s.duration, s.what).toBe(push);
+      expect(curve(s.easing), s.what).toEqual(ease);
+    }
+
+    await expect.poll(overlays).toBe(1);
+    await slide(page, () => dialog.getByRole('button', { name: 'Appearance', exact: true }).click());
+    await expect.poll(overlays).toBe(2);
+    await page.goBack();
+    await expect(region).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    expect(await runs(page, 'slide-')).toHaveLength(3);
+  });
+});
+
 test('with reduced motion nothing runs longer than 160 ms, and a drag still follows the finger', async ({
   browser,
   browserName,
@@ -171,6 +208,11 @@ test('with reduced motion nothing runs longer than 160 ms, and a drag still foll
     await row(page).click();
     await noteBack(page).click();
     await expect(row(page)).toBeVisible();
+    const settings = await openSettings(page);
+    await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await settings.getByRole('button', { name: 'Back to Settings' }).click();
+    await settings.getByRole('button', { name: 'Done' }).click();
+    await expect(settings).toBeHidden();
     // No slide starts; a sheet's slide-up is zeroed by the global rule.
     const sheet = await openMoveSheet(page);
     await expect.poll(async () => (await runs(page, 'sheet-content')).length).toBeGreaterThan(0);

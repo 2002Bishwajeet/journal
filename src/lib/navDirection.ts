@@ -9,7 +9,7 @@ let finishUpdate: (() => void) | undefined;
 // A navigation during a running slide (a fast double Back) goes without one: two would stack (#857).
 let sliding = false;
 
-/** JournalLayout calls this once React has rendered a new location; the slide then animates to it. */
+/** JournalLayout (a new location) and MobileSettings (a new page) call this once React has rendered it; the slide then animates to it. */
 export function routeRendered(): void {
   finishUpdate?.();
   finishUpdate = undefined;

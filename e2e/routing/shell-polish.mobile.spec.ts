@@ -129,8 +129,8 @@ test.describe('shell evidence', () => {
       await trashTwo(page);
       await listStates(page);
 
-      await page.getByRole('button', { name: /^Back to (?!notes$)/ }).click();
-      await page.getByRole('button', { name: 'Back to notes' }).click();
+      await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).click();
+      await page.getByRole('button', { name: 'Back to Journal' }).click();
       await sidebar(page).getByRole('button', { name: /^Trash/ }).click();
       await expect(page.getByTestId('hidden-note-row').first()).toBeVisible();
       await shots(page, 'trash');
@@ -186,17 +186,17 @@ test.describe('shell evidence', () => {
         video = page.video();
         await foldersNav(page).getByRole('button', { name: 'Main', exact: true }).click();
         await page.getByRole('button', { name: 'New note', exact: true }).click();
-        await page.getByRole('button', { name: /^Back to (?!notes$)/ }).click();
-        await page.getByRole('button', { name: 'Back to notes' }).click();
+        await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).click();
+        await page.getByRole('button', { name: 'Back to Journal' }).click();
         await expect(sidebar(page)).toBeVisible();
         await page.waitForTimeout(500);
         await foldersNav(page).getByRole('button', { name: 'Main', exact: true }).click();
         await page.waitForTimeout(600);
         await rows(page).first().click();
         await page.waitForTimeout(800);
-        await page.getByRole('button', { name: /^Back to (?!notes$)/ }).click();
+        await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).click();
         await page.waitForTimeout(600);
-        await page.getByRole('button', { name: 'Back to notes' }).click();
+        await page.getByRole('button', { name: 'Back to Journal' }).click();
         await page.waitForTimeout(600);
       },
       { recordVideo: { dir: test.info().outputPath('raw-video'), size: PHONE } },

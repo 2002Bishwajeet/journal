@@ -15,7 +15,7 @@ test('opening a folder on a phone renders each row once and a warm open never fl
       const folder = foldersNav(page).getByRole('button', { name, exact: true });
       await expect(folder).toBeVisible();
       const sample = await measureSwitch(page, cdp, name, () => folder.tap());
-      await page.getByRole('button', { name: 'Back to notes' }).tap();
+      await page.getByRole('button', { name: 'Back to Journal' }).tap();
       return sample;
     }, 'folder-switch-mobile.json');
   });
