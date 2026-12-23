@@ -1,5 +1,0 @@
-ts	phase	decision	why	evidence	result
-2026-12-23T10:25:25Z	implement	SettingsRow detects a Button by element type; stacked prop kept	no call-site changes on the other pages; the Private notes row still needs stacked for its text control	src/components/settings/SettingsRow.tsx	unit test passes
-2026-12-23T10:25:25Z	implement	Renew row shows only while read access is on	when it is off the switch itself starts a new 30 days	src/components/settings/sections/AgentAccessSection.tsx	unit test passes
-2026-12-23T10:25:25Z	implement	A folder or note name too long to sit beside its select wraps it to the next line on a phone	the 160 px select leaves under half the card at 390 px	e2e/settings/agent-access-layout.spec.ts	CI runs the spec
-2026-12-23T10:25:25Z	implement	Browser agent group sits after Sharing; the connector drive row counts as a one-time notice	the issue does not place them	src/components/settings/sections/AgentAccessSection.tsx	verify.sh, lint and build pass
