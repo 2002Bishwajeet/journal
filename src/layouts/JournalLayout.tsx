@@ -633,7 +633,6 @@ export default function JournalLayout() {
       {/* Native app: a voice note cut off by a crash or kill is offered again (#1250). */}
       <VoiceDraftOffer />
 
-      {/* iOS app: the notes snapshot and action queue for widgets and intents (#1097). */}
       <NativeBridge />
 
       {/* Desktop app: the plain database an older build left couldn't sync its changes (#1362). */}
