@@ -617,11 +617,10 @@ async function initDatabase(): Promise<PGliteInterface> {
   const leftover = encryptionOff() ? await leaveEncryptedStore() : null;
   if (leftover) return leftover;
   const db = encrypted ? await openDesktopDatabase() : await openDatabase(null);
-  if (openedDatabase?.engine === 'pg19' && openedDatabase.encrypted === encrypted) {
+  if (isOpened({ engine: 'pg19', encrypted })) {
     // Leave the stamp alone for a skipped migration: the legacy data is still
     // there, waiting, and must not look like it was migrated.
     if (!encrypted && !legacyMigrationSkipped()) setStoredPGliteVersion(PGLITE_VERSION);
-    // Off the boot path, failures logged.
     if (!movedAtLaunch) deleteRetiredDatabases().catch((err) => console.warn('[DB] Could not delete an old database:', err));
   }
   return db;
