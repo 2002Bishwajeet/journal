@@ -86,6 +86,7 @@ export function retiredState(database: LocalDatabase): string | null {
 }
 
 export function setRetiredState(database: LocalDatabase, state: string | null): void {
+  if (state === retiredState(database)) return;
   const states = readJson<Record<string, string>>(RETIRED_KEY) ?? {};
   const [name] = indexedDbNames(database);
   if (state === null) delete states[name];

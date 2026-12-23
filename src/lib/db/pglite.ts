@@ -51,8 +51,8 @@ let leftoverSession = false;
 
 // The database this page has open.
 let openedDatabase: LocalDatabase | null = null;
-// Set when this page moved an old database, which then stays until a later launch.
-let movedOnThisPage = false;
+// Set when an old database was moved while this page opened: it then stays until a later launch.
+let movedAtLaunch = false;
 // Fails whatever waits for the current worker, when the page stops that worker.
 let failWorker: (error: Error) => void = () => {};
 let pageStopped = false;
@@ -407,7 +407,7 @@ async function moveDatabase(old: LocalDatabase, target: LocalDatabase, key: Cryp
     const db = await openWorkerDatabase(target, key);
     noteMoved(old, fingerprint);
     noteMoveEnded();
-    movedOnThisPage = true;
+    movedAtLaunch = true;
     console.log('[DB] The database is moved');
     return db;
   } catch (err) {
@@ -508,6 +508,7 @@ async function openDatabase(key: CryptoKey | null): Promise<PGliteInterface> {
   const db = await navigator.locks.request(MOVE_LOCK, { ifAvailable: true }, (lock) => (lock ? open() : null));
   if (db) return db;
   // Another tab is moving it.
+  movedAtLaunch = true;
   reportDatabaseUpdate(0);
   return navigator.locks.request(MOVE_LOCK, open).finally(() => reportDatabaseUpdate(null));
 }
@@ -615,7 +616,7 @@ async function initDatabase(): Promise<PGliteInterface> {
     // there, waiting, and must not look like it was migrated.
     if (!encrypted && !legacyMigrationSkipped()) setStoredPGliteVersion(PGLITE_VERSION);
     // Off the boot path, failures logged.
-    if (!movedOnThisPage) deleteRetiredDatabases().catch((err) => console.warn('[DB] Could not delete an old database:', err));
+    if (!movedAtLaunch) deleteRetiredDatabases().catch((err) => console.warn('[DB] Could not delete an old database:', err));
   }
   return db;
 }
