@@ -185,13 +185,12 @@ describe('useNativeBridge', () => {
         await advance(SNAPSHOT_DEBOUNCE_MS);
         mocks.rows = [row(3), row(1), row(2)];
         await render();
+        // No timer is advanced from here: a hidden page's timers can be throttled (#1691).
         await act(async () => setVisibility('hidden'));
-        await advance(0);
         expect(snapshots()).toHaveLength(2);
         // The editor saves its last keystrokes on the way out too.
         mocks.rows = [row(4), row(3), row(1), row(2)];
         await render();
-        await advance(0);
         expect(snapshots().at(-1)!.recent[0].id).toBe('note-4');
     });
 
