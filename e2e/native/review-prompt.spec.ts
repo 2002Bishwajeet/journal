@@ -44,7 +44,7 @@ async function writeNote(page: Page, title: string, body: string): Promise<void>
     const before = page.url();
     await page.getByRole('button', { name: /^New( note)?$/ }).click();
     await page.waitForURL((url) => url.href !== before);
-    await expect(activeTitleInput(page)).toHaveValue('Untitled');
+    await expect(activeTitleInput(page)).toHaveValue('');
     await activeTitleInput(page).fill(title);
     await typeInEditor(page, body);
 }

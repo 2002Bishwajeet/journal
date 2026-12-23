@@ -17,7 +17,7 @@ for (const width of [390, 375]) {
       const before = page.url();
       await page.getByRole('button', { name: 'New note', exact: true }).click();
       await page.waitForURL((url) => url.href !== before);
-      await expect(activeTitleInput(page)).toHaveValue('Untitled');
+      await expect(activeTitleInput(page)).toHaveValue('');
       await activeTitleInput(page).fill(`Toolbar ${Date.now()}`);
       await typeInEditor(page, 'Text above the image.');
       await activeEditor(page).evaluate((el) => {

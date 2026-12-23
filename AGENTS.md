@@ -612,9 +612,9 @@ Enforced minimums for all UI components. Do not go below these:
 
 - **Font size**: `text-xs` minimum. No arbitrary `text-[9px]` or `text-[10px]`.
 - **Disabled opacity**: `disabled:opacity-50` minimum. Do not use `disabled:opacity-30`.
-- **Muted text opacity**: `text-muted-foreground/70` minimum when using opacity modifiers. Avoid `/50` or lower on text.
+- **Muted text opacity**: text uses `text-muted-foreground` with no opacity modifier, so it keeps 4.5:1 (#1700, `src/__tests__/mutedText.test.ts`). Icons and separators may use one.
 - **Animation timing**: fast = `duration-100`, normal = `duration-200`, slow = `duration-300`. Avoid non-scale values like `duration-[75ms]`, `duration-[120ms]`, `duration-[150ms]`.
-- **Reduced motion**: global rule in `src/index.css` zeroes all CSS transitions/animations under `prefers-reduced-motion: reduce`. JS-driven animations should additionally check `useReducedMotion()`.
+- **Reduced motion**: global rule in `src/index.css` zeroes all CSS transitions/animations under `prefers-reduced-motion: reduce`, except loading spinners (`animate-spin`). JS-driven animations should additionally check `useReducedMotion()`.
 - **Motion tokens** (#857): phone surfaces and dialogs take their curve and duration from one set of tokens, never a literal: CSS custom properties in `src/index.css` `:root` (`--ease-standard`, `--ease-exit`, `--duration-push`, `--duration-sheet`, `--duration-sheet-exit`, `--duration-fade`, `--duration-press`; in Tailwind `duration-(--duration-sheet) ease-(--ease-standard)`) and `src/lib/motion.ts` for framer-motion (`transitions.push`, `.sheet`, `.sheetExit`, `.fade`, `.press`). `src/__tests__/motion.test.ts` keeps the two equal.
 
   | What moves | Motion | Curve | Duration |

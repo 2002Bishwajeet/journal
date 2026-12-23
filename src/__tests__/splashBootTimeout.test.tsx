@@ -12,6 +12,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('SplashScreen', () => {
+  it('shows only the logo, the progress bar and a quip on the launch screen', async () => {
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(SplashScreen)));
+
+    expect(host.querySelector('img[alt="Journal Logo"]')).not.toBeNull();
+    expect(host.querySelector('[role="progressbar"]')).not.toBeNull();
+    const quip = host.querySelector('p')!.textContent;
+    expect(quip).not.toBe('');
+    expect(host.textContent).toBe(quip);
+    expect(host.querySelector('.animate-bounce')).toBeNull();
+
+    await act(async () => root.unmount());
+  });
+});
+
 describe('SplashScreen boot timeout', () => {
   it('replaces the splash with an error and a working Reload button once boot passes 20 s', async () => {
     vi.useFakeTimers();

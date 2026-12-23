@@ -10,7 +10,7 @@
   --beige: #F2F0E9;       /* --secondary, --muted */
   --hover: #F7F5F0;       /* --accent */
   --line: #E6E4DD;        /* --border */
-  --stone: #8A8780;       /* --muted-foreground */
+  --stone: #8A8780;       /* --muted-foreground (dark) */
 
   /* Dark */
   --night: #1C1B1A;       /* .dark --background */

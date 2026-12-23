@@ -22,6 +22,24 @@ import { TableRowMenu } from "./table/TableRowMenu";
 import { TagInput } from "./TagInput";
 import { NoteCover } from "./NoteCover";
 
+/** "Untitled" is a new note's stored title, not one the user typed: the field shows it as its placeholder (#1700). */
+const fieldTitle = (title: string) => (title === "Untitled" ? "" : title);
+
+/** The text waits 300 ms, so a note that opens at once does not flash it (#1700). */
+function LoadingNote() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    // `data-note-loading`: resumeRestore.ts waits for the note itself
+    <div data-note-loading className="flex items-center justify-center h-full text-muted-foreground">
+      {slow && "Loading document…"}
+    </div>
+  );
+}
+
 interface TipTapEditorProps {
   noteId: string;
   metadata: DocumentMetadata;
@@ -44,7 +62,7 @@ export default function TipTapEditor({
   onTitleInView,
 }: TipTapEditorProps) {
   const { editor, isLoading, readOnly } = useEditorContext();
-  const [title, setTitle] = useState(metadata.title);
+  const [title, setTitle] = useState(fieldTitle(metadata.title));
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
 
   // The field exists once the note has loaded. Take the mark on every layout, so a note made
@@ -76,7 +94,7 @@ export default function TipTapEditor({
   const [prevMetadataTitle, setPrevMetadataTitle] = useState(metadata.title);
   if (metadata.title !== prevMetadataTitle) {
     setPrevMetadataTitle(metadata.title);
-    if (!titleFocused) setTitle(metadata.title);
+    if (!titleFocused) setTitle(fieldTitle(metadata.title));
   }
 
   const [wordCount, setWordCount] = useState({ words: 0, characters: 0 });
@@ -130,14 +148,7 @@ export default function TipTapEditor({
     );
   };
 
-  if (isLoading) {
-    return (
-      // `data-note-loading`: resumeRestore.ts waits for the note itself
-      <div data-note-loading className="flex items-center justify-center h-full">
-        <div className="animate-pulse text-gray-400">Loading document...</div>
-      </div>
-    );
-  }
+  if (isLoading) return <LoadingNote />;
 
   return (
     // `data-print-note`: what Export to PDF prints (lib/importexport/printNote)
@@ -163,7 +174,7 @@ export default function TipTapEditor({
             readOnly={readOnly}
             placeholder="Untitled"
             aria-label="Note title"
-            className="block w-full max-h-[3lh] resize-none overflow-y-auto [field-sizing:content] text-3xl font-bold bg-transparent border-none outline-none placeholder:text-gray-400 dark:text-white print:hidden"
+            className="block w-full max-h-[3lh] resize-none overflow-y-auto [field-sizing:content] text-3xl font-bold bg-transparent border-none outline-none placeholder:text-muted-foreground dark:text-white print:hidden"
           />
           {/* A textarea would print cut to its rows */}
           <h1 className="hidden text-3xl font-bold print:block">{title || "Untitled"}</h1>

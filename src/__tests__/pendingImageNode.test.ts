@@ -73,6 +73,14 @@ describe('ImageNodeView pending image', () => {
         expect(el.textContent).toContain('Uploading');
     });
 
+    it('rounds the shade over an uploading photo like the photo, and the box for another device\'s upload (#1700)', async () => {
+        await render('blob:restored', 'uploading');
+        // .prose img and rounded-lg both take --radius
+        expect(el.querySelector('[data-testid="pending-image-label"]')!.parentElement!.classList).toContain('rounded-lg');
+        await render(undefined, 'remote');
+        expect(el.querySelector('.bg-muted')!.classList).toContain('rounded-lg');
+    });
+
     it('says it is waiting for a connection when offline', async () => {
         await render('blob:restored', 'offline');
         expect(el.textContent).toContain('Waiting for connection');

@@ -49,7 +49,7 @@ Keep clear space around the mark of at least a quarter of its height. Don't reco
 | Ink | `#2C2B29` | `--foreground`, `--primary` |
 | Beige | `#F2F0E9` | `--secondary`, `--muted` |
 | Line | `#E6E4DD` | `--border` |
-| Stone | `#8A8780` | `--muted-foreground` |
+| Stone | `#8A8780` | `--muted-foreground` (dark) |
 | Night | `#1C1B1A` | `.dark --background` |
 | Card | `#242321` | `.dark --card` |
 | Mist | `#E6E4DD` | `.dark --foreground` |

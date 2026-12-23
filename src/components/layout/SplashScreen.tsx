@@ -204,7 +204,7 @@ export function BootErrorScreen() {
         <p className="max-w-xs text-xs text-muted-foreground">
           Your notes are safe on this device. Reconnect and try again to finish opening them.
         </p>
-        <p className="max-w-xs break-words font-mono text-xs text-muted-foreground/70">{error.message}</p>
+        <p className="max-w-xs break-words font-mono text-xs text-muted-foreground">{error.message}</p>
       </div>
       <Button onClick={handleRetry} disabled={busy} size="sm">
         {busy ? 'Retrying…' : 'Retry'}
@@ -219,7 +219,7 @@ export function BootErrorScreen() {
           <Button onClick={handleSkipLegacy} disabled={busy} size="sm" variant="ghost">
             Open without my old notes
           </Button>
-          <p className="max-w-xs text-xs text-muted-foreground/70">
+          <p className="max-w-xs text-xs text-muted-foreground">
             Starts an empty journal. Your old notes stay on this device untouched, but this app
             won't show them until a future update can move them across.
           </p>
@@ -280,7 +280,8 @@ export function SplashScreen({ className }: SplashScreenProps) {
         className
       )}
     >
-      <div className="relative flex flex-col items-center">
+      {/* pb-11 keeps the column 240 px high, which puts the logo where the launch images have it (scripts/generate-splash.mjs). */}
+      <div className="relative flex flex-col items-center pb-11">
         {/* No entry animation: the logo is already here in the iOS launch image and
             index.html's static first frame, so it must not vanish and zoom back in. */}
         <div className="relative w-32 h-32 mb-8">
@@ -291,19 +292,6 @@ export function SplashScreen({ className }: SplashScreenProps) {
             className="w-full h-full object-contain drop-shadow-sm animate-pulse-slow"
           />
         </div>
-        
-        {/* Loading text with animated dots */}
-        {/* fill-mode-backwards (not opacity-0 + forwards) hides it only during
-            the entry delay — the old combo animated opacity 0 → 0, so this row
-            was never visible at all. */}
-        <div className="flex items-center space-x-1 text-muted-foreground animate-in slide-in-from-bottom-4 duration-700 delay-200 fade-in fill-mode-backwards">
-          <span className="text-sm font-medium tracking-widest uppercase">Loading</span>
-          <span className="flex space-x-1 ml-1">
-            <span className="w-1 h-1 bg-muted-foreground rounded-full animate-bounce [animation-delay:-0.3s]"></span>
-            <span className="w-1 h-1 bg-muted-foreground rounded-full animate-bounce [animation-delay:-0.15s]"></span>
-            <span className="w-1 h-1 bg-muted-foreground rounded-full animate-bounce"></span>
-          </span>
-        </div>
 
         {/* Linear boot progress */}
         <div
@@ -312,7 +300,7 @@ export function SplashScreen({ className }: SplashScreenProps) {
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={progress}
-          className="mt-6 h-1 w-48 overflow-hidden rounded-full bg-muted"
+          className="h-1 w-48 overflow-hidden rounded-full bg-muted"
         >
           <div
             className="h-full rounded-full bg-foreground/70 transition-[width] duration-500 ease-out"

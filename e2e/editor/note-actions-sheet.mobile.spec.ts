@@ -49,7 +49,7 @@ test('More opens an action sheet; Move to folder follows the note and Back names
     await createFolder(page, 'Trips');
     await newNoteIn(page, 'Notes lab');
 
-    // New: the caret is in the title, with its "Untitled" selected.
+    // New: the caret is in the empty title.
     await expect
       .poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label')))
       .toBe('Note title');

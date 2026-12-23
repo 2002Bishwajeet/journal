@@ -361,7 +361,7 @@ export default function NoteList({
                     <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                       {group.label}
                     </span>
-                    <span className="ml-2 text-xs text-muted-foreground/70 opacity-0 pointer-coarse:opacity-100 group-hover/header:opacity-100 transition-opacity">
+                    <span className="ml-2 text-xs text-muted-foreground opacity-0 pointer-coarse:opacity-100 group-hover/header:opacity-100 transition-opacity">
                       {group.notes.length}
                     </span>
                   </button>
@@ -568,7 +568,7 @@ const NoteItem = memo(function NoteItem({
               )}
             </div>
             <p className="text-xs text-muted-foreground truncate mt-0.5 w-full pointer-coarse:col-start-2 pointer-coarse:row-start-2 pointer-coarse:text-[13px] pointer-coarse:leading-[18px]">
-              {note.locked ? "Locked" : note.preview || "No content"}
+              {note.locked ? "Locked" : note.preview || "No text"}
             </p>
             {(note.metadata.tags ?? []).length > 0 && (
               <div className="flex items-center gap-1 mt-1 overflow-hidden pointer-coarse:col-span-2 pointer-coarse:row-start-3 pointer-coarse:mt-1.5">
@@ -586,13 +586,13 @@ const NoteItem = memo(function NoteItem({
                   </span>
                 ))}
                 {(note.metadata.tags ?? []).length > 3 && (
-                  <span className="text-xs text-muted-foreground/70">
+                  <span className="text-xs text-muted-foreground">
                     +{(note.metadata.tags ?? []).length - 3}
                   </span>
                 )}
               </div>
             )}
-            <span className="text-xs text-muted-foreground/70 mt-1 tabular-nums truncate pointer-coarse:col-start-1 pointer-coarse:row-start-2 pointer-coarse:mt-0.5 pointer-coarse:text-[13px] pointer-coarse:leading-[18px] pointer-coarse:font-medium pointer-coarse:text-foreground/70">
+            <span className="text-xs text-muted-foreground mt-1 tabular-nums truncate pointer-coarse:col-start-1 pointer-coarse:row-start-2 pointer-coarse:mt-0.5 pointer-coarse:text-[13px] pointer-coarse:leading-[18px] pointer-coarse:font-medium pointer-coarse:text-foreground/70">
               {formatRelativeTime(note.metadata.timestamps.modified)}
               {sharingLabel && (
                 <>

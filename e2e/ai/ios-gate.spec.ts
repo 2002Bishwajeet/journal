@@ -68,7 +68,7 @@ for (const c of CASES) {
       // No AI commands in the slash menu.
       if (!phone) await app.getByRole('button', { name: 'Close folders' }).click();
       await app.getByRole('button', { name: /^New( note)?$/ }).click();
-      await expect(activeTitleInput(app)).toHaveValue('Untitled');
+      await expect(activeTitleInput(app)).toHaveValue('');
       await activeEditor(app).click();
       await app.keyboard.type('/');
       await expect(app.getByRole('button', { name: /^Heading 1 / })).toBeVisible();

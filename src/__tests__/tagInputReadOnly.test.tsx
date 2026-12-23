@@ -44,4 +44,10 @@ describe("TagInput", () => {
     expect(container.querySelector("input")).not.toBeNull();
     expect(container.querySelectorAll("button")).toHaveLength(1);
   });
+
+  it("names the tag that each remove button removes (#1700)", async () => {
+    await render(["travel", "summer"], false);
+    const names = [...container.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    expect(names).toEqual(["Remove tag travel", "Remove tag summer"]);
+  });
 });

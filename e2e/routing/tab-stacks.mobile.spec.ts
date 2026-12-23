@@ -23,7 +23,7 @@ async function folderWithNote(page: Page) {
   const folder = pathOf(page);
   await page.getByRole('button', { name: 'New note', exact: true }).click();
   await expect.poll(() => pathOf(page)).not.toBe(folder);
-  await expect(activeTitleInput(page)).toHaveValue('Untitled');
+  await expect(activeTitleInput(page)).toHaveValue('');
   await activeTitleInput(page).fill(`Stack ${Date.now()}`);
   await typeInEditor(page, 'Body.');
   return { folder, note: pathOf(page) };

@@ -217,7 +217,7 @@ export function FindReplaceBar() {
               aria-label="Find in note"
               autoComplete="off"
               spellCheck={false}
-              className="flex-1 min-w-0 h-7 pointer-coarse:h-11 px-2 max-sm:pr-20 text-base md:text-sm bg-muted/50 border border-border rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring placeholder:text-muted-foreground/60"
+              className="flex-1 min-w-0 h-7 pointer-coarse:h-11 px-2 max-sm:pr-20 text-base md:text-sm bg-muted/50 border border-border rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring placeholder:text-muted-foreground"
             />
 
             {/* Match count */}
@@ -274,7 +274,7 @@ export function FindReplaceBar() {
                 aria-label="Replace"
                 autoComplete="off"
                 spellCheck={false}
-                className="flex-1 min-w-0 h-7 pointer-coarse:h-11 px-2 text-base md:text-sm bg-muted/50 border border-border rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring placeholder:text-muted-foreground/60"
+                className="flex-1 min-w-0 h-7 pointer-coarse:h-11 px-2 text-base md:text-sm bg-muted/50 border border-border rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring placeholder:text-muted-foreground"
               />
 
               <button

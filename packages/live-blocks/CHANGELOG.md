@@ -2,6 +2,10 @@
 
 One line per release. The page a block runs in and the bridge to its host (the srcdoc, the CSP, `sandbox="allow-scripts"`, the bridge `token` and its message shapes) are versioned with the package: a change that would break a block rendered by an older runtime is a major version.
 
+## Unreleased
+
+- The light theme's default `--muted-foreground` is darker (`#6B6862`), so muted text has a contrast of at least 4.5:1 (#1700).
+
 ## 0.2.1
 
 - A block that sets its own `:root` `color-scheme` no longer gets a white frame in WebKit: the frame's colour scheme is always the host's (#1527).
