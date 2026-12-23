@@ -172,6 +172,12 @@ describe('ResponsiveSheet', () => {
 });
 
 describe('followKeyboardBottom', () => {
+    const stubClientHeight = (value: number) =>
+        Object.defineProperty(document.documentElement, 'clientHeight', { value, configurable: true });
+    afterEach(() => {
+        delete (document.documentElement as { clientHeight?: number }).clientHeight;
+    });
+
     function stubViewport(vv: { height: number; offsetTop: number; scale: number }) {
         const listeners = new Set<() => void>();
         const viewport = {
@@ -209,6 +215,7 @@ describe('followKeyboardBottom', () => {
         // iOS Safari after scrolling to a field low on the page (#823): innerHeight 436, not 659.
         stubViewport({ height: 436, offsetTop: 223, scale: 1 });
         vi.stubGlobal('innerHeight', 436);
+        stubClientHeight(659);
         const el = document.createElement('div');
         followKeyboardBottom(el);
         expect(el.style.getPropertyValue('--sheet-bottom')).toBe('0px');
@@ -233,15 +240,25 @@ describe('followKeyboardBottom', () => {
         expect(el.style.getPropertyValue('--sheet-bottom')).toBe('223px');
     });
 
+    it('sits on the keyboard when innerHeight grows back with no event', () => {
+        // The last event comes while innerHeight is still shrunk, though the page scroll is already undone (#1665).
+        stubViewport({ height: 436, offsetTop: 0, scale: 1 });
+        vi.stubGlobal('innerHeight', 436);
+        stubClientHeight(659);
+        const el = document.createElement('div');
+        followKeyboardBottom(el);
+        expect(el.style.getPropertyValue('--sheet-bottom')).toBe('223px');
+        expect(el.style.getPropertyValue('--sheet-h')).toBe('436px');
+    });
+
     it('sits on the keyboard in the iOS app, where innerHeight shrinks by the page scroll', () => {
         // WKWebView on an iPhone 15: clientHeight 852, scrolled 118px, innerHeight 852 - 118.
         stubViewport({ height: 456, offsetTop: 118, scale: 1 });
         vi.stubGlobal('innerHeight', 734);
-        Object.defineProperty(document.documentElement, 'clientHeight', { value: 852, configurable: true });
+        stubClientHeight(852);
         const el = document.createElement('div');
         followKeyboardBottom(el);
         expect(el.style.getPropertyValue('--sheet-bottom')).toBe('278px');
-        delete (document.documentElement as { clientHeight?: number }).clientHeight;
     });
 
     it('ignores a pinch zoom', () => {
