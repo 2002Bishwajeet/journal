@@ -9,7 +9,7 @@ test('picking a body match in Search opens the note with Find on the word', asyn
     await page.getByRole('complementary', { name: 'Sidebar' }).getByText('Main', { exact: true }).click();
     await page.getByRole('button', { name: 'New note', exact: true }).click();
     const title = activeTitleInput(page);
-    await expect(title).toHaveValue('Untitled');
+    await expect(title).toHaveValue('');
     await title.fill('Long note');
     await typeInEditor(page, 'start');
     await pasteHtml(

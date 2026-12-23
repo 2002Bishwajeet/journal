@@ -33,7 +33,7 @@ export function ToggleNodeView({ node, updateAttributes }: NodeViewProps) {
           value={node.attrs.summary as string}
           onChange={(e) => editable && updateAttributes({ summary: e.target.value })}
           readOnly={!editable}
-          className="min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:text-muted-foreground/70"
+          className="min-w-0 flex-1 bg-transparent font-medium outline-none placeholder:text-muted-foreground"
         />
       </div>
       <NodeViewContent hidden={!open} className="pl-6" />

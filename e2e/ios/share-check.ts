@@ -84,7 +84,7 @@ await step('journal', async () => {
     timeoutMsg: 'the text and the photo are not two notes',
   });
   await screenshot('journal-three-notes');
-  await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note No content'`);
+  await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS 'Shared Note No text'`);
   await browser.pause(3000);
   await screenshot('journal-photo-note');
 });

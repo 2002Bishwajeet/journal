@@ -63,7 +63,8 @@ async function tapLockWidget(kind: string, nth: number) {
   await touch(at.x + size.width / 2, at.y + size.height / 2);
 }
 const showsNote = (title: string) => find(`label == 'Note title' AND value == "${title}"`, 60_000);
-const showsNewNote = () => showsNote('Untitled');
+// An empty title field (#1700): its value is nothing, or its placeholder.
+const showsNewNote = () => find(`label == 'Note title' AND (value == nil OR value == '' OR value == 'Untitled')`, 60_000);
 
 // Icons that jiggle never come to rest, which XCTest waits for.
 await browser.updateSettings({ waitForIdleTimeout: 0, animationCoolOffTimeout: 0 });

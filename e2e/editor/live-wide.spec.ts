@@ -105,7 +105,7 @@ test('editor: a wide html block spans the pane and keeps wide in its markdown', 
       // note remounts in the router outlet with a new frame. Wait for that remount, then for
       // the new frame to have loaded its count, before measuring.
       await expect(closeTab).toBeHidden();
-      await expect(app.getByText('Loading document...')).toHaveCount(0);
+      await expect(app.locator('[data-note-loading]')).toHaveCount(0);
     }
     await expect(htmlFrame(block).locator('#out')).toHaveText(/^count: \d+$/);
     // The layout settles over a few frames (the sidebar's transition); measure until it has.
@@ -117,7 +117,7 @@ test('editor: a wide html block spans the pane and keeps wide in its markdown', 
   // A count the block saves is in the note, and gives the block its id. Same wait as
   // e2e/editor/live-html-storage.spec.ts: wait for the save to reach PGlite.
   await app.setViewportSize(VIEWPORTS[1280]);
-  await expect(app.getByText('Loading document...')).toHaveCount(0);
+  await expect(app.locator('[data-note-loading]')).toHaveCount(0);
   await htmlFrame(block).getByRole('button', { name: 'Add one' }).click();
   await expect(htmlFrame(block).locator('#out')).toHaveText('count: 1');
   await waitForNoteSaved(app);

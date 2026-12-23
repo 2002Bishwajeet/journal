@@ -30,11 +30,11 @@ export async function createNote(page: Page, { title, body }: { title: string; b
     const before = page.url();
     await page.getByRole('button', { name: /^New( note)?$/ }).click();
     // Desktop keeps earlier tabs mounted (hidden), so wait for the new note's URL,
-    // then for the active title to read the new note's default "Untitled" — the
+    // then for the active title to be the new note's empty field (#1700) — the
     // assertion re-queries on every retry, riding out the tab transition.
     await page.waitForURL((url) => url.href !== before);
     const input = activeTitleInput(page);
-    await expect(input).toHaveValue('Untitled');
+    await expect(input).toHaveValue('');
     await input.fill(title);
     // A freshly created note is still settling right after the title fill (its
     // editor briefly loses keystrokes, and the note list has no row for it yet, so

@@ -26,7 +26,7 @@ t tagInputReadOnly.test.tsx 'names the tag'
 grep -q 'Remove tag' e2e/editor/mobile-touch-targets.spec.ts
 
 # With reduced motion on, loading spinners keep turning; other motion stays off.
-t reducedMotion.test.ts 'spinners'
+t reducedMotion.test.ts 'reduced motion'
 
 # A photo that is uploading has rounded corners all over, and a note with only a photo says "No text" in the list, not
 # "No content".

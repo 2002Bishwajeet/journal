@@ -32,7 +32,7 @@ async function newNote(page: Page) {
   const before = page.url();
   await page.getByRole('button', { name: 'New note', exact: true }).click();
   await page.waitForURL((url) => url.href !== before);
-  await expect(activeTitleInput(page)).toHaveValue('Untitled');
+  await expect(activeTitleInput(page)).toHaveValue('');
   await activeTitleInput(page).fill(`Gallery touch ${Date.now()}`);
 }
 

@@ -164,16 +164,16 @@ function SearchResultItem({
           )}
         </div>
 
-        {meta && <p className="text-xs opacity-70 truncate mb-0.5">{meta}</p>}
+        {meta && <p className="text-xs truncate mb-0.5">{meta}</p>}
 
         {/* Show highlighted content if available, otherwise the first 100 chars; nothing for an empty note */}
         {contentHighlight ? (
           <HighlightedText
             text={contentHighlight}
-            className="text-xs opacity-80 line-clamp-2"
+            className="text-xs line-clamp-2"
           />
         ) : plainText ? (
-          <p className="text-xs opacity-60 pointer-coarse:opacity-100 pointer-coarse:text-[13px] truncate">
+          <p className="text-xs pointer-coarse:text-[13px] truncate">
             {plainText.slice(0, 100)}
           </p>
         ) : null}
@@ -554,7 +554,7 @@ export default function SearchModal({
                   {saveLabel}
                 </button>
               )}
-              <span className="opacity-70">
+              <span>
                 {entries.filter((e) => e.kind === 'note').length} results
               </span>
             </div>

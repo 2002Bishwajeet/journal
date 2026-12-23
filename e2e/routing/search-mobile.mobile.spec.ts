@@ -17,7 +17,7 @@ test('search fills the screen, has a tall Cancel button, and opens a result', as
     await page.getByRole('complementary', { name: 'Sidebar' }).getByText('Main', { exact: true }).click();
     await page.getByRole('button', { name: 'New note', exact: true }).click();
     const title = activeTitleInput(page);
-    await expect(title).toHaveValue('Untitled');
+    await expect(title).toHaveValue('');
     await title.fill('Zebra crossing');
     await typeInEditor(page, 'Stripes on the road');
     await waitForNoteSaved(page);

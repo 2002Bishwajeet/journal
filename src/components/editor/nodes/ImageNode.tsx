@@ -118,7 +118,7 @@ function PendingImage({
 
   if (state === "remote") {
     return (
-      <div className="flex h-32 w-64 max-w-full items-center justify-center rounded-sm bg-muted text-xs text-muted-foreground">
+      <div className="flex h-32 w-64 max-w-full items-center justify-center rounded-lg bg-muted text-xs text-muted-foreground">
         Uploading from another device…
       </div>
     );
@@ -145,7 +145,7 @@ function PendingImage({
         contentEditable={false}
         // Clicking Retry/Remove must not move the selection onto the image.
         onMouseDown={(e) => e.preventDefault()}
-        className="absolute inset-0 flex items-center justify-center bg-black/20 p-1"
+        className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/20 p-1"
       >
         {/* max-w-full + truncate: a narrow gallery image keeps the pill inside it */}
         <span

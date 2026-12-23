@@ -67,7 +67,7 @@ test('editor footnotes: insert, renumber, jump and delete', async ({ reusedApp: 
   await screenshotInBothThemes(app, (theme) => `footnotes-editor-${theme}-1280.png`);
   // The layout swaps at this width and the note remounts.
   await app.setViewportSize(VIEWPORTS.mobile);
-  await expect(app.getByText('Loading document...')).toBeHidden();
+  await expect(app.locator('[data-note-loading]')).toHaveCount(0);
   await expect(notes(activeEditor(app)).nth(1)).toBeInViewport();
   await screenshotInBothThemes(app, (theme) => `footnotes-editor-${theme}-390.png`);
   await app.setViewportSize(VIEWPORTS.desktop);

@@ -37,7 +37,7 @@ test('on home, controls are touch friendly, chrome is not selectable and the pag
 async function newNote(page: Page, title: string, body: string) {
   await page.getByRole('button', { name: 'New note', exact: true }).click();
   const input = activeTitleInput(page);
-  await expect(input).toHaveValue('Untitled');
+  await expect(input).toHaveValue('');
   await input.fill(title);
   await typeInEditor(page, body);
 }
