@@ -73,6 +73,7 @@ async function render(notes: NoteListEntry[], viewKey = 'F1') {
                 onSelectNote: () => {},
                 onCreateNote: () => {},
                 onDeleteNote: () => {},
+                onSwipeTrash: () => {},
                 onShareNote: () => {},
             }),
         );

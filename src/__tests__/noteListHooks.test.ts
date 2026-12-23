@@ -11,14 +11,16 @@ import { createRoot } from 'react-dom/client';
 
 const mocks = vi.hoisted(() => ({
     navigate: vi.fn(),
+    toast: vi.fn(),
     toastError: vi.fn(),
     trashNote: vi.fn<(id: string) => Promise<void>>(async () => {}),
+    restoreNote: vi.fn<(id: string) => Promise<void>>(async () => {}),
     createNote: vi.fn(async (p: { folderId?: string; tags?: string[] }) => ({ docId: 'new', folderId: p.folderId ?? '' })),
     moveNote: vi.fn<(docId: string, folderId: string) => Promise<boolean>>(async () => true),
     lists: {} as Record<string, unknown[]>,
 }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
-vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
+vi.mock('sonner', () => ({ toast: Object.assign(mocks.toast, { error: mocks.toastError }) }));
 vi.mock('@/hooks/useMoveNote', () => ({ useMoveNote: () => mocks.moveNote }));
 vi.mock('@/hooks/useFolders', () => ({
     resolveNoteFolderId: (folderId: string | undefined, folders: ReadonlyArray<{ id: string }>) =>
@@ -40,7 +42,7 @@ vi.mock('@/hooks/useNotes', () => ({
         createNote: mutation(mocks.createNote),
         deleteNote: mutation(vi.fn(async () => {})),
         trashNote: mutation(mocks.trashNote),
-        restoreNote: mutation(vi.fn(async () => {})),
+        restoreNote: mutation(mocks.restoreNote),
         archiveNote: mutation(vi.fn(async () => {})),
         unarchiveNote: mutation(vi.fn(async () => {})),
         emptyTrash: mutation(vi.fn(async () => {})),
@@ -205,6 +207,49 @@ describe('useNoteActions', () => {
         expect(mocks.navigate).not.toHaveBeenCalled();
         expect(mocks.toastError).toHaveBeenCalledWith("Couldn't move note to Trash");
         await unmount();
+    });
+
+    describe('trashWithUndo (#1715)', () => {
+        type ToastOptions = { duration: number; action: { label: string; onClick: () => void } };
+        const shownToast = () => mocks.toast.mock.calls[0] as [string, ToastOptions];
+
+        it('shows Moved to Trash with Undo once the note has moved, and stays at least 5 seconds', async () => {
+            let moved = () => {};
+            mocks.trashNote.mockReturnValueOnce(new Promise<void>((resolve) => { moved = resolve; }));
+            const { api, unmount } = await actions();
+            await act(async () => { void api().trashWithUndo('a'); });
+            expect(mocks.trashNote).toHaveBeenCalledWith('a');
+            expect(mocks.toast).not.toHaveBeenCalled();
+
+            await act(async () => moved());
+            const [text, { duration, action }] = shownToast();
+            expect(text).toBe('Moved to Trash');
+            expect(action.label).toBe('Undo');
+            expect(duration).toBeGreaterThanOrEqual(5000);
+            await unmount();
+        });
+
+        it.each(['a', 'b'])('Undo restores the note, also when it was the open note (%s; b is open)', async (id) => {
+            const { api, unmount } = await actions();
+            await act(async () => api().trashWithUndo(id));
+            expect(mocks.restoreNote).not.toHaveBeenCalled();
+            await act(async () => shownToast()[1].action.onClick());
+
+            expect(mocks.restoreNote).toHaveBeenCalledTimes(1);
+            expect(mocks.restoreNote).toHaveBeenCalledWith(id);
+            await unmount();
+        });
+
+        it('a failed move says so and offers no Undo', async () => {
+            mocks.trashNote.mockRejectedValueOnce(new Error('offline'));
+            const { api, unmount } = await actions();
+            await act(async () => api().trashWithUndo('b'));
+
+            expect(mocks.toastError).toHaveBeenCalledWith("Couldn't move note to Trash");
+            expect(mocks.toast).not.toHaveBeenCalled();
+            expect(mocks.navigate).not.toHaveBeenCalled();
+            await unmount();
+        });
     });
 
     it('creates a note in Main from a pseudo-folder and opens it', async () => {

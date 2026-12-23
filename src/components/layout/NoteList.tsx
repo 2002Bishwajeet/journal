@@ -58,7 +58,10 @@ interface NoteListProps {
   showNewButton?: boolean;
   /** The header's Voice note button (#1258); set only where the native app can record one. */
   onVoice?: () => void;
+  /** The row menu's Move to Trash, after its confirm. */
   onDeleteNote: (docId: string) => void;
+  /** The swiped row's Trash button (#1715): moves the note at once. */
+  onSwipeTrash: (docId: string) => void;
   onShareNote: (note: NoteListEntry) => void;
   onMoveToFolder?: (note: NoteListEntry) => void;
   /** A receiver drops a note shared with them from this device (#682). */
@@ -91,6 +94,7 @@ export default function NoteList({
   showNewButton = true,
   onVoice,
   onDeleteNote,
+  onSwipeTrash,
   onShareNote,
   onMoveToFolder,
   onRemoveFromList,
@@ -162,6 +166,7 @@ export default function NoteList({
   // re-rendered all of them several times per folder switch (#1219).
   const rowHandlers = useStableHandlers({
     onSelectNote,
+    onSwipeTrash,
     onShareNote,
     onMoveToFolder,
     onRemoveFromList,
@@ -372,6 +377,7 @@ export default function NoteList({
                           isSelected={selectedNoteId === note.docId}
                           onSelectNote={rowHandlers.onSelectNote}
                           onDeleteNote={handleDeleteNote}
+                          onSwipeTrash={rowHandlers.onSwipeTrash}
                           onShareNote={rowHandlers.onShareNote}
                           onMoveToFolder={rowHandlers.onMoveToFolder}
                           onTogglePin={rowHandlers.onTogglePin}
@@ -418,6 +424,7 @@ const NoteItem = memo(function NoteItem({
   isSelected,
   onSelectNote,
   onDeleteNote,
+  onSwipeTrash,
   onShareNote,
   onMoveToFolder,
   onTogglePin,
@@ -432,6 +439,7 @@ const NoteItem = memo(function NoteItem({
   isSelected: boolean;
   onSelectNote: (id: string) => void;
   onDeleteNote: (id: string) => void;
+  onSwipeTrash: (id: string) => void;
   onShareNote: (note: NoteListEntry) => void;
   onMoveToFolder?: (note: NoteListEntry) => void;
   onTogglePin: (id: string, isPinned: boolean) => void;
@@ -490,7 +498,11 @@ const NoteItem = memo(function NoteItem({
               onClick={(e) => {
                 e.stopPropagation();
                 haptic("medium");
-                onDeleteNote(note.docId);
+                // The keyboard reaches this button without a swipe; only the swipe skips the confirm.
+                if (!isSwiped) return onDeleteNote(note.docId);
+                // Shut the row, so it comes back shut after Undo or a failed move.
+                onSwipeChange(note.docId, false);
+                onSwipeTrash(note.docId);
               }}
             >
               <Trash2 className="h-5 w-5" />

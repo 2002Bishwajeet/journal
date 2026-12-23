@@ -242,12 +242,15 @@ export function useNotes() {
     });
 
     // Soft delete — move a note to Trash (Homebase archivalStatus 2).
+    // Offline it fails and rolls back, so the user hears about it; the default would wait for the network.
     const trashNoteMutation = useMutation<void, Error, string>({
+        networkMode: 'always',
         mutationFn: (docId: string) => applyArchivalStatus(docId, 2),
     });
 
     // Restore a note from Trash (archivalStatus 0).
     const restoreNoteMutation = useMutation<void, Error, string>({
+        networkMode: 'always',
         mutationFn: (docId: string) => applyArchivalStatus(docId, 0),
     });
 

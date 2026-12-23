@@ -192,6 +192,7 @@ export function NoteListPane({
           showNewButton={!isPhone}
           onVoice={onVoice}
           onDeleteNote={noteActions.deleteAndSelectNeighbour}
+          onSwipeTrash={noteActions.trashWithUndo}
           onShareNote={onShareNote}
           onMoveToFolder={onMoveToFolder}
           onRemoveFromList={onRemoveFromList}

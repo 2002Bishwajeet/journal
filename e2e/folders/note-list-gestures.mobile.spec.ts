@@ -1,6 +1,6 @@
 import type { CDPSession, Locator, Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
-import { openSettingsSection, selectFolder } from '../support/actions';
+import { openSettingsSection, screenshotInBothThemes, selectFolder } from '../support/actions';
 import { withMobilePage } from '../support/mobile';
 
 // #778: the note list on a phone. A swipe locks to the horizontal axis after
@@ -133,6 +133,44 @@ test('a left swipe opens one row, another swipe or a scroll closes it', async ({
     await drag(cdp, { x: 200, y: 640 }, { x: 200, y: 440 });
     await expect.poll(() => trashShown(second)).toBe(false);
     expect((await rowOffsets(rows)).every((x) => x === 0)).toBe(true);
+  });
+});
+
+test('the swiped row moves to Trash with no dialog, and Undo brings it back', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Input.dispatchTouchEvent is Chromium only');
+  test.setTimeout(120_000);
+  await withNoteList(browser, async (page, cdp, rows) => {
+    // The Settings dialog may still be closing.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const title = (await rows.first().getByText(/^Note \d\d/).textContent())!;
+    const row = rows.filter({ hasText: title });
+    const y = (await row.boundingBox())!.y + 30;
+    await drag(cdp, { x: 300, y }, { x: 200, y });
+    await expect.poll(() => trashShown(row)).toBe(true);
+
+    await row.getByRole('button', { name: 'Move to Trash' }).tap();
+    await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Moved to Trash' });
+    await expect(toast).toBeVisible();
+    // Hovering keeps the toast on screen while it is measured and shot.
+    await toast.hover();
+
+    const undo = toast.getByRole('button', { name: 'Undo' });
+    const target = (await undo.boundingBox())!;
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    const others = [page.getByRole('navigation', { name: 'Tabs' }), page.getByRole('button', { name: 'New note', exact: true })];
+    for (const other of others) {
+      const top = (await other.boundingBox())!.y;
+      await expect.poll(async () => { const t = (await toast.boundingBox())!; return t.y + t.height; }).toBeLessThanOrEqual(top);
+    }
+    await screenshotInBothThemes(page, (theme) => `moved-to-trash-toast-${theme}-393x852.png`);
+
+    await undo.tap();
+    await expect(row).toBeVisible();
+    // It comes back shut.
+    expect(await trashShown(row)).toBe(false);
   });
 });
 
