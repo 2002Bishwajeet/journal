@@ -9,6 +9,8 @@ import { createElement as h, act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import AppearanceSection from '@/components/settings/sections/AppearanceSection';
 import { SettingsRow } from '@/components/settings/SettingsRow';
+import { SettingsSelect } from '@/components/settings/SettingsSelect';
+import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 
 beforeAll(() => {
@@ -62,6 +64,21 @@ describe('Settings controls', () => {
         expect(control?.getAttribute('role')).toBe('switch');
         expect(control?.getAttribute('aria-describedby')).toBe('x-desc');
         expect(document.getElementById('x-desc')?.textContent).toBe('Ghost text suggestions while typing');
+
+        await cleanup();
+    });
+
+    it('puts a button on its own line on a phone, and keeps a switch or select beside the label (#1729)', async () => {
+        const rows = { button: h(Button, null, 'Go'), switch: h(Switch), select: h(SettingsSelect) };
+        const cleanup = await render(
+            h('div', null, ...Object.entries(rows).map(([id, control]) => h(SettingsRow, { key: id, id, label: id, control }))),
+        );
+
+        const ownLine = Object.keys(rows).filter((id) => {
+            const controlBox = document.querySelector(`label[for="${id}"]`)!.parentElement!.nextElementSibling!;
+            return controlBox.classList.contains('max-md:w-full');
+        });
+        expect(ownLine).toEqual(['button']);
 
         await cleanup();
     });

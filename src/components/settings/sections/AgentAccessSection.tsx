@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import ConfirmDialog from "@/components/modals/ConfirmDialog";
 import { useSettingsPlatform } from "@/hooks/useSettingsPlatform";
 import { isNativeSettings } from "@/lib/settingsPlatform";
 import { useFolders } from "@/hooks/useFolders";
@@ -27,6 +27,19 @@ import { SectionHeader } from "../SectionHeader";
 import { SettingsRow } from "../SettingsRow";
 import { SettingsSelect } from "../SettingsSelect";
 
+const ACTION_ROW =
+  "flex min-h-14 w-full items-center justify-between gap-3 border-b px-4 py-3 text-left text-sm font-medium outline-none last:border-b-0 hover:bg-accent active:bg-accent focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50";
+
+function Group({ title, subtitle, note, children }: { title: string; subtitle?: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="space-y-4">
+      <SectionHeader subtitle={subtitle}>{title}</SectionHeader>
+      <div className="overflow-hidden rounded-xl border bg-card">{children}</div>
+      {note && <p className="-mt-2 px-4 text-xs leading-relaxed text-muted-foreground text-pretty">{note}</p>}
+    </div>
+  );
+}
+
 function FolderAccessRow({
   folder,
   grants,
@@ -42,20 +55,21 @@ function FolderAccessRow({
 
   return (
     <div className="border-b last:border-b-0">
-      <div className="flex min-h-14 items-center justify-between gap-3 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {/* A locked folder's notes never reach agents (#1427, #1543) */}
-          {!folder.locked && <button
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 px-4 py-1.5 md:flex-nowrap">
+        {/* A locked folder's notes never reach agents (#1427, #1543) */}
+        {folder.locked ? (
+          <span className="min-w-0 truncate text-sm font-medium">{folder.name}</span>
+        ) : (
+          <button
             type="button"
             aria-expanded={isOpen}
             onClick={() => setIsOpen((v) => !v)}
-            className="flex shrink-0 min-h-11 md:min-h-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="flex min-h-11 min-w-0 grow items-center gap-1.5 rounded-md text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
-            <ChevronRight className={cn("h-3.5 w-3.5", isOpen && "rotate-90")} aria-hidden="true" />
-            Notes
-          </button>}
-          <Label className="truncate text-sm leading-5 font-medium">{folder.name}</Label>
-        </div>
+            <span className="min-w-0 truncate">{folder.name}</span>
+            <ChevronRight className={cn("h-4 w-4 shrink-0 text-muted-foreground", isOpen && "rotate-90")} aria-hidden="true" />
+          </button>
+        )}
         {folder.locked ? (
           <SettingsSelect aria-label={`Agent access for ${folder.name}`} value="locked" disabled>
             <option value="locked">Locked</option>
@@ -112,7 +126,7 @@ function NoteAccessRow({
   onSetNote: (noteId: string, access: AgentAccess | null) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 md:flex-nowrap">
       <div className="min-w-0">
         <p className="truncate text-sm">{note.title || "Untitled"}</p>
         {note.locked && (
@@ -184,10 +198,10 @@ function OldGrantNotice({ hasGrantsFile }: { hasGrantsFile: boolean }) {
   if (!showOldGrantNotice({ hasGrantsFile, dismissed })) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3.5">
-      <p className="min-w-0 flex-1 text-sm leading-relaxed text-pretty">
+      <p className="min-w-0 flex-1 text-sm leading-relaxed text-pretty max-md:basis-full">
         Agent access changed: agents now only see notes you pick. Remove their old access to all your notes.
       </p>
-      <div className="flex gap-2">
+      <div className="flex gap-2 max-md:w-full max-md:*:flex-1">
         <Button asChild size="sm" className="min-h-11 md:min-h-0">
           <a href={ownerConsoleAppUrl(client.getRoot(), JOURNAL_MCP_APP_ID)} target="_blank" rel="noopener noreferrer">
             Open <ExternalLink className="h-4 w-4" aria-hidden="true" />
@@ -214,102 +228,119 @@ function AccessRequests({ folders }: { folders: Folder[] }) {
   const { requests, approve, decline } = useAgentAccessRequests(folders);
   if (requests.length === 0) return null;
   return (
-    <div className="space-y-4">
-      <SectionHeader subtitle="Nothing is shared until you approve">Requests</SectionHeader>
-      <div className="overflow-hidden rounded-xl border bg-card">
-        {requests.map((stored) => (
-          <div key={stored.fileId} className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0">
-            <div className="min-w-0 space-y-1">
-              <p className="text-sm text-pretty">{describeAccessRequest(stored.request)}</p>
-              <p className="text-xs leading-relaxed text-muted-foreground text-pretty">
-                {stored.folder?.locked
-                  ? "That folder is locked, so agents can't have it."
-                  : !stored.folder
-                    ? "There is no folder with that name. Approving creates it."
-                    : stored.request.reason}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={() => void decline(stored.fileId)}>
-                Decline
-              </Button>
-              {!stored.folder?.locked && (
-                <Button size="sm" className="min-h-11 md:min-h-0" onClick={() => void approve(stored)}>
-                  Approve
-                </Button>
-              )}
-            </div>
+    <Group title="Requests" subtitle="Nothing is shared until you approve">
+      {requests.map((stored) => (
+        <div key={stored.fileId} className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0">
+          <div className="min-w-0 space-y-1 max-md:basis-full">
+            <p className="text-sm text-pretty">{describeAccessRequest(stored.request)}</p>
+            <p className="text-xs leading-relaxed text-muted-foreground text-pretty">
+              {stored.folder?.locked
+                ? "That folder is locked, so agents can't have it."
+                : !stored.folder
+                  ? "There is no folder with that name. Approving creates it."
+                  : stored.request.reason}
+            </p>
           </div>
-        ))}
-      </div>
-    </div>
+          <div className="flex gap-2 max-md:w-full max-md:*:flex-1">
+            <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={() => void decline(stored.fileId)}>
+              Decline
+            </Button>
+            {!stored.folder?.locked && (
+              <Button size="sm" className="min-h-11 md:min-h-0" onClick={() => void approve(stored)}>
+                Approve
+              </Button>
+            )}
+          </div>
+        </div>
+      ))}
+    </Group>
   );
 }
 
 /** Read access lasts 30 days unless renewed (#1559); off or revoked, the connector drive holds no copy. */
-function ReadAccessLimits({ grants, onRenew, onStop, onRevoke }: { grants: AgentGrants; onRenew: () => void; onStop: () => void; onRevoke: () => void }) {
-  const client = useDotYouClientContext();
-  const reads = useAgentReadLog();
+function ReadAccess({ grants, onRenew, onStop }: { grants: AgentGrants; onRenew: () => void; onStop: () => void }) {
   const [now] = useState(Date.now);
   const active = readActive(grants, now);
-  const until = grants.readUntil ? new Date(grants.readUntil).toLocaleDateString() : null;
+  const until =
+    grants.readUntil && new Date(grants.readUntil).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
   return (
-    <div className="space-y-4">
-      <SectionHeader subtitle="Agents read copies of your notes for 30 days at a time">Read access</SectionHeader>
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <SettingsRow
-          id="agent-read-access"
-          label={active ? (until ? `Read access ends ${until}` : "Read access is on") : "Read access is off"}
-          description={
-            active
-              ? "When it ends, or when you turn it off, Journal deletes every copy from the agent notes drive. Notes agents made are taken in first."
-              : "Journal has deleted every copy from the agent notes drive. Renew to share your granted notes again."
-          }
-          control={
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onRenew}>
-                {active ? "Renew" : "Turn on"}
-              </Button>
-              {active && (
-                <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onStop}>
-                  Turn off
-                </Button>
-              )}
-            </div>
-          }
-        />
-        <SettingsRow
-          id="agent-revoke"
-          label="Revoke agent access"
-          description="Removes every grant and deletes every copy. To remove the Journal MCP app from your Homebase entirely, use its page in the owner console."
-          control={
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" className="min-h-11 md:min-h-0" onClick={onRevoke}>
-                Revoke
-              </Button>
-              <Button asChild variant="outline" size="sm" className="min-h-11 md:min-h-0">
-                <a href={ownerConsoleAppUrl(client.getRoot(), JOURNAL_MCP_APP_ID)} target="_blank" rel="noopener noreferrer">
-                  Owner console <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                </a>
-              </Button>
-            </div>
-          }
-        />
-      </div>
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <p className="border-b px-4 py-3 text-sm font-medium">Notes agents read</p>
-        {reads.length === 0 ? (
-          <p className="px-4 py-3 text-xs text-muted-foreground">No reads yet.</p>
-        ) : (
-          reads.map((read, i) => (
-            <div key={`${read.noteId}-${read.at}-${i}`} className="flex items-center justify-between gap-3 border-b px-4 py-2 last:border-b-0">
-              <span className="truncate text-sm">{read.title || "A note not on this device"}</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{new Date(read.at).toLocaleString()}</span>
-            </div>
-          ))
-        )}
-      </div>
-    </div>
+    <Group
+      title="Read access"
+      note="Agents read copies of your notes, for 30 days at a time. When read access ends, or you turn it off, Journal deletes every copy from the agent notes drive. Notes agents made are taken in first."
+    >
+      <SettingsRow
+        id="agent-read-access"
+        label="Let agents read"
+        description={
+          <span role="status">
+            {!active ? "Off. Turn it on to share your granted notes again." : until ? `Ends ${until}` : "The 30 days start with your first grant."}
+          </span>
+        }
+        control={<Switch checked={active} onCheckedChange={(on) => (on ? onRenew() : onStop())} />}
+      />
+      {active && (
+        <button type="button" className={ACTION_ROW} onClick={onRenew}>
+          Renew for 30 days
+        </button>
+      )}
+    </Group>
+  );
+}
+
+const READS_SHOWN = 3;
+
+function ReadLog() {
+  const reads = useAgentReadLog();
+  const [showAll, setShowAll] = useState(false);
+  return (
+    <Group title="Notes agents read">
+      {reads.length === 0 && <p className="px-4 py-3.5 text-sm text-muted-foreground">No reads yet.</p>}
+      {(showAll ? reads : reads.slice(0, READS_SHOWN)).map((read, i) => (
+        <div key={`${read.noteId}-${read.at}-${i}`} className="border-b px-4 py-2.5 last:border-b-0 md:flex md:items-center md:justify-between md:gap-3">
+          <p className="truncate text-sm">{read.title || "A note not on this device"}</p>
+          <p className="shrink-0 text-xs text-muted-foreground">
+            {new Date(read.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+          </p>
+        </div>
+      ))}
+      {reads.length > READS_SHOWN && (
+        <button type="button" className={ACTION_ROW} onClick={() => setShowAll(!showAll)}>
+          {showAll ? "Show fewer" : `Show all ${reads.length}`}
+        </button>
+      )}
+    </Group>
+  );
+}
+
+function RemoveAccess({ onRevoke }: { onRevoke: () => void }) {
+  const client = useDotYouClientContext();
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <Group
+      title="Remove access"
+      note="To remove the Journal MCP app from your Homebase entirely, use its page in the owner console."
+    >
+      <a
+        className={ACTION_ROW}
+        href={ownerConsoleAppUrl(client.getRoot(), JOURNAL_MCP_APP_ID)}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Open the owner console
+        <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </a>
+      <button type="button" className={cn(ACTION_ROW, "text-destructive dark:text-red-400")} onClick={() => setConfirming(true)}>
+        Revoke agent access
+      </button>
+      <ConfirmDialog
+        isOpen={confirming}
+        onClose={() => setConfirming(false)}
+        onConfirm={onRevoke}
+        title="Revoke agent access?"
+        description="This removes the access you gave to every folder and note, turns off read access and share requests, and deletes every copy from the agent notes drive. Your own notes stay."
+        confirmText="Revoke"
+      />
+    </Group>
   );
 }
 
@@ -322,37 +353,35 @@ export default function AgentAccessSection() {
 
   return (
     <div className="space-y-10">
-      <div className="rounded-xl border bg-muted/30 px-4 py-3.5">
+      <div>
         <p className="text-sm leading-relaxed text-muted-foreground text-pretty">
           Agents like Claude Code and Codex see no private note until you grant it here.
-          Journal copies what you grant to a drive of its own, and Homebase lets agents reach
-          only that, your public notes and your feed. An agent can publish to your feed, so
-          it can also change or delete the posts there.{" "}
-          <a
-            href="https://github.com/2002Bishwajeet/journal/tree/main/mcp#readme"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-foreground underline decoration-muted-foreground/70 underline-offset-4 hover:decoration-current"
-          >
-            Set up the MCP server
-          </a>
         </p>
+        <a
+          href="https://github.com/2002Bishwajeet/journal/tree/main/mcp#readme"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-11 items-center text-sm underline decoration-muted-foreground/70 underline-offset-4 hover:decoration-current md:min-h-8"
+        >
+          Set up the MCP server
+        </a>
       </div>
+
+      <AccessRequests folders={folders} />
 
       <ConnectorDriveRow />
 
       <OldGrantNotice hasGrantsFile={hasGrantsFile} />
 
-      <AccessRequests folders={folders} />
+      {isLoaded && (
+        <>
+          <ReadAccess grants={grants} onRenew={renewRead} onStop={stopRead} />
 
-      {isLoaded && <ReadAccessLimits grants={grants} onRenew={renewRead} onStop={stopRead} onRevoke={revokeAll} />}
-
-      <div className="space-y-4">
-        <SectionHeader subtitle="Choose what agents can read or edit, per folder">
-          Folders
-        </SectionHeader>
-        {isLoaded && (
-          <div className="overflow-hidden rounded-xl border bg-card">
+          <Group
+            title="Folders"
+            subtitle="Choose what agents can read or edit, per folder"
+            note="Journal copies what you grant to a drive of its own. Homebase lets agents reach only that, your public notes and your feed."
+          >
             {folders.map((folder) => (
               <FolderAccessRow
                 key={folder.id}
@@ -362,36 +391,41 @@ export default function AgentAccessSection() {
                 onSetNote={setNote}
               />
             ))}
-          </div>
-        )}
-      </div>
+          </Group>
 
-      {isLoaded && (
-        <div className="space-y-4">
-          <SectionHeader>Sharing</SectionHeader>
-          <div className="overflow-hidden rounded-xl border bg-card">
+          <Group
+            title="Sharing"
+            note="Journal shares the note as soon as it is open on one of your devices. Agents can always make a public note private. They can publish to your feed, so they can also change or delete the posts there."
+          >
             <SettingsRow
               id="agent-share-requests"
               label="Let agents ask to share notes"
-              description="An agent with Read + write can make a note public or share it with people. Journal does it as soon as it is open on one of your devices. Agents can always make a public note private."
+              description="With Read + write, an agent can make a note public or share it with people."
               control={<Switch checked={grants.allowShareRequests === true} onCheckedChange={setAllowShareRequests} />}
             />
-          </div>
-        </div>
+          </Group>
+        </>
       )}
 
       {webMcp.supported && !native && (
-        <div className="space-y-4">
-          <SectionHeader>Browser agent</SectionHeader>
-          <div className="overflow-hidden rounded-xl border bg-card">
-            <SettingsRow
-              id="webmcp-enabled"
-              label="Let this browser's AI agent use Journal (WebMCP)"
-              description="The agent sees only the notes you granted above. With Read + write, it can propose edits to the note you have open, and you accept each one in the note. The browser's agent may send what it reads to its provider."
-              control={<Switch checked={webMcp.enabled} onCheckedChange={webMcp.setEnabled} />}
-            />
-          </div>
-        </div>
+        <Group
+          title="Browser agent"
+          note="With Read + write, it can propose edits to the note you have open, and you accept each one in the note. The browser's agent may send what it reads to its provider."
+        >
+          <SettingsRow
+            id="webmcp-enabled"
+            label="Let this browser's AI agent use Journal (WebMCP)"
+            description="The agent sees only the notes you granted above."
+            control={<Switch checked={webMcp.enabled} onCheckedChange={webMcp.setEnabled} />}
+          />
+        </Group>
+      )}
+
+      {isLoaded && (
+        <>
+          <ReadLog />
+          <RemoveAccess onRevoke={revokeAll} />
+        </>
       )}
     </div>
   );
