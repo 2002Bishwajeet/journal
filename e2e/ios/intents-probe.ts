@@ -43,14 +43,16 @@ const add = async (action: string) => {
   await open();
   await tap(`label == 'Create Shortcut'`, 10_000);
   await browser.pause(3000);
-  const search = (await first(field)) ?? (await first(`label CONTAINS 'Search'`));
-  await search.click();
-  await browser.pause(1500);
-  await dump(`${action}-focused`);
-  await keys(action);
-  await browser.pause(3000);
-  await dump(`${action}-found`);
-  await (await first(`type == 'XCUIElementTypeCell' AND label CONTAINS '${action}'`)).click();
+  const list = await browser.$(`-ios predicate string:name == 'actions.list'`);
+  for (let i = 0; i < 6 && !(await first(`type == 'XCUIElementTypeStaticText' AND label == 'Journal Dev'`).catch(() => undefined)); i++) {
+    await browser.execute('mobile: swipe', { direction: 'up', elementId: await list.elementId }).catch((e: Error) => console.log(`swipe: ${e.message}`));
+    await browser.pause(800);
+  }
+  await dump(`${action}-apps`);
+  await (await first(`type == 'XCUIElementTypeStaticText' AND label == 'Journal Dev'`)).click();
+  await browser.pause(2500);
+  await dump(`${action}-list`);
+  await (await first(`type == 'XCUIElementTypeStaticText' AND label == '${action}'`)).click();
   await browser.pause(3000);
   await dump(`${action}-added`);
 };
@@ -59,6 +61,26 @@ const play = async (name: string) => {
   await browser.pause(5000);
   await dump(`${name}-ran`);
 };
+await step('siri', async () => {
+  await browser.execute('mobile: terminateApp', { bundleId: SHORTCUTS });
+  await browser.execute('mobile: pressButton', { name: 'home' });
+  await browser.pause(2000);
+  await browser.execute('mobile: siriCommand', { text: 'New note in Journal' });
+  await tap(button('Turn On'), 30_000);
+  await browser.pause(5000);
+  await dump('siri-asks');
+  await browser.execute('mobile: siriCommand', { text: 'Buy oat milk' }).catch((e: Error) => console.log(`siri: ${e.message}`));
+  await browser.pause(4000);
+  await dump('siri-answered');
+  await browser.pause(5000);
+  await dump('siri-answered-later');
+  await browser.execute('mobile: pressButton', { name: 'home' });
+  await browser.pause(2000);
+  await browser.execute('mobile: siriCommand', { text: 'Add to today in Journal' });
+  await browser.pause(6000);
+  await dump('siri-today-asks');
+  await browser.execute('mobile: pressButton', { name: 'home' });
+});
 await step('new-note', async () => {
   await add('New note');
   await (await first(`label == 'Text'`)).click();
@@ -72,24 +94,18 @@ await step('new-note', async () => {
 await step('search', async () => {
   await add('Search notes');
   await play('search');
+  await keys('Shortcuts');
+  await dump('search-typed');
+  await (await first(button('Done'))).click();
+  await browser.pause(15_000);
+  await dump('search-results');
 });
 await step('open-note', async () => {
+  await browser.execute('mobile: terminateApp', { bundleId: APP });
   await add('Open note');
   await (await first(`label == 'Note'`)).click();
   await browser.pause(6000);
   await dump('open-note-pick');
-});
-await step('siri', async () => {
-  await browser.execute('mobile: terminateApp', { bundleId: SHORTCUTS });
-  for (const text of ['What time is it', 'New note in Journal']) {
-    await browser.execute('mobile: pressButton', { name: 'home' });
-    await browser.pause(3000);
-    await browser.execute('mobile: siriCommand', { text }).catch((e: Error) => console.log(`siri: ${e.message}`));
-    for (const at of [2, 6, 12]) {
-      await browser.pause(at === 2 ? 2000 : 4000);
-      await dump(`siri-${text}-${at}`);
-    }
-  }
 });
 const logs = (last: string, predicate: string) => simctl('spawn', UDID, 'log', 'show', '--info', '--last', last, '--predicate', predicate).slice(-300_000);
 writeFileSync(`${OUT}/probe.log`, logs('8m', 'process == "IntentsExtension" OR (process == "BackgroundShortcutRunner" AND eventMessage CONTAINS "biswa")'));
