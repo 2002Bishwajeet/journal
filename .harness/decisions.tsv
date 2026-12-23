@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T06:21:24+05:30	start	new branch from origin/main	no remote branch existed	f59b2579	ok
+2026-12-23T06:21:24+05:30	implement	purge takes the two system objects as protocol parameters	the system calls stay in purge, so the test fails if either is removed	native a052aa1	XCTest added; needs macOS CI (no Swift here)
