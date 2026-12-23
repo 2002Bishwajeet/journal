@@ -9,7 +9,7 @@
 import { useState, useRef, useEffect } from "react";
 import { EditorContent } from "@tiptap/react";
 import type { DocumentMetadata } from "@/types";
-import { debounce } from "@/lib/utils";
+import { TitleSaver } from "@/lib/yjs/titleSaver";
 import { readingTimeMinutes } from "@/lib/editor/extractHeadings";
 import { takeNewNote } from "@/lib/newNoteFocus";
 import { useEditorContext } from "./EditorContext";
@@ -105,22 +105,20 @@ export default function TipTapEditor({
     };
   }, [editor]);
 
-  // Debounce metadata updates to prevent excessive sync calls. It is created
-  // once, so it debounces a thunk rather than a title: the payload is built in
-  // the keystroke handler, from that render's `metadata`. Closing over `metadata`
-  // here instead would freeze the first render's snapshot forever, and any flag
-  // set afterwards (e.g. isPublic, from ShareDialog) would be written back as
-  // missing — the bug this fixes.
+  const titleSaverRef = useRef<TitleSaver | null>(null);
+  useEffect(() => {
+    const saver = new TitleSaver(noteId);
+    titleSaverRef.current = saver;
+    return () => saver.destroy();
+  }, [noteId]);
+
+  // Handle title changes. The payload is built here, from this render's `metadata`, so a flag
+  // set since the note opened (e.g. isPublic, from ShareDialog) is not written back as missing.
   // ponytail: a flip landing inside the 500ms window after the last keystroke
   // still writes the pre-flip snapshot. Read it from a store if that matters.
-  const debouncedMetadataUpdate = useRef(
-    debounce((run: () => void) => run(), 500)
-  ).current;
-
-  // Handle title changes
   const handleTitleChange = (newTitle: string) => {
     setTitle(newTitle);
-    debouncedMetadataUpdate(() =>
+    titleSaverRef.current?.change(newTitle, metadata, () =>
       onMetadataChange?.({
         ...metadata,
         title: newTitle,

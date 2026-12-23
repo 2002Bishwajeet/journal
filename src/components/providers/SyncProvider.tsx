@@ -26,6 +26,7 @@ import { SyncContext, type SyncContextType } from "@/hooks/useSyncService";
 import type { SyncProgress } from "@/types";
 import { useOnlineContext } from "@/hooks/useOnlineContext";
 import { useJournalWebsocket } from "@/hooks/useJournalWebsocket";
+import { restoreUnsavedTitles } from "@/lib/yjs/unsavedEdits";
 import { appendLog } from "@/lib/diagnostics/logBuffer";
 
 export interface PendingCount {
@@ -325,6 +326,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
       if (!hasInitialSynced.current) {
         hasInitialSynced.current = true;
+        // Before the sync, so a newer title from another device still wins
+        await restoreUnsavedTitles();
         await refreshPendingCount();
         if (navigator.onLine) {
           sync();
