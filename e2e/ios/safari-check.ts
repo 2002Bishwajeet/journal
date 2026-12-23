@@ -460,6 +460,28 @@ try {
   }
   await check('editor-keyboard', keyboardUp);
 
+  /** Logs what a sheet follows the keyboard with, now and at each viewport event since `traceViewport` (#1665). */
+  const logSheetVars = async (step: string) => {
+    const vars = await browser.execute(() => {
+      const el = document.querySelector<HTMLElement>('[data-slot="sheet-content"]');
+      const vv = visualViewport!;
+      const events = (window as { __viewportTrace?: string[] }).__viewportTrace ?? [];
+      return `--sheet-bottom ${el?.style.getPropertyValue('--sheet-bottom') || 'unset'}, --sheet-h ${el?.style.getPropertyValue('--sheet-h') || 'unset'}; viewport ${Math.round(vv.offsetTop)}+${Math.round(vv.height)} of ${innerHeight}, clientHeight ${document.documentElement.clientHeight}, scale ${vv.scale}${events.length ? `; events: ${events.join(', ')}` : ''}`;
+    });
+    summary.push(`| ${step} vars | | ${vars} |`);
+    console.log(`  ${step}: ${vars}`);
+  };
+  const traceViewport = () =>
+    browser.execute(() => {
+      const events: string[] = ((window as { __viewportTrace?: string[] }).__viewportTrace = []);
+      const vv = visualViewport!;
+      for (const [name, target] of [['visual', vv], ['window', window]] as const)
+        for (const type of ['resize', 'scroll'])
+          target.addEventListener(type, () =>
+            events.push(`${name} ${type} ${Math.round(vv.offsetTop)}+${Math.round(vv.height)} of ${innerHeight}, clientHeight ${document.documentElement.clientHeight}`),
+          );
+    });
+
   // The link sheet (#827) from the keyboard toolbar: type a URL into it with real touches and the
   // software keyboard, Done inserts the link and gives focus back to the editor.
   if (keyboardUp) {
@@ -467,10 +489,12 @@ try {
     await waitFor('the link sheet', () => !!document.querySelector('[role="dialog"] #editor-link-url'));
     await browser.pause(500); // its 300 ms slide in
     const keyboardOnOpen = await browser.isKeyboardShown();
+    await traceViewport();
     await tap('#editor-link-url');
     await waitFor('the visual viewport to shrink', () => (visualViewport?.height ?? innerHeight) < innerHeight - 150, 10_000).catch(() => {});
     const keyboardInSheet = await browser.isKeyboardShown();
     await browser.pause(1_000); // the keyboard's slide and Safari's scroll to the field
+    await logSheetVars('link-sheet-keyboard');
     await check('link-sheet-keyboard');
     await checkZoom('the link URL field');
     await typeOnKeyboard('example.com');
@@ -833,13 +857,7 @@ try {
   await waitFor('the visual viewport to shrink', () => (visualViewport?.height ?? innerHeight) < innerHeight - 150, 10_000).catch(() => {});
   if (await browser.isKeyboardShown()) {
     await browser.pause(1_000); // the keyboard's slide and Safari's scroll to the field
-    const vars = await browser.execute(() => {
-      const el = document.querySelector<HTMLElement>('[data-slot="sheet-content"]');
-      const vv = visualViewport!;
-      return `--sheet-bottom ${el?.style.getPropertyValue('--sheet-bottom') || 'unset'}, --sheet-h ${el?.style.getPropertyValue('--sheet-h') || 'unset'}; viewport ${Math.round(vv.offsetTop)}+${Math.round(vv.height)} of ${innerHeight}, scale ${vv.scale}`;
-    });
-    summary.push(`| sheet-keyboard vars | | ${vars} |`);
-    console.log(`  sheet-keyboard: ${vars}`);
+    await logSheetVars('sheet-keyboard');
     await check('sheet-keyboard');
   }
   else warnings.push('The software keyboard did not show after tapping the sheet field, so the sheet keyboard check did not run.');
