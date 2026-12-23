@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Rolldown } from 'vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
@@ -14,9 +14,9 @@ import { reactBlockPieces } from './packages/live-blocks/build/pieces.ts'
 // Vite defines `globalThis.process.env` as `{}` so browser code can read
 // process.env. That literal is truthy, so PGlite 0.4's own browser check
 // `if (globalThis.process?.env)` folds to always-true and its body runs bare:
-// "process is not defined" the moment the legacy engine is constructed, which
-// breaks the 0.4 -> 0.5 migration for every user. Rewriting to a `typeof` form
-// before define runs restores the check. 0.5 hoists it to a local, so it's fine.
+// "process is not defined" the moment that engine is constructed, which breaks
+// the move of every PostgreSQL 17 database. Rewriting to a `typeof` form before
+// define runs restores the check. 0.5 hoists it to a local, so it's fine.
 const restorePgliteProcessGuard = {
   name: 'restore-pglite-process-guard',
   enforce: 'pre' as const,
@@ -24,6 +24,31 @@ const restorePgliteProcessGuard = {
     if (!id.includes('pglite-v4') || !code.includes('globalThis.process?.env')) return null;
     return code.replaceAll('globalThis.process?.env', "(typeof globalThis.process !== 'undefined')");
   },
+};
+
+// The retired engines' worker (src/lib/db/pglite-old-worker.ts) and all that only it loads go into
+// directories of their own, which the service worker leaves out of its precache: a device loads them
+// once, to move its database (#1731). pglite-v5/ has the worker too, and pg_dump. The wasm and data of
+// the live engine, which pglite-cipher brings along, stay where the live worker has the same files.
+const separateOldEngines = () => {
+  let isOldWorker = false;
+  const dirOf = (ids: string[]) => (ids.some((id) => id.includes('/pglite-v4/')) ? 'assets/pglite-v4' : 'assets/pglite-v5');
+  return {
+    name: 'separate-old-engines',
+    options({ input }: { input?: unknown }) {
+      isOldWorker = String(input).includes('pglite-old-worker');
+    },
+    outputOptions(options: Rolldown.OutputOptions): Rolldown.OutputOptions | null {
+      if (!isOldWorker) return null;
+      return {
+        ...options,
+        entryFileNames: 'assets/pglite-v5/[name]-[hash].js',
+        chunkFileNames: ({ moduleIds }) => `${dirOf(moduleIds)}/[name]-[hash].js`,
+        assetFileNames: ({ originalFileNames }) =>
+          `${originalFileNames.some((file) => file.includes('@electric-sql/pglite/')) ? 'assets' : dirOf(originalFileNames)}/[name]-[hash].[ext]`,
+      };
+    },
+  };
 };
 
 // @tiptap/extension-mathematics imports katex at its top, which put KaTeX on every note
@@ -61,7 +86,6 @@ export default defineConfig(({ mode }) => ({
     __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
   },
   plugins: [
-    restorePgliteProcessGuard,
     lazyKatexForMath,
     reactBlockPieces(),
     react(),
@@ -160,22 +184,9 @@ export default defineConfig(({ mode }) => ({
           // previewed, cached on first use by the react-block route in sw.ts (#426, #427).
           '**/_virtual_react-block-*.js',
           '**/reactBlockCompiler-*.js',
-          // Legacy engine: loaded only to upgrade a leftover v0.3/v0.4 database
-          // (see pglite-migrate.ts), never on the boot path. A v0.3 dir is read
-          // by this same v0.4 engine — both are Postgres 17.
-          '**/pglite-v4-*.js',
-          '**/pglite-tools-*.js',
-          '**/pglite-engine-*.js',
-          '**/pg_dump-*.wasm',
-          // Its wasm/data/initdb/pg_trgm, by EXACT hash: the live and legacy
-          // engines share the pglite-*, initdb-* and pg_trgm.tar-* prefixes, so
-          // a wildcard would also drop the live engine's copies and break
-          // offline boot. These hashes change whenever the pglite-v4 dep is
-          // bumped; the deploy workflow fails the build if one drifts.
-          '**/pglite-Da2HFqb0.wasm',    // v0.4
-          '**/pglite-D8goAydL.data',    // v0.4
-          '**/initdb-Ctytb-lQ.wasm',    // v0.4
-          '**/pg_trgm.tar-3zayjqji.gz', // v0.4
+          // The PostgreSQL 17 engine (separateOldEngines above). The 18 one is listed, as sw.ts keeps
+          // it apart from the precache, for a device whose database still has to move.
+          '**/pglite-v4/**',
         ],
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024, // 15 MB for large WASM files
         // Pages 308s /index.html -> /, and serving a redirected response to a
@@ -207,12 +218,13 @@ export default defineConfig(({ mode }) => ({
     },
   },
   optimizeDeps: {
-    exclude: ['@electric-sql/pglite', 'pglite-v4', '@electric-sql/pglite-tools', '@tiptap/extension-mathematics'],
+    exclude: ['@electric-sql/pglite', 'pglite-v4', 'pglite-v5', '@electric-sql/pglite-tools', '@tiptap/extension-mathematics'],
   },
   worker: {
     // Module workers can split, so the database worker's import('pglite-cipher') (the
     // desktop app's encryption, #1361) is a chunk of its own the PWA never loads.
     format: 'es',
+    plugins: () => [restorePgliteProcessGuard, separateOldEngines()],
   },
   server: {
     // e2e mode serves plain HTTP on 127.0.0.1 (set by the e2e script via
@@ -245,37 +257,11 @@ export default defineConfig(({ mode }) => ({
         // 'mermaid', putting that 4.8 MB chunk on the boot path. A separate,
         // higher-priority group keeps the helper in a tiny chunk of its own.
         codeSplitting: { groups: [{ name: 'preload-helper', test: /vite\/preload-helper/, priority: 10 }, {
-          name(id, ctx) {
-          const getModuleInfo = (moduleId: string) => ctx.getModuleInfo(moduleId);
-          // True when no chain of static importers reaches the module from an
-          // entry, i.e. it only ever loads through a dynamic import(). Cycles
-          // and unknown modules count as static, keeping them in the boot chunk.
-          // Not the same as "migration-only": if a React.lazy route became the
-          // sole importer of a PGlite module it would move into pglite-engine,
-          // which is excluded from the precache — breaking offline boot.
-          const lazyOnly = (moduleId: string, stack: Set<string>): boolean => {
-            const info = getModuleInfo(moduleId);
-            if (!info || info.isEntry || stack.has(moduleId)) return false;
-            stack.add(moduleId);
-            const lazy = info.importers.length === 0
-              ? info.dynamicImporters.length > 0
-              : info.importers.every((importer) => lazyOnly(importer, stack));
-            stack.delete(moduleId);
-            return lazy;
-          };
+          name(id) {
           // React MUST be claimed first, or it gets absorbed into whichever
           // chunk reaches it (it was landing in 'tiptap'), forcing every chunk
           // to import the 750 KB editor bundle just to get jsx-runtime.
           if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-vendor';
-          // These names are matched by injectManifest.globIgnores above —
-          // renaming a rule silently un-excludes its chunk. Keep both in sync.
-          // Claimed before the '@electric-sql/pglite' rule below, which would
-          // otherwise pull them into the boot-path chunk (pglite-tools' id
-          // contains it).
-          if (id.includes('pglite-v4')) return 'pglite-v4';
-          if (id.includes('@electric-sql/pglite-tools')) return 'pglite-tools';
-          // The migration's fallback imports the full engine on the main thread.
-          if (id.includes('@electric-sql/pglite') && lazyOnly(id, new Set())) return 'pglite-engine';
           if (id.includes('@mlc-ai/web-llm')) return 'web-llm';
           if (id.includes('@electric-sql/pglite')) return 'pglite';
           // Deliberately no 'tiptap' / 'ui-libs' rules: a manual chunk acts as

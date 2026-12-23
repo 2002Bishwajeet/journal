@@ -53,9 +53,10 @@ let leftoverSession = false;
 let openedDatabase: LocalDatabase | null = null;
 // Set when this page moved an old database, which then stays until a later launch.
 let movedOnThisPage = false;
-// Fails the job a worker runs for the move (runJob), when the page stops that worker.
-let failJob: ((error: Error) => void) | null = null;
+// Fails whatever waits for the current worker, when the page stops that worker.
+let failWorker: (error: Error) => void = () => {};
 let pageStopped = false;
+const PAGE_STOPPED = 'The page was put in the background';
 
 // Whether the current worker won the leader election, for a hang's diagnostic (#1467).
 let leaderNow = false;
@@ -75,8 +76,8 @@ export function isLeftoverSession(): boolean {
 function stopWorker(worker: Worker) {
   pageStopped = true;
   worker.terminate();
-  // Ends a move, so that another page can take its lock.
-  failJob?.(new Error('The page was put in the background'));
+  // Ends a boot, so that another page can take the lock of its move.
+  failWorker(new Error(PAGE_STOPPED));
 }
 
 /**
@@ -244,6 +245,8 @@ const sourceOf = ({ engine, encrypted }: LocalDatabase, key: CryptoKey | null) =
 
 /** Starts the worker of the live engine, or the one of the retired engines. The one before it must be stopped. */
 function startWorker({ engine }: LocalDatabase): Worker {
+  // It would hold the database's lock for as long as the page is frozen.
+  if (pageStopped) throw new Error(PAGE_STOPPED);
   if (!currentWorker) {
     addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -287,6 +290,7 @@ async function createWorkerInstance(database: LocalDatabase, key: CryptoKey | nu
     if (event.data?.type === 'journal-storage-error') reportStorageError(event.data.text, true);
   });
   workerOpenFailed = new Promise<never>((_, reject) => {
+    failWorker = reject;
     worker.addEventListener('message', (event: MessageEvent<{ type?: string; name: string; message: string }>) => {
       if (event.data?.type !== 'journal-open-error') return;
       reject(Object.assign(new Error(event.data.message), { name: event.data.name }));
@@ -345,7 +349,7 @@ function runJob<Result>(
   const worker = startWorker(database);
   let idle: ReturnType<typeof setTimeout> | undefined;
   return new Promise<Result>((resolve, reject) => {
-    failJob = reject;
+    failWorker = reject;
     const waitForNews = () => {
       clearTimeout(idle);
       idle = setTimeout(() => reject(new Error('The database worker stopped answering')), JOB_IDLE_MS);
@@ -364,9 +368,17 @@ function runJob<Result>(
     worker.postMessage(job, transfer);
   }).finally(() => {
     clearTimeout(idle);
-    failJob = null;
     worker.terminate();
   });
+}
+
+/**
+ * The old database is in the new one, in the state `fingerprint` names. An empty one: it also has
+ * tables that aren't, so it is kept.
+ */
+function noteMoved(old: LocalDatabase, fingerprint: string) {
+  if (fingerprint) setRetiredState(old, fingerprint);
+  else preserveLegacyDatabase();
 }
 
 /**
@@ -385,15 +397,15 @@ async function moveDatabase(old: LocalDatabase, target: LocalDatabase, key: Cryp
     reportDatabaseUpdate(50);
     // An earlier attempt may have left one that opens and is empty.
     await deleteDatabase(target);
-    if (dump.sql) {
-      const { sql, fingerprint } = dump;
+    const { sql } = dump;
+    const fingerprint = dump.leftBehind ? '' : dump.fingerprint;
+    if (sql) {
       await runJob(target, { type: 'journal-restore', ...sourceOf(target, key), sql, fingerprint }, [sql.buffer], (percent) =>
         reportDatabaseUpdate(50 + Math.floor(percent * 0.45)),
       );
     }
     const db = await openWorkerDatabase(target, key);
-    if (dump.leftBehind) preserveLegacyDatabase();
-    else setRetiredState(old, dump.fingerprint);
+    noteMoved(old, fingerprint);
     noteMoveEnded();
     movedOnThisPage = true;
     console.log('[DB] The database is moved');
@@ -469,10 +481,9 @@ async function openBesideOld(old: LocalDatabase, target: LocalDatabase, key: Cry
   if (retiredState(old) === DISCARDED) return openWorkerDatabase(target, key);
   const complete = await openIfComplete(target, key);
   if (!complete) return moveDatabase(old, target, key);
-  if (old.engine === 'pg17') return setUpDatabase(target, complete.db);
   // The move was cut short after its last write, before it was noted here.
-  if (retiredState(old) === null && complete.fingerprint !== null) setRetiredState(old, complete.fingerprint);
-  if (await isRetired(old)) return setUpDatabase(target, complete.db);
+  if (retiredState(old) === null && complete.fingerprint !== null) noteMoved(old, complete.fingerprint);
+  if (old.engine === 'pg17' || (await isRetired(old))) return setUpDatabase(target, complete.db);
   await complete.db.close();
   const leftover = await openLeftover(old, key).catch((err: unknown) => {
     // Its changes can't be counted, so it is kept. A later launch tries again.
