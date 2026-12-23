@@ -308,8 +308,10 @@ jobs:
           versions() { for key in CFBundleShortVersionString CFBundleVersion; do /usr/libexec/PlistBuddy -c "Print :$key" "$1/Info.plist"; done | xargs; }
           for name in $(node -p "require('./native/apple/targets.json').map((t) => t.name).join(' ')"); do
             appex="$app/PlugIns/$name.appex"
+            # An ExtensionKit extension (IntentsExtension, #1106).
+            if [ ! -d "$appex" ]; then appex="$app/Extensions/$name.appex"; fi
             if [ ! -x "$appex/$name" ]; then
-              if [ "$DRY_RUN" = true ]; then echo "::error::$appex is not in the app"; exit 1; fi
+              if [ "$DRY_RUN" = true ]; then echo "::error::$name.appex is not in the app"; exit 1; fi
               echo "::warning::This build has no $name"
               continue
             fi

@@ -12,6 +12,14 @@
 	<string>Journal Dev</string>
 	<key>CFBundleName</key>
 	<string>Journal Dev</string>
+	<!-- What people call the app in a Siri phrase (#1106), whatever its Home Screen name is. -->
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Journal</string>
+		</dict>
+	</array>
 	<!-- The app only uses HTTPS and the OS's own encryption, which is exempt:
 	     App Store Connect then skips the export-compliance question. -->
 	<key>ITSAppUsesNonExemptEncryption</key>

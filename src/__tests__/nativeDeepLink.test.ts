@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import fixtures from './fixtures/nativeBridge.json';
 import {
     MAX_DEEP_LINK_TEXT,
     nativeDeepLinkRoute,
@@ -20,6 +21,11 @@ describe('parseNativeDeepLink', () => {
         ['journal://search?q=trip%20plans', { kind: 'search', query: 'trip plans' }],
     ])('accepts %s', (link, expected) => {
         expect(parseNativeDeepLink(link)).toEqual(expected);
+    });
+
+    // The Swift tests (native/apple/JournalIntents) check that the intent makes the same links (#1106).
+    it.each(fixtures.searchLinks)('reads the search links of the iOS intent: $query', ({ query, link }) => {
+        expect(parseNativeDeepLink(link)).toEqual({ kind: 'search', query });
     });
 
     it.each([

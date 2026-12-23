@@ -19,4 +19,9 @@ describe('native app identifier', () => {
     );
     expect(activity).toMatch(new RegExp(`^package ${identifier.replaceAll('.', '\\.')}$`, 'm'));
   });
+
+  it('answers to Journal in a Siri phrase, whatever the Home Screen name is (#1106)', () => {
+    const names = read('src-tauri/Info.ios.plist').match(/<key>INAlternativeAppNames<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1];
+    expect(names).toMatch(/<key>INAlternativeAppName<\/key>\s*<string>Journal<\/string>/);
+  });
 });
