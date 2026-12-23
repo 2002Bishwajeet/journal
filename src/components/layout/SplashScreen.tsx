@@ -317,9 +317,8 @@ export function SplashScreen({ className }: SplashScreenProps) {
 
         {/* Rotating quip — key remount replays the fade on each change */}
         {updating ? (
-          <p className="mt-4 h-4 text-xs text-muted-foreground">
-            <span role="status">Updating your notes database…</span>{' '}
-            <span aria-hidden="true" className="tabular-nums">{updatePercent}%</span>
+          <p aria-hidden="true" className="mt-4 h-4 text-xs tabular-nums text-muted-foreground">
+            Updating your notes database… {updatePercent}%
           </p>
         ) : openPercent === null ? (
           <p
@@ -332,6 +331,8 @@ export function SplashScreen({ className }: SplashScreenProps) {
         ) : (
           <p className="mt-4 h-4 text-xs tabular-nums text-muted-foreground">Opening your notes… {openPercent}%</p>
         )}
+        {/* Always there, as a screen reader only announces what changes in it; without the percent, to say it once. */}
+        <p role="status" className="sr-only">{updating && 'Updating your notes database…'}</p>
       </div>
     </div>
   );
