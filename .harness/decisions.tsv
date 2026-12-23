@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T08:00:41Z	start	new branch from origin/main	no earlier branch	85a93583	ok
+2026-12-23T08:00:41Z	design	Settings pages use slideNavigate, not a CSS animation of their own	same tokens, reduced motion and system Back rules as routes; MobileSettings ends the slide itself because Troubleshooting changes no location	src/components/settings/MobileSettings.tsx	ok
+2026-12-23T08:00:41Z	design	one BackButton for list, Trash/Archive, note and Settings; list label is Journal	the home title is APP_NAME; tablets keep Show folders (issue is phone only)	src/components/layout/BackButton.tsx	ok
+2026-12-23T08:00:41Z	verify	lint, build and verify.sh pass locally; e2e left to CI	agents never run e2e locally	7d410626	pass
