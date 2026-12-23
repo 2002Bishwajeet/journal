@@ -20,3 +20,7 @@ updates:
       # typescript-7 alias instead. Drop this once typescript-eslint supports TS 7.
       - dependency-name: "typescript"
         versions: [">=7"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
