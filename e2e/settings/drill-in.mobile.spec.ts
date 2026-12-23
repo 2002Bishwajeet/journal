@@ -52,7 +52,7 @@ test('the section list drills into a page; Back returns to the list, then closes
     await openSettingsSection(dialog, 'Appearance');
     await expect(dialog.getByRole('region', { name: 'Appearance' })).toBeVisible();
     await animationsDone(page);
-    const back = dialog.getByRole('button', { name: 'Settings', exact: true });
+    const back = dialog.getByRole('button', { name: 'Back to Settings' });
     const backBox = (await back.boundingBox())!;
     expect(backBox.width).toBeGreaterThanOrEqual(44);
     expect(backBox.height).toBeGreaterThanOrEqual(44);
@@ -72,8 +72,9 @@ test('the Back button goes to the list and the stack still closes cleanly', asyn
     const dialog = await openSettings(page);
     await openSettingsSection(dialog, 'About');
     await expect(dialog.getByRole('region', { name: 'About' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Settings', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Back to Settings' }).click();
     await expect(dialog.getByRole('region')).toHaveCount(0);
+    await expect.poll(() => overlayCount(page)).toBe(1);
     await page.goBack();
     await expect(dialog).toBeHidden();
     expect(page.url()).toBe(route);

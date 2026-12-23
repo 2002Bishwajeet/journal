@@ -36,7 +36,7 @@ test('Notes keeps its screens across a visit to Shared, and Back walks them', as
     expect(await savedStack(page, 'notes')).toEqual(['/', folder, note]);
 
     // The bar is hidden inside a note: go back to the folder list, where it shows.
-    await page.getByRole('button', { name: /^Back to (?!notes$)/ }).click();
+    await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).click();
     await expect.poll(() => pathOf(page)).toBe(folder);
 
     await tab(page, 'Shared').click();

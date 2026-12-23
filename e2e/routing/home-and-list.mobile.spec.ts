@@ -52,7 +52,7 @@ async function shots(page: Page, name: string) {
 
 async function addNote(page: Page) {
   await fab(page).click();
-  await page.getByRole('button', { name: /^Back to (?!notes$)/ }).click();
+  await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).click();
   await expect(largeTitle(page)).toHaveText(PROJECTS);
 }
 
@@ -154,7 +154,7 @@ test('Trash: Empty Trash is in the More sheet, behind a confirm', async ({ brows
     await expect(emptyState(page)).toContainText('Deleted notes stay here until you empty Trash.');
     await expectClearOfChrome(page, emptyState(page), browserName);
     await shots(page, 'empty-trash');
-    await page.getByRole('button', { name: 'Back to notes' }).click();
+    await page.getByRole('button', { name: 'Back to Journal' }).click();
 
     // Put one note in Trash.
     await createFolder(page, PROJECTS);
@@ -163,7 +163,7 @@ test('Trash: Empty Trash is in the More sheet, behind a confirm', async ({ brows
     await page.getByTestId('note-row').first().getByRole('button').first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
     await page.getByRole('button', { name: 'Move to Trash', exact: true }).click();
-    await page.getByRole('button', { name: 'Back to notes' }).click();
+    await page.getByRole('button', { name: 'Back to Journal' }).click();
     await sidebar(page).getByRole('button', { name: /^Trash/ }).click();
     await expect(page.getByTestId('hidden-note-row')).toHaveCount(1);
 

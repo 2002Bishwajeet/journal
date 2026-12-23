@@ -2,13 +2,15 @@ import { useBackTo } from "@/hooks/useBackTo";
 import { useCanEdit } from "@/hooks/useCanEdit";
 import { ReadOnlyBanner } from "@/components/license/ReadOnlyBanner";
 import { PrivateNotesBanner } from "@/components/auth/PrivateNotesBanner";
-import { ArchiveRestore, Trash2, Archive, RefreshCw, FileText, Hash, Mic, Plus, Search, Users } from "lucide-react";
+import { ArchiveRestore, ChevronLeft, Trash2, Archive, RefreshCw, FileText, Hash, Mic, Plus, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PSEUDO_FOLDERS } from "@/lib/homebase/config";
+import { APP_NAME } from "@/lib/native";
 import type { NoteListEntry, SavedSearch } from "@/types";
 import type { useNoteActions } from "@/hooks";
 import type { useSharedPull } from "@/hooks/useSharedPull";
+import { BackButton } from "./BackButton";
 import NoteList from "./NoteList";
 import { SyncStatus } from "./SyncStatus";
 import { MobileSyncPill } from "./MobileSyncPill";
@@ -71,8 +73,13 @@ export function NoteListPane({
   const canEdit = useCanEdit();
   const goBack = () => backTo("/");
   const split = isDesktop || isTablet;
-  const onBack = isDesktop ? undefined : isTablet ? onOpenSidebar : goBack;
-  const backLabel = isTablet ? "Show folders" : undefined;
+  const back = isDesktop ? undefined : isTablet ? (
+    <Button variant="ghost" size="icon" aria-label="Show folders" className="h-8 w-8 shrink-0 pointer-coarse:size-11" onClick={onOpenSidebar}>
+      <ChevronLeft className="h-5 w-5" />
+    </Button>
+  ) : (
+    <BackButton label={APP_NAME} onClick={goBack} className="-ml-1" />
+  );
   const createNote = () => noteActions.createAndOpen(folderId);
   // Phone and tablet (#830): each list says what it holds. Only a folder offers New note.
   const emptyState = savedSearch ? (
@@ -155,8 +162,7 @@ export function NoteListPane({
               },
             }}
             compact={!isDesktop}
-            onBack={onBack}
-            backLabel={backLabel}
+            back={back}
             className="flex-1"
           />
         ) : folderId === PSEUDO_FOLDERS.archive ? (
@@ -172,8 +178,7 @@ export function NoteListPane({
               { icon: Trash2, label: "Move to Trash", onClick: noteActions.moveArchivedToTrash, destructive: true },
             ]}
             compact={!isDesktop}
-            onBack={onBack}
-            backLabel={backLabel}
+            back={back}
             className="flex-1"
           />
         ) : (
@@ -194,8 +199,7 @@ export function NoteListPane({
           isLoading={isListLoading}
           title={isDesktop ? undefined : savedSearch?.query ?? (viewLabel || "Notes")}
           heading={savedSearch?.query}
-          onBack={onBack}
-          backLabel={backLabel}
+          back={back}
           barStatus={isPhone && <MobileSyncPill />}
           notice={!selectedTag && !savedSearch && <LockedFolderNotice folderId={folderId} />}
           trailing={

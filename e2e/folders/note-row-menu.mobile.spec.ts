@@ -12,7 +12,7 @@ test('a long press in the middle of a note row opens a sheet that is fully on sc
   await withMobilePage(browser, async (page: Page) => {
     await foldersNav(page).getByRole('button', { name: 'Main', exact: true }).tap();
     await page.getByRole('button', { name: 'New note', exact: true }).tap();
-    await page.getByRole('button', { name: /^Back to (?!notes$)/ }).tap();
+    await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).tap();
     const row = page.locator('[data-testid=note-row]:visible').first();
     await expect(row).toBeVisible();
     const box = (await row.boundingBox())!;

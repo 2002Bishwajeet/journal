@@ -7,7 +7,7 @@ import { createFolder, selectFolder, screenshotInBothThemes, waitForNoteSaved } 
 
 const FOLDER = 'Fab folder';
 const fab = (page: Page) => page.getByRole('button', { name: 'New note', exact: true });
-const back = (page: Page) => page.getByRole('button', { name: /^Back to (?!notes$)/ });
+const back = (page: Page) => page.getByRole('button', { name: /^Back to (?!Journal$)/ });
 const rows = (page: Page) => page.getByTestId('note-row');
 
 async function box(locator: Locator) {
@@ -77,7 +77,7 @@ test('the New note button sits in the thumb zone and opens a note in the right f
     await test.step('home: a new note goes to Main', async () => {
       await page.getByRole('navigation', { name: 'Folders' }).getByRole('button', { name: 'Main' }).click();
       const main = routeFolder(page);
-      await page.getByRole('button', { name: 'Back to notes' }).click();
+      await page.getByRole('button', { name: 'Back to Journal' }).click();
       await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
       await fab(page).click();
       await expect(back(page)).toBeVisible();
@@ -86,7 +86,7 @@ test('the New note button sits in the thumb zone and opens a note in the right f
       await expect(fab(page)).toHaveCount(0);
       await back(page).click();
       // Back leaves the note for its folder's list or home; either way, return home.
-      const toHome = page.getByRole('button', { name: 'Back to notes' });
+      const toHome = page.getByRole('button', { name: 'Back to Journal' });
       await expect(toHome.or(page.getByRole('complementary', { name: 'Sidebar' })).first()).toBeVisible();
       if (await toHome.isVisible()) await toHome.click();
     });
@@ -133,7 +133,7 @@ test('in a tag list, the New note button tags the new note (#933)', async ({ bro
     await page.getByPlaceholder('Add tags...').press('Enter');
     await waitForNoteSaved(page);
     await back(page).click();
-    const toHome = page.getByRole('button', { name: 'Back to notes' });
+    const toHome = page.getByRole('button', { name: 'Back to Journal' });
     const sidebar = page.getByRole('complementary', { name: 'Sidebar' });
     await expect(toHome.or(sidebar).first()).toBeVisible();
     if (await toHome.isVisible()) await toHome.click();

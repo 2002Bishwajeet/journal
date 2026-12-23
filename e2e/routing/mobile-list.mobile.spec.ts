@@ -19,7 +19,7 @@ async function box(locator: ReturnType<Page['locator']>) {
 
 async function addNote(page: Page) {
   await page.getByRole('button', { name: 'New note', exact: true }).click();
-  await page.getByRole('button', { name: /^Back to (?!notes$)/ }).click();
+  await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).click();
   await expect(page.getByRole('heading', { name: FOLDER })).toBeVisible();
 }
 
@@ -33,14 +33,24 @@ test('the list screen has one 44 px header, and the group header sticks', async 
     await selectFolder(page, FOLDER);
     await expect(page.getByRole('heading', { name: FOLDER })).toBeVisible();
 
-    await expect(page.getByRole('button', { name: 'Back to notes' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Back to Journal' })).toHaveCount(1);
     await expect(page.getByText(FOLDER, { exact: true }).locator('visible=true')).toHaveCount(1);
 
-    for (const name of ['Back to notes', 'Sort notes']) {
+    for (const name of ['Back to Journal', 'Sort notes']) {
       const b = await box(page.getByRole('button', { name, exact: true }));
       expect(b.width, name).toBeGreaterThanOrEqual(44);
       expect(b.height, name).toBeGreaterThanOrEqual(44);
     }
+
+    // The note's Back is the same button in the same place (#1702).
+    const listBack = page.getByRole('button', { name: 'Back to Journal' });
+    const list = { ...(await box(listBack)), icon: await box(listBack.locator('svg')) };
+    await page.getByRole('button', { name: 'New note', exact: true }).click();
+    const noteBack = page.getByRole('button', { name: `Back to ${FOLDER}` });
+    const note = { ...(await box(noteBack)), icon: await box(noteBack.locator('svg')) };
+    expect({ x: note.x, y: note.y, height: note.height, icon: note.icon }).toEqual({ x: list.x, y: list.y, height: list.height, icon: list.icon });
+    await noteBack.click();
+    await expect(page.getByRole('heading', { name: FOLDER })).toBeVisible();
 
     // Phones create notes with the New note button (#878), not a header New.
     await expect(page.getByRole('button', { name: 'New', exact: true })).toHaveCount(0);
@@ -92,7 +102,7 @@ test('in-app navigation slides; the system Back plays no transition of ours', as
 
     await selectFolder(page, FOLDER);
     await page.getByRole('button', { name: 'New note', exact: true }).click();
-    const back = page.getByRole('button', { name: /^Back to (?!notes$)/ });
+    const back = page.getByRole('button', { name: /^Back to (?!Journal$)/ });
     await expect(back).toBeVisible();
     await expect.poll(slides).toEqual(['forward', 'forward']);
 

@@ -6,7 +6,7 @@ import { withMobilePage } from '../support/mobile';
 // On a phone, the note screen's More button opens an action sheet with every note action;
 // Find in note and Contents work; Back names its folder; New focuses the title (#825).
 
-const back = (page: Page) => page.getByRole('button', { name: /^Back to (?!notes$)/ });
+const back = (page: Page) => page.getByRole('button', { name: /^Back to (?!Journal$)/ });
 const more = (page: Page) => page.getByRole('button', { name: 'More', exact: true });
 const sheet = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });
 const pathParts = (page: Page) => new URL(page.url()).pathname.split('/').filter(Boolean);
