@@ -1,3 +1,6 @@
 ts	phase	decision	why	evidence	result
 2026-12-23T13:15:41+05:30	implement	set contentInsetAdjustmentBehavior to never on the web view scroll view	fixed bottom-0 and h-dvh both end at 759, so the layout viewport is short by the safe areas, not one CSS rule	run 51256043267, src-tauri/src/lib.rs fill_screen	to be proven by the ios-share run
 2026-12-23T13:15:41+05:30	implement	check native element positions, not a web view context	no other step of the ios-share job uses a web context	e2e/ios/share-check.ts height and keyboard steps	29 unit tests pass
+2026-12-23T13:18:44+05:30	implement	ran a separate diagnosis build that logs the unfixed page, then sets the behaviour to never in the same launch	the issue calls the cause not proven; one build shows before and after	run 51279187135 (commit 81c73bbc, temporary branch deleted)	pending: read the baseline and never lines in its log
+2026-12-23T13:18:44+05:30	implement	started the ios-share job on the fix	only way to see the app	run 51279192580	pending
+2026-12-23T13:18:44+05:30	implement	lint and typecheck (tsc -b)	related checks only, CI runs the rest	package.json lint, typecheck	both pass
