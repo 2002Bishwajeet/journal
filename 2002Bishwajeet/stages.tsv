@@ -146,3 +146,8 @@ run	issue	stage	model	minutes
 2026-12-23T06:00:39+05:30	1664	check	sonnet	1
 2026-12-23T06:00:39+05:30	1664	review	sonnet	1.6
 2026-12-23T06:00:39+05:30	1664	publish	haiku	1.9
+2026-12-23T12:00:00+05:30	1097	implement	opus	249.8
+2026-12-23T12:00:00+05:30	1097	simplify	sonnet	0.5
+2026-12-23T12:00:00+05:30	1097	review	opus	3.6
+2026-12-23T12:00:00+05:30	1097	check	sonnet	7.5
+2026-12-23T12:00:00+05:30	1097	publish	haiku	0.4
