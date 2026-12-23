@@ -54,7 +54,7 @@ export function TagInput({ docId, metadata, readOnly = false }: TagInputProps) {
 
   if (readOnly && tags.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2 pointer-coarse:gap-x-2 pointer-coarse:gap-y-6 pointer-coarse:pb-3" onClick={(e) => e.stopPropagation()}>
+    <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2 pointer-coarse:gap-x-2 pointer-coarse:gap-y-6" onClick={(e) => e.stopPropagation()}>
       {tags.map(tag => (
         <span
           key={tag}
@@ -63,11 +63,11 @@ export function TagInput({ docId, metadata, readOnly = false }: TagInputProps) {
           <Hash className="h-3 w-3 text-muted-foreground/50" />
           {tag}
           {!readOnly && (
-            // Touch: a 44 px target around the 12 px icon; the gaps above keep it off the next chip's (#1700).
+            // Touch: a 44 px target around the 12 px icon, above the editor it reaches into; the gaps keep it off the next chip's (#1700).
             <button
               aria-label={`Remove tag ${tag}`}
               onClick={() => removeTag(docId, tag, metadata)}
-              className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-4 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
+              className="relative pointer-coarse:z-1 pointer-coarse:after:absolute pointer-coarse:after:-inset-4 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
             >
               <X className="h-3 w-3" />
             </button>
