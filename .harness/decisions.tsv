@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T14:21:47+05:30	start	new branch from origin/main	no earlier branch	066bf4b7	ok
+2026-12-23T14:21:47+05:30	implement	iOS drops the links row; Android and desktop keep theirs	at most four rows, weakest benefit on iOS goes	c0df1767	ok
+2026-12-23T14:21:47+05:30	implement	Android lock row names notes and folders only	Android app lock needs opt-in encryption	AGENTS.md:474	ok
+2026-12-23T14:21:47+05:30	verify	paywall tests, lint and build pass	unit done	c0df1767	pass
