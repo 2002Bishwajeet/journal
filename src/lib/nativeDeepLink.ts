@@ -19,7 +19,7 @@ const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * another app). Accepts only `journal://note/<id>`, `journal://today`,
  * `journal://new?title=&text=` and `journal://search?q=`; anything else (another
  * scheme, an unknown host, extra path segments, a bad id, an oversize value) is null,
- * so the link is ignored. A link only says where to go: it never changes data.
+ * so the link is ignored. A link only says where to go: at most it starts a blank note.
  * (`journal://share/...`, `save-shared`, `open-shared` and `auth/finalize` belong to
  * `deepLinkRoute`.)
  */
@@ -59,9 +59,10 @@ export function parseNativeDeepLink(link: string): NativeDeepLink | null {
 
 /**
  * The in-app route for a parsed link. `noteFolderId` is the note's folder (the editor
- * route is `/:folderId/:noteId`). `new` opens the share-target screen, which
- * prefills the fields and saves only when the user confirms; every route here is
- * behind the AuthGuard, which keeps the URL across sign-in (#186).
+ * route is `/:folderId/:noteId`). `new` opens a blank note (#1696); with a title or a
+ * text it opens the share-target screen, which prefills the fields and saves only when the
+ * user confirms, so a link never writes text of its own. Every route here is behind the
+ * AuthGuard, which keeps the URL across sign-in (#186).
  */
 export function nativeDeepLinkRoute(link: NativeDeepLink, noteFolderId: string): string {
     switch (link.kind) {
@@ -70,11 +71,11 @@ export function nativeDeepLinkRoute(link: NativeDeepLink, noteFolderId: string):
         case 'today':
             return '/?action=today';
         case 'new': {
+            if (!link.title && !link.text) return '/?action=new';
             const params = new URLSearchParams();
             if (link.title) params.set('title', link.title);
             if (link.text) params.set('text', link.text);
-            const query = params.toString();
-            return `/share-target${query ? `?${query}` : ''}`;
+            return `/share-target?${params.toString()}`;
         }
         case 'search': {
             const params = new URLSearchParams({ action: 'search' });

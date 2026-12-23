@@ -202,6 +202,8 @@ export function useNotes() {
     });
 
     const updateMetadataMutation = useMutation<void, Error, UpdateMetadataParams>({
+        // A local write: offline it would otherwise wait for the network, and be lost with the page (#1691)
+        networkMode: 'always',
         mutationFn: async ({ docId, metadata }) => {
             await updateSearchIndexMetadata(docId, metadata.title, metadata);
             await updateSyncStatus(docId, 'pending');

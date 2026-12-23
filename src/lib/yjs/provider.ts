@@ -3,6 +3,7 @@ import { saveDocumentUpdate, getDocumentUpdates, replaceDocumentUpdates, getSear
 import { documentBroadcast, type DocumentBroadcastMessage } from '@/lib/broadcast';
 import { captureSnapshot } from '@/lib/history/snapshot';
 import { readUnsavedEdits, removeUnsavedEdits, saveUnsavedEdits, unsavedEditDocIds } from './unsavedEdits';
+import { TitleSaver } from './titleSaver';
 
 // Origin tagged on updates that come FROM the database (load/reload). The update
 // handler skips it: replaying stored state is not a new edit, and persisting it
@@ -81,13 +82,13 @@ export class PGliteProvider {
         return saveUnsavedEdits(this.docId, this.sessionUpdates[0]);
     }
 
-    /** A desktop window is closing (#1429, closeFlush.ts): every open note's unload copy is written. */
+    /** A desktop window is closing (#1429, closeFlush.ts): every open note's unload copies are written. */
     static async saveAllBeforeClose(): Promise<void> {
-        await Promise.all([...PGliteProvider.live].map((provider) => {
+        await Promise.all([TitleSaver.saveAll(), ...[...PGliteProvider.live].map((provider) => {
             const saved = provider.saveUnsavedEdits();
             void provider.flush();
             return saved;
-        }));
+        })]);
     }
 
     /**

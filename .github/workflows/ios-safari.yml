@@ -132,9 +132,9 @@ jobs:
           echo "Screenshots and logs: ${{ steps.upload.outputs.artifact-url }}" >> "$GITHUB_STEP_SUMMARY"
 
   # Share → Journal (#1018): shares a page, a text and a photo to the app in the Simulator and
-  # screenshots the three notes (e2e/ios/share-check.ts). Then the App Intents (#1106,
-  # e2e/ios/intents-check.ts) and the App Group files for widgets and intents (#1097,
-  # e2e/ios/bridge-check.ts). It needs the private native/.
+  # screenshots the three notes (e2e/ios/share-check.ts). Then the widgets on the Home Screen and the
+  # Lock Screen (#1105, e2e/ios/widgets-check.ts), the App Intents (#1106, e2e/ios/intents-check.ts), and
+  # the App Group files both read (#1097, e2e/ios/bridge-check.ts). It needs the private native/.
   ios-share:
     if: >-
       github.event_name == 'workflow_dispatch' ||
@@ -193,8 +193,9 @@ jobs:
           npm run tauri:ios:init
           npx tauri ios build --debug --target aarch64-sim --config '{"build":{"beforeBuildCommand":""}}'
           app=$(find src-tauri/gen/apple/build -name '*.app' -not -path '*.xcarchive/*' -prune | head -1)
-          for appex in PlugIns/ShareExtension.appex Extensions/IntentsExtension.appex; do
-            if [ ! -d "$app/$appex" ]; then echo "::error::No app with $appex"; exit 1; fi
+          for name in $(node -p "require('./native/apple/targets.json').map((t) => t.name).join(' ')"); do
+            # An ExtensionKit extension (IntentsExtension) is in Extensions.
+            if [ ! -d "$app/PlugIns/$name.appex" ] && [ ! -d "$app/Extensions/$name.appex" ]; then echo "::error::No app with $name"; exit 1; fi
           done
           echo "IOS_APP=$PWD/$app" >> "$GITHUB_ENV"
 
@@ -233,7 +234,12 @@ jobs:
           xcrun simctl addmedia "$IOS_UDID" src/__tests__/fixtures/images/cover-2400.jpg
           node e2e/ios/share-check.ts
 
-      # Also after a failed step: the checks fail apart.
+      # Also after a failed step before: the checks fail apart.
+      - name: Add each widget, tap it from a cold start and pass midnight
+        if: ${{ !cancelled() && env.IOS_APP }}
+        run: node e2e/ios/widgets-check.ts
+
+      # After the widgets, which start on a day without a note.
       - name: Run the App Intents from Shortcuts and Siri
         if: ${{ !cancelled() && env.IOS_APP }}
         run: node e2e/ios/intents-check.ts
