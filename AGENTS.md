@@ -621,6 +621,7 @@ Enforced minimums for all UI components. Do not go below these:
   |---|---|---|---|
   | Push and pop between screens (`slideNavigate`), Settings drill-down | Horizontal slide: the top screen moves the full width over the one under it, which moves 30 % with a slight dim | `--ease-standard` | `--duration-push` (350 ms) |
   | Bottom and full sheets, the phone assistant panel | Slide up; drag follows the finger; a short drag springs back with the release velocity (`transitions.sheet`, also pull-to-refresh) | open `--ease-standard`, close `--ease-exit` | open `--duration-sheet` (400 ms), close `--duration-sheet-exit` (250 ms) |
+  | Search on a phone (`SearchModal`) | Fade | open `--ease-standard`, close `--ease-exit` | open `--duration-sheet`, close `--duration-sheet-exit` |
   | Centred alerts and dialogs, their overlay | Fade plus scale from 0.95 | `--ease-standard` | `--duration-fade` (200 ms) |
   | Tab bar and New note button | Fade up 12 px when they show; hide at once (a push carries them off) | `--ease-standard` | `--duration-fade` |
   | New note button press | Scale to 0.94 | `--ease-standard` | `--duration-press` (100 ms) |
