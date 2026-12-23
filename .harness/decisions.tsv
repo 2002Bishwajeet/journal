@@ -8,3 +8,5 @@ ts	phase	decision	why	evidence	result
 2026-12-23T09:50:19+05:30	implement	merged main; native branch merged with native main (#42) and the gitlink moved	the submodule conflicted	native a88e7fd	ok
 2026-12-23T09:50:19+05:30	implement	the last probe run is green but not proof: its w-lock-pick step failed and the probe workflow hid it	the step ran `|| ls`	ios-safari run 51229024894	replaced by assertions
 2026-12-23T09:50:19+05:30	implement	widgets-check.ts asserts previews, 7 cold taps, refresh and midnight; bridge-check.ts looks at the hidden and signed-out widgets	the redacted and signed-out states need the real purge	e2e/ios/widgets-check.ts, e2e/ios/bridge-check.ts	needs an ios-share run
+2026-12-23T09:55:25+05:30	unit	lint, build with and without native/, related Vitest files and the Xcode target script tests pass	the web side and the target script need no Mac	147 Vitest tests; apple-targets_test.rb 5 runs, 0 failures; 6db1406d	ok
+2026-12-23T09:55:25+05:30	gate	ci-gate stops at verify: no passed ios-share run of this commit yet	verify.sh wants the Simulator evidence first	ios-safari run 51246004387	waiting for the run; then run the gate again
