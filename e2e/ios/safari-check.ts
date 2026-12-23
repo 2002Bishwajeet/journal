@@ -9,6 +9,7 @@ import {
   gestureProblems,
   layoutProblems,
   measureLayout,
+  newNoteProblems,
   safeAreaProblem,
   startGestureProbe,
   stopGestureProbe,
@@ -434,7 +435,16 @@ try {
     await screenshot('editor-missing').catch(() => {});
     throw new Error(`${error.message}; page text: ${shown.replace(/\s+/g, ' ')}`);
   });
-  await check('note');
+  // The keyboard opens for the title (#1730): unlike the editor's below, a missing one fails.
+  const newNoteKeyboard = await browser.waitUntil(() => browser.isKeyboardShown(), { timeout: 5_000 }).then(() => true, () => false);
+  const newNote = newNoteProblems((await check('note')).focused?.name, newNoteKeyboard);
+  failures.push(...newNote.map((p) => `new-note-keyboard: ${p}`));
+  summary.push(`| new-note-keyboard | | ${newNote.join('<br>') || 'none'} |`);
+  console.log(`${newNote.length ? '✗' : '✓'} new-note-keyboard${newNote.map((p) => `\n    ${p}`).join('')}`);
+  await checkZoom('the new note title');
+  // Down again, so the tap on the middle of the editor does not land on the keyboard.
+  await browser.execute(() => (document.activeElement as HTMLElement | null)?.blur());
+  await waitFor('the keyboard to close', () => (visualViewport?.height ?? innerHeight) >= innerHeight - 1, 10_000).catch(() => {});
 
   // Tap into the editor, then type through the software keyboard itself.
   await tap('.ProseMirror');

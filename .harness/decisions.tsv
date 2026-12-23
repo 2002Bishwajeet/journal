@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T10:48:46Z	build	Unseen textarea focused in the tap, handed over to the title	iOS opens the keyboard only for a focus() in the tap	src/lib/newNoteFocus.ts	unit tests pass
+2026-12-23T10:48:46Z	build	10 s limit on the helper field	Offline creates pause and a failed editor load never shows a title	src/lib/newNoteFocus.ts	unit test passes
+2026-12-23T10:48:46Z	build	Typed text enters the title through an input event, not setState in the effect	react-hooks/set-state-in-effect; the same path as typing also saves it	src/components/editor/TipTapEditor.tsx	unit test passes
+2026-12-23T10:48:46Z	build	EmptyEditorPage uses createNewNote too	A tablet shows its Create New Note button	src/pages/EmptyEditorPage.tsx	typecheck passes
+2026-12-23T10:48:46Z	verify	Run the iOS Safari workflow on the branch	Only the simulator can show that the keyboard opens	.github/workflows/ios-safari.yml	started after the push

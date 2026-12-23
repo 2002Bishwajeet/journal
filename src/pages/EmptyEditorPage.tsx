@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { useNotes } from "@/hooks/useNotes";
 import { useFolders, resolveNoteFolderId } from "@/hooks/useFolders";
 import { useCanEdit } from "@/hooks/useCanEdit";
+import { createNewNote } from "@/lib/newNoteFocus";
 
 export default function EmptyEditorPage({ overrideFolderId }: { overrideFolderId?: string } = {}) {
   // MotionConfig reducedMotion="user" drops transforms but keeps opacity fades.
@@ -23,9 +24,9 @@ export default function EmptyEditorPage({ overrideFolderId }: { overrideFolderId
   const canEdit = useCanEdit();
 
   const handleCreateNote = async () => {
-    const { docId, folderId: newFolderId } = await createNote({
-      folderId: resolveNoteFolderId(folderId, folders),
-    });
+    const { docId, folderId: newFolderId } = await createNewNote(() =>
+      createNote({ folderId: resolveNoteFolderId(folderId, folders) }),
+    );
     if (docId) {
       navigate(`/${newFolderId}/${docId}`);
     }

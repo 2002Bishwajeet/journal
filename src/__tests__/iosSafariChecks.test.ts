@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bootProblem, gestureProblems, layoutProblems, safeAreaProblem, zoomProblems, type GestureProbe, type Layout } from '../../e2e/ios/checks';
+import { bootProblem, gestureProblems, layoutProblems, newNoteProblems, safeAreaProblem, zoomProblems, type GestureProbe, type Layout } from '../../e2e/ios/checks';
 
 // A clean iPhone 15 portrait layout in Safari, keyboard down.
 const ok: Layout = {
@@ -31,6 +31,15 @@ const keyboard: Layout = {
   sidebarFooter: null,
   tabBar: null,
 };
+
+describe('New note keyboard check (#1730)', () => {
+  it('should fail when the keyboard is not shown or the title is not focused after New note', () => {
+    expect(newNoteProblems('textarea[Untitled]', true)).toEqual([]);
+    expect(newNoteProblems('textarea[Untitled]', false)).toEqual(['the keyboard did not open after a tap on New note']);
+    expect(newNoteProblems('textarea[]', true)).toEqual(['after New note the focus is on textarea[], not on the title']);
+    expect(newNoteProblems(undefined, false)).toHaveLength(2);
+  });
+});
 
 describe('iOS Safari layout checks', () => {
   it('should pass a clean layout, with and without the keyboard', () => {
