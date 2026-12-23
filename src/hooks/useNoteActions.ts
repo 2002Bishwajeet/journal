@@ -109,7 +109,10 @@ export function useNoteActions({
         slideNavigate("forward", () => navigate(notePath(id)));
     };
 
-    /** `openNeighbour` off (a phone): the open note goes to Trash and the list shows, not the next note. */
+    /**
+     * `openNeighbour` off (a phone): the open note goes to Trash and the list shows, not the next note.
+     * Resolves to whether the note moved.
+     */
     const deleteAndSelectNeighbour = async (id: string, { openNeighbour = true } = {}) => {
         // Find the next note to select
         const currentIndex = notes.findIndex((n) => n.docId === id);
@@ -132,7 +135,7 @@ export function useNoteActions({
             await trashNote(id);
         } catch {
             toast.error("Couldn't move note to Trash");
-            return;
+            return false;
         }
 
         // If the deleted note is the one currently open, leave it: Back must never reopen it.
@@ -147,6 +150,16 @@ export function useNoteActions({
                 backTo(listParam ? `/${listParam}` : `/${folderId}`);
             }
         }
+        return true;
+    };
+
+    /** The swiped row's Trash button (#1715): no dialog, so the toast offers Undo. */
+    const trashWithUndo = async (id: string) => {
+        if (!(await deleteAndSelectNeighbour(id))) return;
+        toast('Moved to Trash', {
+            duration: 6000,
+            action: { label: 'Undo', onClick: () => restoreFromTrash(id) },
+        });
     };
 
     // Where a new note goes, typed or voice (#1258). Falls back to Main for pseudo-folder routes
@@ -182,6 +195,7 @@ export function useNoteActions({
         unarchive,
         moveArchivedToTrash,
         deleteAndSelectNeighbour,
+        trashWithUndo,
         createAndOpen,
         newNoteTarget,
         moveToFolder,

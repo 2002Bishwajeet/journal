@@ -42,7 +42,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       mobileOffset={{ bottom: "calc(var(--fab-clearance, 16px) + env(safe-area-inset-bottom))" }}
       toastOptions={{
         classNames: {
-          actionButton: "[@media(pointer:coarse)]:!h-11",
+          actionButton: "justify-center [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!min-w-11",
           cancelButton: "[@media(pointer:coarse)]:!h-11",
         },
       }}

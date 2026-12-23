@@ -96,6 +96,7 @@ function list(onCreateNote = vi.fn(), notes: NoteListEntry[] = [note]) {
       onSelectNote={vi.fn()}
       onCreateNote={onCreateNote}
       onDeleteNote={vi.fn()}
+      onSwipeTrash={vi.fn()}
       onShareNote={vi.fn()}
     />
   );
