@@ -1,0 +1,2 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T13:34:38+05:30	implement	pin 10 uses lines to SHAs re-resolved with git ls-remote; unit test enforces SHA plus version comment; add github-actions to Dependabot	issue acceptance criteria	dcd2fd65	verify.sh, lint, tsc -b pass
