@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { resolveNoteFolderId } from '@/hooks/useFolders';
+import { markNewNote } from '@/lib/newNoteFocus';
 import type { NoteListEntry } from '@/types';
 
 interface UseLayoutUrlActionsOptions {
@@ -64,19 +65,23 @@ export function useLayoutUrlActions({
                 else openSearch(true);
             } else if (action === 'new') {
                 // Cold start: wait for folders, or resolveNoteFolderId falls back to Main.
-                if (isFolderLoading || handledNewNoteRef.current) return;
+                if (isFolderLoading || canEdit === undefined || handledNewNoteRef.current) return;
                 handledNewNoteRef.current = true;
 
-                const targetFolderId = resolveNoteFolderId(folderId, folders);
-                const { docId, folderId: newFolderId } = await createNote(targetFolderId);
-                // The new URL has no ?action, so skip the setSearchParams cleanup
-                // below: it would resolve against the stale pathname and overwrite
-                // this entry, bouncing back to "/".
-                navigate(`/${newFolderId}/${docId}`, {
-                    replace: true,
-                    viewTransition: true,
-                });
-                return;
+                // Read-only (#1176): no note, only the cleanup below.
+                if (canEdit) {
+                    const targetFolderId = resolveNoteFolderId(folderId, folders);
+                    const { docId, folderId: newFolderId } = await createNote(targetFolderId);
+                    markNewNote(docId);
+                    // The new URL has no ?action, so skip the setSearchParams cleanup
+                    // below: it would resolve against the stale pathname and overwrite
+                    // this entry, bouncing back to "/".
+                    navigate(`/${newFolderId}/${docId}`, {
+                        replace: true,
+                        viewTransition: true,
+                    });
+                    return;
+                }
             } else if (action === 'today') {
                 if (canEdit === undefined || handledTodayRef.current) return;
                 handledTodayRef.current = true;
