@@ -56,6 +56,15 @@ describe('followKeyboard', () => {
         expect(vars()).toEqual(['', '']);
     });
 
+    it('should follow the window growing back when the visual viewport says nothing', () => {
+        Object.defineProperty(window, 'innerHeight', { value: 436, configurable: true });
+        vv.height = 436;
+        followKeyboard(el);
+        Object.defineProperty(window, 'innerHeight', { value: 659, configurable: true });
+        window.dispatchEvent(new Event('resize'));
+        expect(vars()).toEqual(['218px', '436px']);
+    });
+
     it('should stop following once cleaned up', () => {
         followKeyboard(el)!();
         vv.set({ height: 450 });

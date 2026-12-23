@@ -71,3 +71,42 @@ test('a pending change: both sign-out entry points warn it will be lost', async 
   await expect(sidebarConfirm.getByText(/will be lost/)).toHaveText(settingsCopy!);
   await sidebarConfirm.getByRole('button', { name: 'Cancel' }).click();
 });
+
+test('the account shows the public photo and name, on a phone and on desktop (#1728)', async ({ app }) => {
+  const headers = { 'access-control-allow-origin': '*' };
+  await app.context().route('https://e2e-owner.homebase.test/pub/image', (route) =>
+    route.fulfill({
+      contentType: 'image/png',
+      headers,
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    }),
+  );
+  await app.context().route('https://e2e-owner.homebase.test/pub/profile', (route) =>
+    route.fulfill({ headers, json: { name: 'Frodo Baggins' } }),
+  );
+  const settle = () => app.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+  const shot = async (name: string) => {
+    await settle();
+    await app.screenshot({ path: test.info().outputPath(`${name}.png`) });
+  };
+
+  await app.setViewportSize({ width: 390, height: 844 });
+  await app.reload();
+  await app.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Settings' }).click();
+  const dialog = app.getByRole('dialog');
+  const row = dialog.getByRole('button', { name: /^Account, Frodo Baggins, e2e-owner\.homebase\.test/ });
+  await expect(row.locator('img')).toBeVisible();
+  await shot('settings-list-phone');
+
+  await row.click();
+  await expect(dialog.getByRole('region', { name: 'Account' })).toContainText('Frodo Baggins');
+  await shot('settings-account-phone');
+
+  await app.setViewportSize({ width: 1280, height: 800 });
+  const panel = dialog.getByRole('tabpanel');
+  await expect(panel).toContainText('Frodo Baggins');
+  await shot('settings-account-desktop');
+});

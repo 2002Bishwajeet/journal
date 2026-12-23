@@ -15,7 +15,7 @@ import { clearReminders } from '@/lib/native/reminders';
 import { emitBridgePurge } from '@/lib/native/bridge';
 import { clearUserActivity } from '@/lib/native/userActivity';
 import { nativePlatform } from '@/lib/native';
-import { SESSION_STORAGE_KEY, TABS_STORAGE_KEY, RECENT_NOTES_KEY, RECENT_SEARCHES_KEY, OWNER_PHOTO_KEY, BOOT_STARTS_KEY } from '@/lib/storage';
+import { SESSION_STORAGE_KEY, TABS_STORAGE_KEY, RECENT_NOTES_KEY, RECENT_SEARCHES_KEY, OWNER_PHOTO_KEY, OWNER_NAME_KEY, BOOT_STARTS_KEY } from '@/lib/storage';
 import { discardResumeState } from '@/lib/resumeRestore';
 import { discardAllUnsavedEdits } from '@/lib/yjs/unsavedEdits';
 import { clearSessionHint, setSessionHint } from '@/lib/sessionHint';
@@ -143,6 +143,7 @@ export function useAuth() {
         localStorage.removeItem(RECENT_NOTES_KEY);
         localStorage.removeItem(RECENT_SEARCHES_KEY);
         localStorage.removeItem(OWNER_PHOTO_KEY);
+        localStorage.removeItem(OWNER_NAME_KEY);
         localStorage.removeItem(BOOT_STARTS_KEY);
         discardResumeState();
         discardAllUnsavedEdits();

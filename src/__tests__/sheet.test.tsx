@@ -215,6 +215,24 @@ describe('followKeyboardBottom', () => {
         expect(el.style.getPropertyValue('--sheet-h')).toBe('436px');
     });
 
+    it.each(['resize', 'scroll'])('sits on the keyboard once the window reports the new innerHeight by %s', (type) => {
+        // Safari undoes the page scroll: innerHeight goes back to 659 and the visual viewport says nothing (#1665).
+        stubViewport({ height: 436, offsetTop: 0, scale: 1 });
+        vi.stubGlobal('innerHeight', 436);
+        const el = document.createElement('div');
+        const cleanup = followKeyboardBottom(el)!;
+        expect(el.style.getPropertyValue('--sheet-bottom')).toBe('0px');
+
+        vi.stubGlobal('innerHeight', 659);
+        window.dispatchEvent(new Event(type));
+        expect(el.style.getPropertyValue('--sheet-bottom')).toBe('223px');
+
+        cleanup();
+        vi.stubGlobal('innerHeight', 800);
+        window.dispatchEvent(new Event(type));
+        expect(el.style.getPropertyValue('--sheet-bottom')).toBe('223px');
+    });
+
     it('sits on the keyboard in the iOS app, where innerHeight shrinks by the page scroll', () => {
         // WKWebView on an iPhone 15: clientHeight 852, scrolled 118px, innerHeight 852 - 118.
         stubViewport({ height: 456, offsetTop: 118, scale: 1 });
