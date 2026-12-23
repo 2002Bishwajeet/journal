@@ -25,8 +25,8 @@ const startSession = () => remote({
     'appium:newCommandTimeout': 300,
   },
 });
-// The first launch of WebDriverAgent on a new Simulator can hang, as in safari-check.ts.
-export const browser = await startSession().catch(startSession);
+// The first launch of WebDriverAgent on a new Simulator can hang, as in safari-check.ts, and the second too.
+export const browser = await startSession().catch(startSession).catch(startSession);
 
 let shots = 0;
 export const screenshot = (name: string) => browser.saveScreenshot(`${OUT}/${String(++shots).padStart(2, '0')}-${name}.png`);
