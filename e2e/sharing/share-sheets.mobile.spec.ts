@@ -24,7 +24,7 @@ async function makeNote(page: Page) {
   await foldersNav(page).getByRole('button', { name: 'Main', exact: true }).tap();
   await page.getByRole('button', { name: 'New note', exact: true }).tap();
   await expect(page.getByRole('textbox', { name: 'Note title' })).toBeVisible();
-  await page.getByRole('button', { name: /^Back to (?!notes$)/ }).tap();
+  await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).tap();
   await expect.poll(() => new URL(page.url()).pathname.split('/').filter(Boolean).length).toBe(1);
   await expect(noteRow(page)).toHaveCount(1);
 }
@@ -142,7 +142,7 @@ test('Version history is a full sheet', async ({ browser }) => {
     // note saves a version, and the sheet lists the earlier ones.
     await page.clock.install();
     const title = `History sheet ${Date.now()}`;
-    const back = page.getByRole('button', { name: /^Back to (?!notes$)/ });
+    const back = page.getByRole('button', { name: /^Back to (?!Journal$)/ });
     await foldersNav(page).getByRole('button', { name: 'Main', exact: true }).tap();
     await page.getByRole('button', { name: 'New note', exact: true }).tap();
     await activeTitleInput(page).fill(title);

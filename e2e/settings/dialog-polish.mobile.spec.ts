@@ -102,7 +102,7 @@ async function shootAll(page: Page, size: string, phone: boolean) {
     await foldersNav(page).getByRole('button', { name: 'Main', exact: true }).tap();
     await page.getByRole('button', { name: 'New note', exact: true }).tap();
     await page.getByRole('textbox', { name: 'Note title' }).fill(title);
-    await page.getByRole('button', { name: /^Back to (?!notes$)/ }).tap();
+    await page.getByRole('button', { name: /^Back to (?!Journal$)/ }).tap();
     await expect.poll(() => new URL(page.url()).pathname.split('/').filter(Boolean).length).toBe(1);
   } else {
     await createNote(page, { title, body: 'body' });
