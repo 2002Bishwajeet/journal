@@ -528,7 +528,7 @@ describe('hosted MCP: the OAuth flow', () => {
         }
     });
 
-    it('limits registrations and consent pages per client IP, refuses a large registration, and lets clients expire after a week', async () => {
+    it('limits registrations and consent pages per client IP, and refuses a large registration', async () => {
         vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
         const s = setup();
         const client = { client_name: 'Web', redirect_uris: ['https://app.example/cb'], token_endpoint_auth_method: 'none' };
@@ -541,7 +541,6 @@ describe('hosted MCP: the OAuth flow', () => {
 
         const rows = s.kv.db.prepare("SELECT expiration FROM kv WHERE key LIKE 'client:%'").all() as { expiration: number }[];
         expect(rows.length).toBe(10);
-        for (const { expiration } of rows) expect(expiration - Date.now() / 1000).toBeCloseTo(7 * 24 * 60 * 60, -2);
 
         const consent = (ip: string) => consentFrom(s, ip);
         for (let i = 0; i < 30; i++) expect((await consent('203.0.113.9')).status).toBe(200);
@@ -572,8 +571,62 @@ describe('hosted MCP: the OAuth flow', () => {
         expect((await registerDcr(s, DCR_CLIENT, '198.51.100.200')).status).toBe(429);
 
         const consent = (ip: string) => consentFrom(s, ip);
-        for (let i = 0; i < 60; i++) expect((await consent(`192.0.2.${i}`)).status).toBe(200);
+        for (let i = 0; i < 300; i++) expect((await consent(`10.0.${i >> 8}.${i & 255}`)).status).toBe(200);
         expect((await consent('192.0.2.200')).status).toBe(429);
+    });
+
+    /** Registers a DCR client; `signIn` finishes a sign-in with it, up to the code exchange. */
+    async function dcrClient(s: Setup) {
+        const response = await registerDcr(s, DCR_CLIENT);
+        expect(response.status).toBe(201);
+        const { client_id } = (await response.json()) as { client_id: string };
+        return {
+            id: client_id,
+            signIn: () => connectCimd(s, DCR_CLIENT.redirect_uris[0], client_id),
+            /** Seconds until the stored registration is gone, or null once it is. */
+            async lifetime() {
+                const { keys } = await s.kv.list({ prefix: `client:${client_id}` });
+                return keys[0] ? keys[0].expiration! - Math.floor(Date.now() / 1000) : null;
+            },
+        };
+    }
+    const wait = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
+
+    it('does not extend a client that only revokes a junk token', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+        const s = setup();
+        const client = await dcrClient(s);
+        const revoked = await s.appFetch(`${ISSUER}/oauth/token`, form({ client_id: client.id, token: 'x' }));
+        expect(revoked.status).toBe(200);
+        expect(await client.lifetime()).toBe(60 * 60);
+    });
+
+    it('removes a client that never signed in after one hour', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+        const client = await dcrClient(setup());
+        expect(await client.lifetime()).toBe(60 * 60);
+        wait(59);
+        expect(await client.lifetime()).toBe(60);
+        wait(1);
+        expect(await client.lifetime()).toBeNull();
+    });
+
+    it('a client that signed in keeps its registration for a week', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+        const client = await dcrClient(setup());
+        await client.signIn();
+        expect(await client.lifetime()).toBe(7 * 24 * 60 * 60);
+        wait(2 * 60);
+        expect(await client.lifetime()).toBe(7 * 24 * 60 * 60 - 2 * 60 * 60);
+    });
+
+    it('keeps a client through a sign-in that takes 30 minutes', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+        const client = await dcrClient(setup());
+        wait(30);
+        await client.signIn();
+        wait(60);
+        expect(await client.lifetime()).toBe(7 * 24 * 60 * 60 - 60 * 60);
     });
 
     it('refuses new registrations with a 503 once the store holds 5000 clients', async () => {
