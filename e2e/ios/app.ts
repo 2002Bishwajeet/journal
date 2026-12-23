@@ -1,5 +1,5 @@
-// The Appium session of the ios-share job's checks (share-check.ts, bridge-check.ts), which drive the
-// iOS app in the Simulator and read its App Group container from the Mac.
+// The Appium session of the ios-share job's checks (share-check.ts, widgets-check.ts, bridge-check.ts),
+// which drive the iOS app in the Simulator and read its App Group container from the Mac.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { remote } from 'webdriverio';
@@ -38,6 +38,32 @@ export async function find(predicate: string, timeout = 30_000) {
   return el;
 }
 export const tap = async (predicate: string, timeout?: number) => (await find(predicate, timeout)).click();
+/** Every match, also those iOS says are not visible. */
+export const all = (predicate: string) => browser.$$(`-ios predicate string:${predicate}`);
+
+const pressHome = async () => {
+  await browser.execute('mobile: pressButton', { name: 'home' });
+  await browser.pause(1500);
+};
+/** Shows the first page of the Home Screen. From an app or another page, the first press only leaves it. */
+export async function home() {
+  await pressHome();
+  await pressHome();
+}
+/** Locks the Simulator and wakes the Lock Screen. */
+export async function lockScreen() {
+  // `lock` does nothing on the Lock Screen, and the press then leaves it.
+  await browser.execute('mobile: unlock');
+  await browser.execute('mobile: lock');
+  await browser.pause(2000);
+  await pressHome();
+}
+/** Waits until `count` widgets on the Home Screen show a text that contains `label`. */
+export const widgetsShow = (label: string, count: number) =>
+  browser.waitUntil(async () => (await all(`visible == true AND type == 'XCUIElementTypeStaticText' AND label CONTAINS "${label}"`).length) >= count, {
+    timeout: 60_000,
+    timeoutMsg: `fewer than ${count} widgets show "${label}"`,
+  });
 
 export const simctl = (...args: string[]) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
 /** The App Group's folder on the Mac. */

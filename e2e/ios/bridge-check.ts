@@ -1,9 +1,10 @@
 // The App Group bridge in the iOS Simulator (#1097): edits a note, queues actions by hand, hides the
-// notes and signs out, and checks the files widgets and intents would read. Runs after share-check.ts,
-// which leaves a note to edit. CI only (the ios-share job in .github/workflows/ios-safari.yml).
+// notes and signs out, and checks the files widgets and intents would read, and the widgets
+// widgets-check.ts added (#1105). Runs after share-check.ts, which leaves a note to edit. CI only (the
+// ios-share job in .github/workflows/ios-safari.yml).
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import type { BridgeAction, BridgeSnapshot } from '../../src/lib/native/bridge.ts';
-import { APP, APP_GROUP, OUT, UDID, browser, failures, find, screenshot, simctl, step, tap } from './app.ts';
+import { APP, APP_GROUP, OUT, UDID, browser, failures, find, home, lockScreen, screenshot, simctl, step, tap, widgetsShow } from './app.ts';
 
 const BRIDGE = `${APP_GROUP}/Bridge`;
 const ACTIONS = `${BRIDGE}/Actions`;
@@ -30,7 +31,9 @@ const returnToApp = () => browser.execute('mobile: backgroundApp', { seconds: 3 
 await step('edit', async () => {
   await browser.execute('mobile: launchApp', { bundleId: APP });
   await waitFor('a note in snapshot.json', () => existsSync(`${BRIDGE}/snapshot.json`) && snapshot().recent.length > 0, 120_000);
-  await browser.execute('mobile: deepLink', { url: `journal://note/${snapshot().recent[0].id}`, bundleId: APP });
+  const { recent, today } = snapshot();
+  // Not today's note, which widgets-check.ts made: its title is its date.
+  await browser.execute('mobile: deepLink', { url: `journal://note/${recent.find((note) => note.id !== today.id)!.id}`, bundleId: APP });
   await (await find(`label == 'Note title'`)).addValue('zebra');
   const typed = Date.now();
   await waitFor('the edit in snapshot.json', () => titled('zebra') === 1, 10_000);
@@ -91,6 +94,17 @@ await step('hidden', async () => {
   if (!snapshot().redacted || /title|snippet|zebra/.test(snapshotText())) throw new Error(`titles in the snapshot: ${snapshotText()}`);
   writeFileSync(`${OUT}/snapshot-redacted.json`, snapshotText());
   await screenshot('bridge-hidden');
+  // Today in two sizes and Recent notes.
+  await home();
+  await widgetsShow('Open Journal', 3);
+  await screenshot('widgets-hidden');
+  const shown = await browser.getPageSource();
+  const titles = before.redacted ? [] : before.recent.map((note) => note.title).filter((title) => title && shown.includes(title));
+  if (titles.length) throw new Error(`titles in the widgets: ${titles.join(', ')}`);
+  await lockScreen();
+  await screenshot('widgets-hidden-lock');
+  await browser.execute('mobile: unlock');
+  await browser.execute('mobile: activateApp', { bundleId: APP });
 });
 
 await step('sign-out', async () => {
@@ -110,6 +124,9 @@ await step('sign-out', async () => {
   await browser.pause(8000);
   if (existsSync(BRIDGE)) throw new Error('the files came back after the sign-out');
   await screenshot('bridge-signed-out');
+  await home();
+  await widgetsShow('Sign in to Journal', 3);
+  await screenshot('widgets-signed-out');
 });
 
 if (failures.length) {
