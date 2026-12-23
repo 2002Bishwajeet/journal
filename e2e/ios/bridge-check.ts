@@ -109,7 +109,8 @@ await step('hidden', async () => {
 
 await step('sign-out', async () => {
   queue('hand-3', 'Never imported');
-  await tap(`type == 'XCUIElementTypeButton' AND label == 'Settings'`);
+  // The app is still on Security, or on its first screen if iOS ended it in the background.
+  await tap(`type == 'XCUIElementTypeButton' AND label IN {'Settings', 'Back to Settings'}`);
   await tap(`type == 'XCUIElementTypeButton' AND label CONTAINS 'Account'`);
   await tap(`type == 'XCUIElementTypeButton' AND label == 'Sign out'`);
   await find(`type == 'XCUIElementTypeStaticText' AND label == 'Sign out?'`);

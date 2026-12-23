@@ -11,7 +11,7 @@ import { EditorContent } from "@tiptap/react";
 import type { DocumentMetadata } from "@/types";
 import { TitleSaver } from "@/lib/yjs/titleSaver";
 import { readingTimeMinutes } from "@/lib/editor/extractHeadings";
-import { takeNewNote } from "@/lib/newNoteFocus";
+import { closeKeyboard, takeNewNote } from "@/lib/newNoteFocus";
 import { useEditorContext } from "./EditorContext";
 
 import EditorToolbar from "./EditorToolbar";
@@ -64,15 +64,6 @@ export default function TipTapEditor({
   const { editor, isLoading, readOnly } = useEditorContext();
   const [title, setTitle] = useState(fieldTitle(metadata.title));
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
-
-  // The field exists once the note has loaded. Take the mark on every layout, so a note made
-  // on desktop does not take the focus later on a touch layout.
-  useEffect(() => {
-    const field = titleInputRef.current;
-    if (!field || !takeNewNote(noteId) || !focusNewTitle) return;
-    field.focus();
-    field.select();
-  }, [isLoading, focusNewTitle, noteId]);
 
   useEffect(() => {
     const field = titleInputRef.current;
@@ -147,6 +138,21 @@ export default function TipTapEditor({
       })
     );
   };
+
+  // The field exists once the note has loaded. Take the mark on every layout, so a note made
+  // on desktop does not take the focus later on a touch layout. Runs after the TitleSaver
+  // effect: text typed before the title was ready (#1730) is saved as if typed here.
+  useEffect(() => {
+    const field = titleInputRef.current;
+    if (!field || !takeNewNote(noteId)) return;
+    if (focusNewTitle) field.focus();
+    const typed = closeKeyboard();
+    if (typed) {
+      // The prototype's setter: React ignores the input event of a value set through the element's own.
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, typed);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (focusNewTitle) field.select();
+  }, [isLoading, focusNewTitle, noteId]);
 
   if (isLoading) return <LoadingNote />;
 
