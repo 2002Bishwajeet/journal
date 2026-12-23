@@ -148,6 +148,8 @@ test('the swiped row moves to Trash with no dialog, and Undo brings it back', as
     await drag(cdp, { x: 300, y }, { x: 200, y });
     await expect.poll(() => trashShown(row)).toBe(true);
 
+    // A person's pause: Chromium sends no click for a touch right after a swipe.
+    await page.waitForTimeout(500);
     await row.getByRole('button', { name: 'Move to Trash' }).tap();
     await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toHaveCount(0);
     await expect(row).toHaveCount(0);
