@@ -90,12 +90,14 @@ export function useNativeBridge(license: BridgeLicense | undefined): void {
             });
             await invokeNative(BRIDGE_PLUGIN, 'bridge_write_snapshot', { snapshot });
         };
-        // No wait once the user leaves the app: iOS soon stops the page.
+        const writeNow = () => {
+            write().catch((err: unknown) => console.error('[useNativeBridge] Snapshot write failed:', err));
+        };
+        // No timer once the user leaves the app: a hidden page's can be throttled, and iOS soon stops the page.
         const schedule = () => {
             clearTimeout(timer);
-            timer = setTimeout(() => {
-                write().catch((err: unknown) => console.error('[useNativeBridge] Snapshot write failed:', err));
-            }, isForeground() ? SNAPSHOT_DEBOUNCE_MS : 0);
+            if (isForeground()) timer = setTimeout(writeNow, SNAPSHOT_DEBOUNCE_MS);
+            else writeNow();
         };
         schedule();
         // Back in the app, "today" may have rolled over while it was away.

@@ -12,6 +12,8 @@ import { usesEncryptedDatabase } from '@/lib/db/databaseKey';
  * a note loads (see PGliteProvider.pruneUnsavedEdits).
  */
 const KEY_PREFIX = 'journal-unsaved-edits:';
+/** The same for a note's title (#1691), which is a database column and not part of the document. */
+const TITLE_PREFIX = 'journal-unsaved-title:';
 /** A copy the native app sealed with its database's keychain key (#1429, sealed.ts). */
 const SEALED_PREFIX = 'sealed:';
 
@@ -34,9 +36,12 @@ const nextGeneration = (key: string) => {
  * background (visibilitychange), and a closing desktop window waits for it (closeFlush.ts).
  * Resolves once the copy is written, or wasn't (logged).
  */
-export async function saveUnsavedEdits(docId: string, update: Uint8Array): Promise<void> {
+export function saveUnsavedEdits(docId: string, update: Uint8Array): Promise<void> {
+    return saveCopy(KEY_PREFIX + docId, update);
+}
+
+async function saveCopy(key: string, update: Uint8Array): Promise<void> {
     if (discarded) return;
-    const key = KEY_PREFIX + docId;
     if (!usesEncryptedDatabase()) {
         writeString(key, uint8ArrayToBase64(update));
         return;
@@ -53,22 +58,25 @@ export async function saveUnsavedEdits(docId: string, update: Uint8Array): Promi
 
 /** The native app: seals the plaintext copies an older build left (#1429), once the database's key is in. */
 export async function sealPlaintextCopies(): Promise<void> {
-    await Promise.all(unsavedEditDocIds().map((docId) => {
-        const stored = readString(KEY_PREFIX + docId);
-        return stored && !stored.startsWith(SEALED_PREFIX) ? saveUnsavedEdits(docId, base64ToUint8Array(stored)) : undefined;
+    await Promise.all(copyKeys().map((key) => {
+        const stored = readString(key);
+        return stored && !stored.startsWith(SEALED_PREFIX) ? saveCopy(key, base64ToUint8Array(stored)) : undefined;
     }));
 }
 
 /** Android, once encryption is off (#1435): the sealed copies, whose key goes with the encrypted store. */
 export function removeSealedCopies(): void {
-    for (const docId of unsavedEditDocIds()) {
-        if (readString(KEY_PREFIX + docId)?.startsWith(SEALED_PREFIX)) removeKey(KEY_PREFIX + docId);
+    for (const key of copyKeys()) {
+        if (readString(key)?.startsWith(SEALED_PREFIX)) removeKey(key);
     }
 }
 
 /** Null too for a sealed copy the store key can't open (the app is locked). */
-export async function readUnsavedEdits(docId: string): Promise<Uint8Array | null> {
-    const key = KEY_PREFIX + docId;
+export function readUnsavedEdits(docId: string): Promise<Uint8Array | null> {
+    return readCopy(KEY_PREFIX + docId);
+}
+
+async function readCopy(key: string): Promise<Uint8Array | null> {
     const stored = readString(key);
     if (!stored) return null;
     if (!stored.startsWith(SEALED_PREFIX)) return base64ToUint8Array(stored);
@@ -77,31 +85,79 @@ export async function readUnsavedEdits(docId: string): Promise<Uint8Array | null
 }
 
 /** With `copy`, only while the stored copy is still that one, not a newer one another page wrote. */
-export async function removeUnsavedEdits(docId: string, copy?: Uint8Array): Promise<void> {
-    if (copy) {
-        const stored = await readUnsavedEdits(docId);
-        if (!stored || uint8ArrayToBase64(stored) !== uint8ArrayToBase64(copy)) return;
-    }
-    nextGeneration(KEY_PREFIX + docId);
-    removeKey(KEY_PREFIX + docId);
+export function removeUnsavedEdits(docId: string, copy?: Uint8Array): Promise<void> {
+    return removeCopy(KEY_PREFIX + docId, copy);
 }
 
-/** The notes that have a copy. */
+async function removeCopy(key: string, copy?: Uint8Array): Promise<void> {
+    if (copy) {
+        const stored = await readCopy(key);
+        if (!stored || uint8ArrayToBase64(stored) !== uint8ArrayToBase64(copy)) return;
+    }
+    nextGeneration(key);
+    removeKey(key);
+}
+
+/** The notes that have a copy of their text. */
 export function unsavedEditDocIds(): string[] {
-    const docIds: string[] = [];
+    return copyKeys([KEY_PREFIX]).map((key) => key.slice(KEY_PREFIX.length));
+}
+
+function copyKeys(prefixes = [KEY_PREFIX, TITLE_PREFIX]): string[] {
+    const keys: string[] = [];
     try {
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
-            if (key?.startsWith(KEY_PREFIX)) docIds.push(key.slice(KEY_PREFIX.length));
+            if (key && prefixes.some((prefix) => key.startsWith(prefix))) keys.push(key);
         }
     } catch {
         // Storage unavailable (private browsing): no copies
     }
-    return docIds;
+    return keys;
+}
+
+export interface UnsavedTitle {
+    title: string;
+    /** The titles it replaces: the one it was typed over and the ones this page saved before it. */
+    from: string[];
+    /** When it was saved (ISO). */
+    at: string;
+}
+
+export function saveUnsavedTitle(docId: string, title: UnsavedTitle): Promise<void> {
+    return saveCopy(TITLE_PREFIX + docId, new TextEncoder().encode(JSON.stringify(title)));
+}
+
+/**
+ * At boot, before the first sync: gives each note the title an earlier page copied on unload,
+ * unless the database has it or a newer one. An applied copy stays until the next boot finds
+ * its title in the database, as this write can be lost to the next unload too.
+ */
+export async function restoreUnsavedTitles(): Promise<void> {
+    for (const key of copyKeys([TITLE_PREFIX])) {
+        try {
+            const copy = await readCopy(key);
+            if (!copy) continue;
+            const { title, from, at } = JSON.parse(new TextDecoder().decode(copy)) as UnsavedTitle;
+            // Not a static import: logout uses this module without the database
+            const { restoreTitle } = await import('@/lib/db');
+            if (!(await restoreTitle(key.slice(TITLE_PREFIX.length), title, from, at))) await removeCopy(key, copy);
+        } catch (err) {
+            console.error('[unsavedEdits] Could not restore a title:', err);
+        }
+    }
+}
+
+/** Deletes every note's copies. */
+export function removeAllUnsavedCopies(): void {
+    for (const key of copyKeys()) {
+        nextGeneration(key);
+        removeKey(key);
+    }
 }
 
 /** Logout: delete every note's copy and stop writing new ones in this page. */
 export function discardAllUnsavedEdits(): void {
     discarded = true;
-    for (const docId of unsavedEditDocIds()) removeKey(KEY_PREFIX + docId);
+    removeAllUnsavedCopies();
 }

@@ -115,17 +115,6 @@ export function formatRelativeTime(date: Date | string): string | null {
     return formatDate(d);
 }
 
-export function debounce<T extends (...args: never[]) => void>(
-    fn: T,
-    delay: number
-): (...args: Parameters<T>) => void {
-    let timeoutId: ReturnType<typeof setTimeout>;
-    return (...args: Parameters<T>) => {
-        clearTimeout(timeoutId);
-        timeoutId = setTimeout(() => fn(...args), delay);
-    };
-}
-
 /** True when the primary input is a finger: there is no keyboard shortcut to press and focusing the editor opens the on-screen keyboard. */
 export function isTouchDevice(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;

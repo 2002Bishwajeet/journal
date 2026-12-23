@@ -2,7 +2,7 @@ import { del } from 'idb-keyval';
 import { LEGACY_DATABASE, PLAIN_DATABASE, shutDownDatabase } from './pglite';
 import { ENCRYPTED_STORE, usesPassphrase } from './databaseKey';
 import { QUERY_CACHE_KEY } from '@/lib/queryCache';
-import { removeUnsavedEdits, unsavedEditDocIds } from '@/lib/yjs/unsavedEdits';
+import { removeAllUnsavedCopies } from '@/lib/yjs/unsavedEdits';
 
 /**
  * Deletes an IndexedDB database. pglite-cipher's delete also waits out WebKit, which reports
@@ -24,7 +24,7 @@ export async function resetLocalData(): Promise<void> {
   for (const name of [`${ENCRYPTED_STORE}.a`, `${ENCRYPTED_STORE}.b`, PLAIN_DATABASE, LEGACY_DATABASE]) await deleteLocalDatabase(name);
   // Sealed with the old key: the new one couldn't open them (#1429).
   await del(QUERY_CACHE_KEY);
-  for (const docId of unsavedEditDocIds()) await removeUnsavedEdits(docId);
+  removeAllUnsavedCopies();
   // So is a Linux's sign-in, with the old passphrase's key: the next launch signs in again.
   if (usesPassphrase()) (await import('@/lib/native/secureStorage')).clearSecureStorage();
   // After the delete: a new key next to the old store would never open it.
