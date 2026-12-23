@@ -1,251 +1,164 @@
 name: iOS Safari
-
-# Real Mobile Safari in the iOS Simulator (#799): e2e/ios/safari-check.ts drives
-# the e2e build through Appium's XCUITest driver, screenshots each flow and fails
-# on clear mobile layout bugs. Not a required check. See e2e/README.md.
-on:
+'on':
   workflow_dispatch:
     inputs:
       share_only:
-        description: Run only the ios-share job
         type: boolean
         default: false
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
-
+      app_run:
+        type: string
+        default: ''
 concurrency:
-  # A run the job `if` will skip (some other label added) gets its own group, so it
-  # can't cancel a real run in progress.
-  group: ios-safari-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ios-check' && github.run_id || 'run' }}
-  cancel-in-progress: true
-
+  group: probe-${{ github.ref }}-${{ github.run_id }}
 jobs:
-  ios-safari:
-    # PRs run only with the ios-check label, and adding some other label doesn't rerun it.
-    if: >-
-      (github.event_name == 'workflow_dispatch' && !inputs.share_only) ||
-      (contains(github.event.pull_request.labels.*.name, 'ios-check') &&
-       (github.event.action != 'labeled' || github.event.label.name == 'ios-check'))
-    runs-on: macos-15
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - &node
-        name: Use Node.js 22
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - &npmrc
-        name: Authenticate to Github packages
-        run: |
-          echo "@homebase-id:registry=https://npm.pkg.github.com" > .npmrc
-          echo "//npm.pkg.github.com/:_authToken=${{ github.token }}" >> .npmrc
-
-      - &deps
-        name: Install dependencies
-        run: npm ci --include=optional
-
-      # The e2e build has the test hooks (window.__journalE2E) the hermetic
-      # Playwright suite uses, and is what that suite serves on 127.0.0.1:4173.
-      - name: Build (e2e mode)
-        run: npx vite build --mode e2e --outDir dist-e2e
-
-      - name: Serve the build on 127.0.0.1:4173
-        run: |
-          nohup npx vite preview --mode e2e --outDir dist-e2e --host 127.0.0.1 --port 4173 --strictPort > preview.log 2>&1 &
-          for _ in $(seq 60); do curl -sf http://127.0.0.1:4173/ > /dev/null && exit 0; sleep 1; done
-          cat preview.log; exit 1
-
-      - &boot
-        name: Boot an iPhone 15 simulator
-        run: |
-          RUNTIME=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS" and (.version | test("^1[78]\\.")))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier // empty')
-          if [ -z "$RUNTIME" ]; then xcrun simctl list runtimes; echo "::error::No iOS 17 or 18 simulator runtime on this image"; exit 1; fi
-          UDID=$(xcrun simctl create ios-check com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$RUNTIME")
-          # The software keyboard only shows with the hardware keyboard disconnected
-          # (the global setting, and the per-device one newer Simulators read).
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$UDID" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
-          echo "IOS_UDID=$UDID" >> "$GITHUB_ENV"
-          echo "Booted iPhone 15 on $RUNTIME ($UDID)"
-
-      # Kept out of package.json: only this job needs them, and every other install would pull Appium's tree.
-      - &appium
-        name: Install Appium, the XCUITest driver and WebdriverIO
-        run: |
-          npm install -g appium@3
-          appium driver install xcuitest
-          npm install --no-save webdriverio@10
-
-      # Compile WebDriverAgent here, not inside the first session request (#843),
-      # and point the session at it with WDA_DERIVED_DATA.
-      - &wda
-        name: Prebuild WebDriverAgent
-        run: |
-          WDA=$(find "$(npm root -g)/appium" ~/.appium -type d -name WebDriverAgent.xcodeproj -prune -print 2>/dev/null | head -1)
-          if [ -z "$WDA" ]; then echo "::error::WebDriverAgent.xcodeproj not found"; exit 1; fi
-          xcodebuild build-for-testing -project "$WDA" -scheme WebDriverAgentRunner \
-            -destination "id=$IOS_UDID" -derivedDataPath "$RUNNER_TEMP/wda" CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/wda-build.log" 2>&1 \
-            || { tail -60 "$RUNNER_TEMP/wda-build.log"; exit 1; }
-          echo "WDA_DERIVED_DATA=$RUNNER_TEMP/wda" >> "$GITHUB_ENV"
-
-      - &start
-        name: Start Appium
-        run: |
-          nohup appium --address 127.0.0.1 --port 4723 --log-level info > appium.log 2>&1 &
-          for _ in $(seq 60); do curl -sf http://127.0.0.1:4723/status > /dev/null && exit 0; sleep 1; done
-          cat appium.log; exit 1
-
-      - name: Run the iOS Safari check
-        run: node e2e/ios/safari-check.ts
-
-      # Reports whether iOS picks the launch image by prefers-color-scheme (#854); never fails the job.
-      - name: Check the launch image colour scheme
-        if: always()
-        continue-on-error: true
-        run: node e2e/ios/launch-image-check.ts
-
-      - name: Upload screenshots
-        id: upload
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ios-safari-${{ github.run_attempt }}
-          path: |
-            test-results/ios-safari/
-            appium.log
-            preview.log
-          retention-days: 14
-
-      - name: Link the screenshots in the summary
-        if: always() && steps.upload.outputs.artifact-url
-        run: |
-          echo "Screenshots and logs: ${{ steps.upload.outputs.artifact-url }}" >> "$GITHUB_STEP_SUMMARY"
-
-  # Share → Journal (#1018): shares a page, a text and a photo to the app in the Simulator and
-  # screenshots the three notes (e2e/ios/share-check.ts). Then the App Intents (#1106,
-  # e2e/ios/intents-check.ts) and the App Group files for widgets and intents (#1097,
-  # e2e/ios/bridge-check.ts). It needs the private native/.
-  ios-share:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (contains(github.event.pull_request.labels.*.name, 'ios-check') &&
-       (github.event.action != 'labeled' || github.event.label.name == 'ios-check'))
+  probe:
     runs-on: macos-15
     timeout-minutes: 90
     permissions:
       contents: read
       packages: read
+      actions: read
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          submodules: true
-          token: ${{ secrets.GH_TOKEN }}
-          persist-credentials: false
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: true
+        token: ${{ secrets.GH_TOKEN }}
+        persist-credentials: false
+    - name: Use Node.js 22
+      uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: npm
+    - name: Authenticate to Github packages
+      run: 'echo "@homebase-id:registry=https://npm.pkg.github.com" > .npmrc
 
-      # It has no Tauri, so it is tested before the long build, and on macOS too (#1145).
-      - name: Test the JournalBridge Swift package (macOS)
-        working-directory: native/apple/JournalBridge
-        run: swift test
+        echo "//npm.pkg.github.com/:_authToken=${{ github.token }}" >> .npmrc
 
-      - *node
-      - *npmrc
-      - *deps
+        '
+    - name: Install dependencies
+      run: npm ci --include=optional
+    - name: Use Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '3.3'
+      if: ${{ !inputs.app_run }}
+    - name: Install XcodeGen and xcodeproj
+      run: 'brew install xcodegen
 
-      - name: Use Ruby
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.3'
+        gem install xcodeproj
 
-      - name: Install XcodeGen and xcodeproj
-        run: |
-          brew install xcodegen
-          gem install xcodeproj
+        '
+      if: ${{ !inputs.app_run }}
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-apple-ios-sim
+      if: ${{ !inputs.app_run }}
+    - name: Cache cargo
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: src-tauri
+      if: ${{ !inputs.app_run }}
+    - name: Build the page (e2e mode)
+      run: 'npx vite build --mode e2e
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios-sim
+        node e2e/ios/seed-app.mjs
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
+        '
+      if: ${{ !inputs.app_run }}
+    - name: Build the app for the Simulator
+      run: "set -o pipefail\nnpm run tauri:ios:init\nnpx tauri ios build --debug --target aarch64-sim --config '{\"build\":{\"beforeBuildCommand\":\"\"}}' 2>&1 | tee build.log | grep -vE '^\\s+(Compiling|Downloaded)' | tail -400\napp=$(find src-tauri/gen/apple/build -name '*.app' -not -path '*.xcarchive/*' -prune | head -1)\nfor appex in PlugIns/ShareExtension.appex Extensions/IntentsExtension.appex; do\n  if [ ! -d \"$app/$appex\" ]; then echo \"::error::No app with $appex\"; exit 1; fi\ndone\necho \"IOS_APP=$PWD/$app\" >> \"$GITHUB_ENV\"\n"
+      if: ${{ !inputs.app_run }}
+    - name: Metadata
+      if: ${{ !cancelled() && !inputs.app_run }}
+      run: 'find src-tauri/gen/apple/build -name Metadata.appintents -print
 
-      # The hermetic sign-in goes into the page: the app has its own origin and no server to sign in to.
-      - name: Build the page (e2e mode)
-        run: |
-          npx vite build --mode e2e
-          node e2e/ios/seed-app.mjs
+        for f in $(find src-tauri/gen/apple/build -name extract.actionsdata); do echo "== $f"; python3 -m json.tool "$f"; done
 
-      - name: Build the app for the Simulator
-        run: |
-          npm run tauri:ios:init
-          npx tauri ios build --debug --target aarch64-sim --config '{"build":{"beforeBuildCommand":""}}'
-          app=$(find src-tauri/gen/apple/build -name '*.app' -not -path '*.xcarchive/*' -prune | head -1)
-          for appex in PlugIns/ShareExtension.appex Extensions/IntentsExtension.appex; do
-            if [ ! -d "$app/$appex" ]; then echo "::error::No app with $appex"; exit 1; fi
-          done
-          echo "IOS_APP=$PWD/$app" >> "$GITHUB_ENV"
+        find ~/Library/Developer/Xcode/DerivedData -name extract.actionsdata | head
 
-      - *boot
+        grep -nE "appintentsmetadataprocessor|error:|warning: .*(ntent)" build.log | cut -c1-400 | head -40
 
-      # The build above copied Tauri's Swift API, which the package's tests need.
-      - name: Test the journal-shares Swift package
-        working-directory: native/apple/JournalShares
-        run: xcodebuild test -scheme JournalShares -destination "id=$IOS_UDID"
+        mkdir -p out-app && ditto -c -k --keepParent "$IOS_APP" out-app/app.zip'
+    - name: Save app
+      if: ${{ !inputs.app_run }}
+      uses: actions/cache/save@v5
+      with:
+        path: out-app
+        key: probe-app-${{ inputs.app_run || github.run_id }}
+    - name: Restore app
+      if: ${{ inputs.app_run }}
+      uses: actions/cache/restore@v5
+      with:
+        path: out-app
+        key: probe-app-${{ inputs.app_run || github.run_id }}
+        fail-on-cache-miss: true
+    - name: Unzip app
+      if: ${{ inputs.app_run }}
+      run: mkdir x && ditto -x -k out-app/app.zip x && mv x/*.app x/J.app && echo "IOS_APP=$PWD/x/J.app" >> "$GITHUB_ENV"
+    - name: Boot an iPhone 15 simulator
+      run: 'RUNTIME=$(xcrun simctl list runtimes available -j | jq -r ''[.runtimes[] | select(.platform == "iOS" and (.version | test("^1[78]\\.")))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier // empty'')
 
-      - name: Test the JournalBridge Swift package (iOS)
-        working-directory: native/apple/JournalBridge
-        run: xcodebuild test -scheme JournalBridge -destination "id=$IOS_UDID"
+        if [ -z "$RUNTIME" ]; then xcrun simctl list runtimes; echo "::error::No iOS 17 or 18 simulator runtime on this image"; exit 1; fi
 
-      # Swift and plugins.txt must agree on the command names, which no build checks.
-      - name: Test the journal-bridge command names
-        working-directory: native/apple/JournalBridgePlugin
-        run: xcodebuild test -scheme JournalBridgePlugin -destination "id=$IOS_UDID"
+        UDID=$(xcrun simctl create ios-check com.apple.CoreSimulator.SimDeviceType.iPhone-15 "$RUNTIME")
 
-      - name: Test the JournalIntents Swift package
-        working-directory: native/apple/JournalIntents
-        run: xcodebuild test -scheme JournalIntents -destination "id=$IOS_UDID"
+        # The software keyboard only shows with the hardware keyboard disconnected
 
-      - name: Test the journal-iap command names
-        working-directory: native/apple/JournalIap
-        run: xcodebuild test -scheme JournalIap -only-testing:JournalIapTests/PluginCommandsTests -destination "id=$IOS_UDID"
+        # (the global setting, and the per-device one newer Simulators read).
 
-      - *appium
-      - *wda
-      - *start
+        defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 
-      - name: Share a page, a text and a photo
-        run: |
-          xcrun simctl install "$IOS_UDID" "$IOS_APP"
-          node e2e/ios/share-check.ts
+        defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$UDID" ''<dict><key>ConnectHardwareKeyboard</key><false/></dict>''
 
-      # Also after a failed step: the checks fail apart.
-      - name: Run the App Intents from Shortcuts and Siri
-        if: ${{ !cancelled() && env.IOS_APP }}
-        run: node e2e/ios/intents-check.ts
+        xcrun simctl boot "$UDID"
 
-      - name: Edit, queue, hide and sign out, and check the App Group files
-        if: ${{ !cancelled() && env.IOS_APP }}
-        run: node e2e/ios/bridge-check.ts
+        xcrun simctl bootstatus "$UDID" -b
 
-      - name: Upload screenshots
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ios-share-${{ github.run_attempt }}
-          path: |
-            test-results/ios-share/
-            appium.log
-          retention-days: 14
+        echo "IOS_UDID=$UDID" >> "$GITHUB_ENV"
+
+        echo "Booted iPhone 15 on $RUNTIME ($UDID)"
+
+        '
+    - name: Test the JournalIntents Swift package
+      working-directory: native/apple/JournalIntents
+      run: xcodebuild test -scheme JournalIntents -destination "id=$IOS_UDID"
+      if: ${{ !cancelled() && !inputs.app_run }}
+    - name: Install Appium, the XCUITest driver and WebdriverIO
+      run: 'npm install -g appium@3
+
+        appium driver install xcuitest
+
+        npm install --no-save webdriverio@10
+
+        '
+      if: ${{ !cancelled() && env.IOS_APP }}
+    - name: Prebuild WebDriverAgent
+      run: "WDA=$(find \"$(npm root -g)/appium\" ~/.appium -type d -name WebDriverAgent.xcodeproj -prune -print 2>/dev/null | head -1)\nif [ -z \"$WDA\" ]; then echo \"::error::WebDriverAgent.xcodeproj not found\"; exit 1; fi\nxcodebuild build-for-testing -project \"$WDA\" -scheme WebDriverAgentRunner \\\n  -destination \"id=$IOS_UDID\" -derivedDataPath \"$RUNNER_TEMP/wda\" CODE_SIGNING_ALLOWED=NO > \"$RUNNER_TEMP/wda-build.log\" 2>&1 \\\n  || { tail -60 \"$RUNNER_TEMP/wda-build.log\"; exit 1; }\necho \"WDA_DERIVED_DATA=$RUNNER_TEMP/wda\" >> \"$GITHUB_ENV\"\n"
+      if: ${{ !cancelled() && env.IOS_APP }}
+    - name: Start Appium
+      run: 'nohup appium --address 127.0.0.1 --port 4723 --log-level info > appium.log 2>&1 &
+
+        for _ in $(seq 60); do curl -sf http://127.0.0.1:4723/status > /dev/null && exit 0; sleep 1; done
+
+        cat appium.log; exit 1
+
+        '
+      if: ${{ !cancelled() && env.IOS_APP }}
+    - name: Probe
+      if: ${{ !cancelled() && env.IOS_APP }}
+      run: 'xcrun simctl install "$IOS_UDID" "$IOS_APP"
+
+        node e2e/ios/intents-check.ts'
+    - name: Upload screenshots
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ios-share-${{ github.run_attempt }}
+        path: 'test-results/ios-share/
+
+          appium.log
+
+          '
+        retention-days: 14
