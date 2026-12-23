@@ -96,10 +96,13 @@ export function useSessionPersistence(): void {
 
         // Set by the cleanup when the user navigates while a read is pending.
         let cancelled = false;
+        // The router changes the URL first and `location` only once the new screen has loaded,
+        // so the note of a launch link (#1106) is in the URL before the cleanup runs.
+        const navigatedAway = () => cancelled || window.location.pathname !== '/' || window.location.search !== '';
         const restoreSession = async () => {
             try {
                 const saved = loadSession() ?? await getAppState<SessionState>(LEGACY_SESSION_KEY);
-                if (cancelled) return;
+                if (navigatedAway()) return;
                 if (saved?.lastNoteId && saved?.lastFolderId) {
                     // The note may have been archived, trashed or deleted since —
                     // land on its folder instead of "Note not found".
@@ -107,7 +110,7 @@ export function useSessionPersistence(): void {
                     if (e2eSwitches.sessionRestoreDelayMs) {
                         await new Promise((r) => setTimeout(r, e2eSwitches.sessionRestoreDelayMs));
                     }
-                    if (cancelled) return;
+                    if (navigatedAway()) return;
                     const isActive = !!entry && !entry.metadata.archivalStatus;
                     navigate(
                         isActive ? `/${saved.lastFolderId}/${saved.lastNoteId}` : `/${saved.lastFolderId}`,

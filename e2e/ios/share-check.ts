@@ -56,7 +56,6 @@ await step('text', async () => {
   await shareToJournal();
 });
 await step('photo', async () => {
-  simctl('addmedia', UDID, 'src/__tests__/fixtures/images/cover-2400.jpg');
   // The first launch on a new Simulator shows "What's New", or hangs on a black screen.
   const start = async () => {
     await browser.execute('mobile: terminateApp', { bundleId: 'com.apple.mobileslideshow' });
@@ -66,7 +65,7 @@ await step('photo', async () => {
   await start().catch(start);
   // It asks to send notifications, though not always.
   await tap(`type == 'XCUIElementTypeButton' AND label BEGINSWITH 'Don'`, 20_000).catch(() => {});
-  // The Library grid is one element: its last cell is the photo added above. A tap there opens the
+  // The Library grid is one element: its last cell is the photo the workflow added. A tap there opens the
   // photo, or first the whole grid, which has an element for each photo.
   await find(`label == 'Library'`);
   await browser.execute('mobile: tap', { x: 353, y: 533 });

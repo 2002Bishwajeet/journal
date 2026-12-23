@@ -229,6 +229,8 @@ jobs:
       - name: Share a page, a text and a photo
         run: |
           xcrun simctl install "$IOS_UDID" "$IOS_APP"
+          # Before the Appium session: a new Simulator can take longer for it than a session waits for a command.
+          xcrun simctl addmedia "$IOS_UDID" src/__tests__/fixtures/images/cover-2400.jpg
           node e2e/ios/share-check.ts
 
       # Also after a failed step: the checks fail apart.

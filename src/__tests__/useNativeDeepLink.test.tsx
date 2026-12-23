@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, useEffect } from 'react';
+import { act, lazy, Suspense, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 const plugin = vi.hoisted(() => ({
     current: null as string[] | null,
@@ -22,6 +22,8 @@ vi.mock('@tauri-apps/plugin-deep-link', () => ({
 const late = vi.hoisted(() => ({ calls: 0 }));
 
 vi.mock('@/lib/db', () => ({
+    getAppState: async () => null,
+    getSearchIndexEntry: async () => null,
     getDatabase: async () => ({
         query: async (_sql: string, [id]: string[]) => ({
             rows:
@@ -33,7 +35,9 @@ vi.mock('@/lib/db', () => ({
 }));
 
 import { useNativeDeepLink } from '@/hooks/useNativeDeepLink';
+import { useSessionPersistence } from '@/hooks/useSessionPersistence';
 import { MAIN_FOLDER_ID } from '@/lib/homebase';
+import { SESSION_STORAGE_KEY } from '@/lib/storage';
 
 const ID = '0b9b5e3c-3f1e-4b8a-9a35-1d1f3f6c2a10';
 const OTHER = '1c9b5e3c-3f1e-4b8a-9a35-1d1f3f6c2a10';
@@ -99,6 +103,8 @@ describe('useNativeDeepLink', () => {
         plugin.current = null;
         plugin.handler = null;
         sessionStorage.clear();
+        localStorage.clear();
+        window.history.replaceState(null, '', '/');
         authState.signedIn = true;
         seen = '/';
         window.__JOURNAL_NATIVE__ = { platform: 'macos' };
@@ -112,6 +118,39 @@ describe('useNativeDeepLink', () => {
         plugin.current = [`journal://note/${ID}`];
         await mount();
         await waitFor(() => expect(result.current).toBe(`/work/${ID}`));
+    });
+
+    it('stays on the note of a cold-start link that is still loading when the last folder is restored (#1106)', async () => {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ lastFolderId: 'last', lastNoteId: null }));
+        plugin.current = [`journal://note/${ID}`];
+        let showEditor = () => { };
+        const Editor = lazy(() => new Promise<{ default: () => null }>((resolve) => {
+            showEditor = () => resolve({ default: () => null });
+        }));
+        const Layout = () => {
+            useSessionPersistence();
+            return null;
+        };
+        root = createRoot(document.createElement('div'));
+        await act(async () => {
+            root.render(
+                <BrowserRouter>
+                    <Probe />
+                    <Layout />
+                    <Suspense>
+                        <Routes>
+                            <Route path="/:folderId/:noteId" element={<Editor />} />
+                            <Route path="*" element={<span />} />
+                        </Routes>
+                    </Suspense>
+                </BrowserRouter>,
+            );
+        });
+        await waitFor(() => expect(window.location.pathname).toBe(`/work/${ID}`));
+        await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+        await act(async () => showEditor());
+        await waitFor(() => expect(result.current).toBe(`/work/${ID}`));
+        expect(window.location.pathname).toBe(`/work/${ID}`);
     });
 
     it('sends a note that is not on this device to Main, where the editor says "Note not found"', async () => {

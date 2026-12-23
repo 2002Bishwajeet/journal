@@ -51,12 +51,35 @@ async function adds(type: BridgeAction['type'], value: string, run: () => Promis
   await tap(button('Done'));
 }
 
+/**
+ * Starts Shortcuts and waits until it has indexed the actions of all apps. It asks for that when it
+ * starts; in the runs that ran an action or ended Shortcuts before, the list in its editor stayed empty.
+ */
+async function startShortcuts() {
+  await close(SHORTCUTS);
+  const start = Date.now();
+  await launch(SHORTCUTS);
+  const indexed = () =>
+    simctl('spawn', UDID, 'log', 'show', '--last', `${Math.ceil((Date.now() - start) / 1000)}`, '--predicate', 'process == "siriactionsd" AND eventMessage CONTAINS "Reindex complete"')
+      .includes('Reindex complete for request');
+  await waitFor('the index', indexed, 120_000).then(
+    () => console.log(`Shortcuts had its index ${Date.now() - start} ms after it started`),
+    (error: Error) => console.log(`::warning::Shortcuts: ${error.message}`),
+  );
+}
+
 /** Opens a new shortcut on the list of Journal's actions. */
-async function journalActions() {
+async function journalActions(tries = 4) {
+  await startShortcuts();
   await tap(button('Create Shortcut'));
   const app = text('Journal Dev');
-  // Shortcuts fills this list in the background, for minutes on a new Simulator.
-  await waitFor('Journal in the list of actions', async () => (await all(app).length) > 0, 240_000);
+  try {
+    await waitFor('Journal in the list of actions', async () => (await all(app).length) > 0, 60_000);
+  } catch (error) {
+    // The editor doesn't fill a list that was empty when it opened.
+    if (tries === 1) throw error;
+    return journalActions(tries - 1);
+  }
   const list = await all(`type == 'XCUIElementTypeTable'`)[0];
   for (let swipes = 0; swipes < 8 && !(await shown(app)); swipes++) {
     await browser.execute('mobile: swipe', { direction: 'up', elementId: await list.elementId });
@@ -66,7 +89,6 @@ async function journalActions() {
 
 /** Runs one of Journal's actions in a new shortcut, with `value` in its Text slot if there is one. */
 async function runAction(action: string, value?: string) {
-  await launch(SHORTCUTS);
   await journalActions();
   await tapFirst(text(action));
   if (value) {
@@ -76,15 +98,13 @@ async function runAction(action: string, value?: string) {
   await screenshot(`intents-shortcut-${action}`);
   await tapFirst(button('Run Shortcut'));
 }
-/** Leaves the open shortcut, which saves it. */
-const closeShortcut = () => tap(button('Done'));
 
 await step('start', async () => {
   await launch(APP);
   await waitFor('snapshot.json', () => existsSync(SNAPSHOT), 120_000);
   await browser.pause(3000);
   await close(APP);
-  await launch(SHORTCUTS);
+  await startShortcuts();
 });
 
 await step('without-text', async () => {
@@ -102,14 +122,11 @@ await step('list', async () => {
   await journalActions();
   for (const action of ['New note', 'Add to today', 'Search notes', 'Open note']) await waitFor(action, () => shown(text(action)));
   await screenshot('intents-list');
-  await close(SHORTCUTS);
 });
 
 await step('with-text', async () => {
   await adds('append_today', 'Call the plumber', () => runAction('Add to today', 'Call the plumber'));
-  await closeShortcut();
   await adds('new_note', 'Paint samples', () => runAction('New note', 'Paint samples'));
-  await closeShortcut();
 });
 
 // Siri in the Simulator can stay silent, so this only warns.
@@ -160,13 +177,9 @@ await step('search', async () => {
   await answer('What should I look for?', 'Oat milk');
   await searched('Oat milk');
   await close(APP);
-  await launch(SHORTCUTS);
-  await closeShortcut();
   await runAction('Search notes', 'Paint samples');
   await searched('Paint samples');
   await close(APP);
-  await launch(SHORTCUTS);
-  await closeShortcut();
 });
 
 await step('open-note', async () => {
@@ -181,6 +194,8 @@ await close(APP);
 if (failures.length) {
   const log = simctl('spawn', UDID, 'log', 'show', '--info', '--last', '15m', '--predicate', 'process == "IntentsExtension" OR eventMessage CONTAINS "com.biswa.journal"');
   writeFileSync(`${OUT}/intents.log`, log.slice(-2_000_000));
+  const index = simctl('spawn', UDID, 'log', 'show', '--last', '45m', '--predicate', 'subsystem == "com.apple.shortcuts" AND category BEGINSWITH "ToolKit"');
+  writeFileSync(`${OUT}/shortcuts-index.log`, index.slice(-2_000_000));
 }
 await browser.deleteSession().catch(() => {});
 if (failures.length) process.exit(1);
