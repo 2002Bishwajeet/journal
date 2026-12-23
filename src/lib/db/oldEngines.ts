@@ -133,6 +133,8 @@ async function pgDumpBytes(pg: PGlite): Promise<Uint8Array<ArrayBuffer>> {
     TextDecoder.prototype.decode = decode;
   }
   if (!dump) throw new Error('pg_dump returned no dump');
+  // pg_dump leaves its read-only transaction open. A rollback would also undo pgDump's reset of the search_path.
+  await pg.exec('COMMIT');
   return dump;
 }
 

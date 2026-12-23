@@ -107,6 +107,15 @@ describe('moving a PostgreSQL 18 database', () => {
     expect(started('journal-dump old engine')).toBe(1);
   }, 120_000);
 
+  it('moves a database whose tables an older build made, at the first launch', async () => {
+    await seedPg18(undefined, `${SEED_SQL} ${SYNCED_SQL} ALTER TABLE folders DROP COLUMN locked; UPDATE schema_meta SET version = '1';`);
+
+    await launch(async (db) => {
+      expect(await majorOf(db)).toBe('19');
+      expect((await db.query(`SELECT doc_id, locked FROM search_index, folders WHERE name LIKE 'Travel%'`)).rows).toEqual([{ doc_id: NOTE, locked: false }]);
+    });
+  }, 120_000);
+
   it('the old and the new engine are never in memory together', async () => {
     await seedPg18();
     await launch(async () => {
