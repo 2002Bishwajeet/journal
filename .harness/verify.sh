@@ -1,22 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# "Tapping New note on a phone opens the keyboard with the caret in the empty title, in the iOS app and in Mobile Safari."
-npx vitest run src/__tests__/newNoteTitleFocus.test.tsx -t 'hands the keyboard over to the title'
-npx vitest run src/__tests__/noteListHooks.test.ts -t 'focuses a field inside the New note tap'
-
-# "If the note can't be made, or the user goes back before it loads, the keyboard closes and no hidden field keeps the focus."
-npx vitest run src/__tests__/noteListHooks.test.ts -t "closes the keyboard when the note can't be made"
-npx vitest run src/__tests__/noteListHooks.test.ts -t 'closes the keyboard when the user goes back before the note loads'
-
-# "The helper field is never visible, is not read by VoiceOver, does not scroll or zoom the page, and text typed before the title is ready is not lost."
-npx vitest run src/__tests__/newNoteTitleFocus.test.tsx -t 'the helper field is hidden, off VoiceOver and too large to zoom'
-npx vitest run src/__tests__/newNoteTitleFocus.test.tsx -t 'keeps and saves text typed before the title is ready'
-
-# "Desktop behaves as before."
-npx vitest run src/__tests__/noteListHooks.test.ts -t 'adds no helper field on desktop'
-npx vitest run src/__tests__/newNoteTitleFocus.test.tsx -t 'does not focus on desktop'
-
-# "A step of the iOS simulator check (e2e/ios) taps New note and fails when the keyboard is not shown; unit tests cover the hand-over and the clean-up."
-# The step itself runs on a macOS runner (the ios-check label); its verdict is unit-tested here.
-npx vitest run src/__tests__/iosSafariChecks.test.ts -t 'New note'
+# "The link sheet's URL field is visible above the keyboard every time it takes focus in Mobile Safari."
+# The sheet's place depends only on its --sheet-bottom, so each viewport state Safari passes through is
+# a unit test here. The real thing runs on a macOS runner (ios-safari.yml, step link-sheet-keyboard).
+npx vitest run src/__tests__/sheet.test.tsx -t 'sits on the keyboard when innerHeight grows back with no event'
+npx vitest run src/__tests__/sheet.test.tsx -t 'sits on the keyboard once the window reports the new innerHeight'
+npx vitest run src/__tests__/sheet.test.tsx -t 'fits the sheet above the keyboard when Safari shrinks innerHeight'
+npx vitest run src/__tests__/sheet.test.tsx -t 'sits on the keyboard in the iOS app'
