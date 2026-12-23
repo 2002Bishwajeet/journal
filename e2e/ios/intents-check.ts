@@ -108,23 +108,29 @@ async function fillText(value: string) {
 }
 
 /**
- * Runs one of Journal's actions in a new shortcut, with `value` in its Text slot if there is one. `first` is
- * what it shows first. iOS runs a shortcut in a process of its own, which once did not start (run
- * 51319189587). Nothing had called Journal then, so only that case starts over, once.
+ * Taps `run` after `prepare`. `first` is what the shortcut shows first. iOS runs a shortcut in a process of its
+ * own, which at times does not start (runs 51319189587, 51332793233). Nothing has called Journal then, so only
+ * that case starts over, once.
  */
-async function runAction(action: string, first: string, value?: string, startOver = true) {
-  await journalActions();
-  await tapFirst(text(action));
-  if (value) await fillText(value);
-  await screenshot(`intents-shortcut-${action}`);
+async function startShortcut(name: string, run: string, first: string, prepare = async () => {}, startOver = true) {
+  await prepare();
   const start = Date.now();
-  await tapFirst(button('Run Shortcut'));
+  await tapFirst(run);
   if (!startOver || (await find(first).catch(() => null))) return;
   if (logSince(start, 'process == "BackgroundShortcutRunner"').includes(APP)) return;
-  console.log(`::warning::${action}: iOS did not start the shortcut`);
-  writeFileSync(`${OUT}/not-started-${action}.log`, logSince(start, 'subsystem == "com.apple.shortcuts"'));
-  await runAction(action, first, value, false);
+  console.log(`::warning::${name}: iOS did not start the shortcut`);
+  writeFileSync(`${OUT}/not-started-${name}.log`, logSince(start, 'subsystem == "com.apple.shortcuts"'));
+  await startShortcut(name, run, first, prepare, false);
 }
+
+/** Runs one of Journal's actions in a new shortcut, with `value` in its Text slot if there is one. */
+const runAction = (action: string, first: string, value?: string) =>
+  startShortcut(action, button('Run Shortcut'), first, async () => {
+    await journalActions();
+    await tapFirst(text(action));
+    if (value) await fillText(value);
+    await screenshot(`intents-shortcut-${action}`);
+  });
 
 await step('start', async () => {
   await launch(APP);
@@ -136,11 +142,11 @@ await step('start', async () => {
 
 await step('without-text', async () => {
   await adds('append_today', 'Water the ferns', async () => {
-    await tap(`name == 'calendar.badge.plus'`);
+    await startShortcut('App Shortcut Add to today', `name == 'calendar.badge.plus'`, text('What should I add?'));
     await answer('What should I add?', 'Water the ferns');
   });
   await adds('new_note', 'Oat milk', async () => {
-    await tap(`name == 'square.and.pencil'`);
+    await startShortcut('App Shortcut New note', `name == 'square.and.pencil'`, text('What should I add?'));
     await answer('What should I add?', 'Oat milk');
   });
 });
@@ -199,7 +205,8 @@ await step('journal', async () => {
 const searchFor = (query: string) => `label == 'Search notes' AND value == '${query}'`;
 const searched = async (query: string) => {
   await find(searchFor(query), 60_000);
-  await waitFor(`${query} in the results`, () => shown(`label CONTAINS '${query}' AND label != 'Search notes'`));
+  // The first match is the text in the field itself.
+  await waitFor(`${query} in the results`, async () => (await all(`visible == true AND label CONTAINS '${query}' AND label != 'Search notes'`).length) > 1);
   await screenshot(`intents-search-${query}`);
 };
 await step('search', async () => {

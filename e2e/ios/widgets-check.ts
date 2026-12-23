@@ -130,19 +130,22 @@ await step('widgets-today-tap', async () => {
 });
 
 await step('widgets-lock', async () => {
-  await lockScreen();
-  await hold(200, 420);
-  await browser.pause(2000);
-  await press(`name == 'posterboard-customize-button'`);
-  await press(`label == 'Customize Lock Screen Wallpaper'`);
   const addInline = async () => {
+    await lockScreen();
+    await hold(200, 420);
+    await browser.pause(2000);
+    await press(`name == 'posterboard-customize-button'`);
+    await press(`label == 'Customize Lock Screen Wallpaper'`);
     await touch(196, 87); // The line above the clock
     await browser.pause(3000);
     await screenshot('widgets-gallery-Today-Inline');
     await press(`type == 'XCUIElementTypeCell' AND label == 'Journal Dev, Today, Top Widget'`);
   };
-  // The editor loses a tap that comes before it has drawn its slots.
-  await addInline().catch(addInline);
+  // The editor can lose the tap when it draws its slots late, and then a second one too: leave it and start over.
+  await addInline().catch(async () => {
+    await home();
+    await addInline();
+  });
   await press(`name == 'close'`);
   await touch(196, 252); // The row below the clock
   await browser.pause(3000);
