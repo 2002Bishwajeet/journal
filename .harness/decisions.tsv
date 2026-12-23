@@ -2,3 +2,4 @@ ts	phase	decision	why	evidence	result
 2026-12-23T13:41:58+05:30	start	new branch from origin/main	no existing branch	33c16e59	ok
 2026-12-23T13:41:58+05:30	implement	keep clientRegistrationTTL at 7 days, rewrite new client record with a 1 h stamp	library has one TTL; its half-life renewal restores 7 days on the first token response	mcp/hosted/app.ts registerClient; src/__tests__/mcpHosted.test.ts	verify.sh, 54 tests, eslint, build pass
 2026-12-23T13:41:58+05:30	implement	AUTHORIZE_LIMIT_ALL 300; REGISTER_LIMIT_ALL unchanged; no release note	issue asks only for sign-in pages; hosted server only, nothing visible in the app	mcp/hosted/app.ts	ok
+2026-12-23T13:52:07+05:30	fix	store an unused client without registrationExpiresAt, stamp it on the first issued token	a junk revocation answers 200 and the library renewed any stamped client to 7 days	9685c8e8	mcpHosted tests, lint and build pass
