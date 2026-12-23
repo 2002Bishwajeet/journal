@@ -10,11 +10,14 @@ import { createRoot } from 'react-dom/client';
 const { invoke, importKek, mocks } = vi.hoisted(() => ({
     invoke: vi.fn<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>(),
     importKek: vi.fn(async (bytes: Uint8Array) => ({ bytes: [...bytes] }) as unknown as CryptoKey),
-    mocks: { encryptedStoreExists: false },
+    mocks: { databases: [] as string[] },
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('pglite-cipher', () => ({ importKek }));
-vi.mock('@/lib/db/pglite-migrate', () => ({ databaseExists: async () => mocks.encryptedStoreExists }));
+vi.mock('@/lib/db/localDatabases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/db/localDatabases')>()),
+    databaseExists: async (names: string[]) => names.some((name) => mocks.databases.includes(name)),
+}));
 
 import {
     DatabaseLockedError,
@@ -54,7 +57,7 @@ beforeEach(() => {
     invoke.mockReset();
     invoke.mockImplementation(async (cmd) => answers[cmd.replace('plugin:journal-db-key|', '')] ?? null);
     importKek.mockClear();
-    mocks.encryptedStoreExists = false;
+    mocks.databases = [];
     window.__JOURNAL_NATIVE__ = { platform: 'macos', plugins: ['journal-bridge'] };
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
 });
@@ -94,8 +97,13 @@ describe('the passphrase key (a Linux without a keychain)', () => {
     it('asks for a passphrase, a new one when there is no database yet', async () => {
         answers.database_key = { passphrase: salt };
         await expect(loadDatabaseKey()).rejects.toMatchObject({ name: 'PassphraseNeededError', isNew: true });
-        mocks.encryptedStoreExists = true;
-        await expect(loadDatabaseKey()).rejects.toMatchObject({ name: 'PassphraseNeededError', isNew: false });
+        // The database of an older build, which still has to move, has a passphrase too (#1731).
+        for (const name of ['journal-data-19.a', 'journal-data.a']) {
+            mocks.databases = [name];
+            await expect(loadDatabaseKey()).rejects.toMatchObject({ name: 'PassphraseNeededError', isNew: false });
+        }
+        mocks.databases = ['/pglite/journal-db-pg19'];
+        await expect(loadDatabaseKey()).rejects.toMatchObject({ name: 'PassphraseNeededError', isNew: true });
     });
 
     it('derives the key with PBKDF2-SHA256 and 600,000 iterations', async () => {
