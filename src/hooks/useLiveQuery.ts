@@ -83,6 +83,7 @@ function clearCoalesce(e: LiveEntry) {
 // collapsed into a single trailing notification carrying the latest rows.
 function notify(entry: LiveEntry, rows: unknown[]) {
   entry.rows = rows;
+  if (entry.sql.includes('LIMIT')) ((globalThis as unknown as { __m?: string[] }).__m ??= []).push(`live${entry.coalesceTimer === undefined ? '' : 'Wait'}@${Date.now()}`);
   if (entry.coalesceTimer === undefined) {
     entry.hasPending = false;
     entry.listeners.forEach((l) => l(rows));

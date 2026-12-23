@@ -204,6 +204,7 @@ export function useNotes() {
     const updateMetadataMutation = useMutation<void, Error, UpdateMetadataParams>({
         mutationFn: async ({ docId, metadata }) => {
             await updateSearchIndexMetadata(docId, metadata.title, metadata);
+            ((globalThis as unknown as { __m?: string[] }).__m ??= []).push(`stored@${Date.now()}`);
             await updateSyncStatus(docId, 'pending');
         },
     });
