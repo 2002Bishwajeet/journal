@@ -15,6 +15,7 @@ class Scope {
   stopped = false;
   channels: BroadcastChannel[] = [];
   connections: IDBDatabase[] = [];
+  transactions: IDBTransaction[] = [];
   timers: NodeJS.Timeout[] = [];
   /** Null for a page, whose events are the window's. */
   readonly messages: { listeners: Listener[]; post(data: unknown): void } | null;
@@ -27,6 +28,12 @@ class Scope {
     this.stopped = true;
     // Any of these would keep its engine, about 250 MB, in memory.
     this.channels.splice(0).forEach((channel) => channel.close());
+    // A write it is in the middle of never happens, and it hears nothing of that.
+    for (const transaction of this.transactions.splice(0)) {
+      const { _requests } = transaction as unknown as { _requests: { request: IDBRequest }[] };
+      for (const target of [transaction, ..._requests.map(({ request }) => request)]) target.dispatchEvent = () => true;
+      transaction.abort();
+    }
     this.connections.forEach((connection) => connection.close());
     this.timers.forEach(clearTimeout);
     this.messages?.listeners.splice(0);
@@ -60,7 +67,8 @@ export class FakeLocks {
         scope: scopes.getStore(),
         grant: () => {
           this.#held.set(name, lock);
-          Promise.resolve().then(() => callback({ name })).then(resolve, reject).finally(lock.release);
+          // A worker stopped before its turn never gets it.
+          Promise.resolve().then(() => (lock.scope?.stopped ? new Promise<never>(() => {}) : callback({ name }))).then(resolve, reject).finally(lock.release);
         },
         release: () => {
           if (this.#held.get(name) !== lock) return;
@@ -103,16 +111,33 @@ export const hooks: { start(worker: FakeWorker): void; job(type: string, worker:
 };
 const stopped = () => scopes.getStore()?.stopped === true;
 
+/**
+ * What IndexedDB is to a stopped worker, whose engine lives on in this process where a browser would have
+ * ended it: every property and result is this again, and no event or promise of it ever comes.
+ */
+const silence: never = new Proxy(() => {}, { get: () => silence, apply: () => silence, set: () => true }) as never;
+
 /** Connections the test itself opened, which a tab must not find open. */
 let testConnections: IDBDatabase[] = [];
 const { open } = IDBFactory.prototype;
 IDBFactory.prototype.open = function (...args) {
-  // A stopped worker's engine lives on in this process, where a browser would have ended it.
-  if (stopped()) throw new Error('This worker was stopped');
+  if (stopped()) return silence;
   const connections = scopes.getStore()?.connections ?? testConnections;
   const request = open.apply(this, args);
   request.addEventListener('success', () => connections.push(request.result));
   return request;
+};
+
+const { transaction } = IDBDatabase.prototype;
+IDBDatabase.prototype.transaction = function (...args) {
+  if (stopped()) return silence;
+  const started = transaction.apply(this, args);
+  const running = scopes.getStore()?.transactions;
+  running?.push(started);
+  const end = () => running?.splice(running.indexOf(started), 1);
+  started.addEventListener('complete', end);
+  started.addEventListener('abort', end);
+  return started;
 };
 
 // PGlite reads the times of a data dir's 1,100 files on every flush, and fake-indexeddb's cursors search
@@ -247,6 +272,10 @@ export function resetDevice() {
       super(name);
       scopes.getStore()?.channels.push(this);
       if (stopped()) this.close();
+    }
+
+    postMessage(data: unknown) {
+      if (!stopped()) super.postMessage(data);
     }
   });
 }

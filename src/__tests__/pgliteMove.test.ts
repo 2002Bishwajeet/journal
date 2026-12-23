@@ -4,8 +4,8 @@
  * databases are written by the engines that wrote them (oldDatabases.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PGliteInterface } from '@electric-sql/pglite';
-import { importKek } from 'pglite-cipher';
+import { PGlite, type PGliteInterface } from '@electric-sql/pglite';
+import { EncryptedFs, importKek, IndexedDbBackend } from 'pglite-cipher';
 import { databaseFingerprint } from '@/lib/db/localDatabases';
 import { closeTabs, enginesOverlapped, hooks, inNativeApp, locks, openTab, pageEvent, resetDevice, storage, workerLog } from './databaseTabs';
 import { allRows, editPg18, HARD_TEXT, NOTE, openPg18, SECRET, seedPg17, seedPg18, SYNCED_SQL } from './oldDatabases';
@@ -164,7 +164,9 @@ describe('a move that is stopped', () => {
     }],
     ['during the restore', 2, (close: () => void) => {
       hooks.job = (type, worker) => {
-        if (type === 'journal-restore') worker.addEventListener('message', close, { once: true });
+        worker.addEventListener('message', (event) => {
+          if (type === 'journal-restore' && (event as MessageEvent<{ type: string }>).data.type === 'journal-job-progress') close();
+        });
         return true;
       };
     }],
@@ -187,6 +189,41 @@ describe('a move that is stopped', () => {
     expect(await databaseFingerprint(PG18)).toBe(state);
     await expectMoved(before);
     expect(started('journal-dump old engine')).toBe(dumps);
+  }, 120_000);
+
+  it.each([
+    ['plain', false],
+    ['encrypted', true],
+  ])('stopped where a new %s database that opens and is empty is left: it is cleared, and has every row', async (_, encrypted) => {
+    const key = encrypted ? await newKey() : undefined;
+    if (encrypted) onDesktop();
+    await seedPg18(key);
+    const before = await rowsOfPg18(key);
+    const fs = key && new EncryptedFs({ backend: IndexedDbBackend.pair('journal-data-19'), key, mode: 'create' });
+    await (await PGlite.create({ ...(fs ? { fs } : { dataDir: 'idb://journal-db-pg19' }) })).close();
+
+    await expectMoved(before);
+    expect(started('journal-restore live engine')).toBe(1);
+  }, 120_000);
+
+  it.each([
+    ['is restored', 'journal-restore live engine'],
+    ['opens', 'stop live engine'],
+  ])('stopped as its page goes to the background while the new database %s: no lock is left for the next page to wait for', async (_, after) => {
+    await seedPg18();
+    const hide = () => {
+      if (workerLog.includes(after)) setTimeout(() => pageEvent('pagehide', { persisted: true }));
+    };
+    hooks.start = hide;
+    hooks.job = () => {
+      hide();
+      return true;
+    };
+    const tab = await openTab();
+    await expect(tab.getDatabase()).rejects.toThrow('background');
+    // Safari keeps the page, whose locks would stay too.
+    await vi.waitFor(async () => expect((await locks.query()).held).toEqual([]));
+    expect(workerLog.at(-1)).toMatch(/^stop/);
   }, 120_000);
 });
 
@@ -264,18 +301,6 @@ describe('when the move fails', () => {
     await launch(async (db) => expect(await majorOf(db)).toBe('18'));
     await launch(async (db) => expect(await majorOf(db)).toBe('19'));
   }, 120_000);
-
-  it('when the move fails because the page was put in the background, frees the lock for the next page', async () => {
-    await seedPg18();
-    hooks.job = () => {
-      pageEvent('pagehide', { persisted: true });
-      return false;
-    };
-    const tab = await openTab();
-    await expect(tab.getDatabase()).rejects.toThrow('background');
-    expect((await locks.query()).held).toEqual([]);
-    expect(workerLog.at(-1)).toBe('stop old engine');
-  }, 120_000);
 });
 
 describe('deleting the old database', () => {
@@ -339,7 +364,8 @@ describe('reset and sign-out', () => {
       expect(await databases()).toEqual([PLAIN_19]);
     });
 
-    // An old build's tab has it open: it can't go now.
+    // An old build's tab has the database open: it can't go now.
+    resetDevice();
     await seedPg18();
     let closeOldTab = () => {};
     void locks.request('pglite-election-lock:journal-pglite-pg18', () => new Promise<void>((resolve) => (closeOldTab = resolve)));
@@ -368,6 +394,25 @@ describe('reset and sign-out', () => {
 });
 
 describe('other tabs', () => {
+  type Files = [IDBValidKey, unknown][];
+  const pg18Files = (mode: IDBTransactionMode) => new Promise<IDBObjectStore>((resolve) => {
+    const request = indexedDB.open(PLAIN_18);
+    request.onsuccess = () => resolve(request.result.transaction('FILE_DATA', mode).objectStore('FILE_DATA'));
+  });
+  async function filesOfPg18(): Promise<Files> {
+    const store = await pg18Files('readonly');
+    const [keys, files] = await Promise.all([store.getAllKeys(), store.getAll()].map((request) =>
+      new Promise<unknown[]>((resolve) => (request.onsuccess = () => resolve(request.result)))));
+    return keys.map((key, i) => [key as IDBValidKey, files[i]]);
+  }
+  /** Saves these files in one transaction, as the old build does. */
+  async function writeFilesOfPg18(files: Files) {
+    const store = await pg18Files('readwrite');
+    store.clear();
+    for (const [key, file] of files) store.put(file, key);
+    await new Promise((resolve) => (store.transaction.oncomplete = resolve));
+  }
+
   it('other tabs of this build wait for the one that moves the data, and share its database', async () => {
     await seedPg18();
     const before = await rowsOfPg18();
@@ -381,31 +426,58 @@ describe('other tabs', () => {
 
   it('other tabs on the old build that save an edit while the data is read: the edit reaches the new database', async () => {
     await seedPg18();
-    let edited = false;
-    // Between the two looks at the old database's files, which a mixed copy would need.
-    const { getAll } = IDBObjectStore.prototype;
-    void getAll;
+    const before = await filesOfPg18();
+    await editPg18(`UPDATE search_index SET title = 'saved meanwhile'`);
+    const edited = await filesOfPg18();
+    await writeFilesOfPg18(before);
+
+    // The old engine lists the files, then reads them: the edit is saved in between, so the copy would mix the two.
+    const { openKeyCursor } = IDBIndex.prototype;
+    let lists = 0;
+    vi.spyOn(IDBIndex.prototype, 'openKeyCursor').mockImplementation(function (this: IDBIndex, ...args) {
+      const cursor = openKeyCursor.apply(this, args);
+      // The first list is databaseFingerprint's.
+      if (++lists === 2) void writeFilesOfPg18(edited);
+      return cursor;
+    });
+    await launch(async (db) => {
+      expect(await majorOf(db)).toBe('19');
+      expect((await db.query('SELECT title FROM search_index')).rows).toEqual([{ title: 'saved meanwhile' }]);
+    });
+    expect(started('journal-dump old engine')).toBe(1);
+    // Nothing is left to sync from the old database.
+    await launch(async (db) => {
+      expect(await majorOf(db)).toBe('19');
+      await waitUntilDeleted(PLAIN_18);
+    });
+  }, 120_000);
+
+  it('other tabs on the old build that save an edit after the data is read: the next launch syncs the edit', async () => {
+    await seedPg18();
+    let edit: Promise<void> | undefined;
     hooks.job = (type) => {
-      if (type === 'journal-dump' && !edited) {
-        edited = true;
-        void editPg18(`UPDATE search_index SET title = 'saved meanwhile'`);
-      }
+      if (type === 'journal-restore') edit = editPg18(`UPDATE search_index SET title = 'saved during the restore'`);
       return true;
     };
     await launch(async (db) => {
-      const { rows } = await db.query<{ title: string }>('SELECT title FROM search_index');
-      if (rows[0].title === 'saved meanwhile') return;
-      // Saved after the copy was read, so the next launch syncs it.
-      closeTabs();
+      expect(await majorOf(db)).toBe('19');
+      await edit;
     });
     await launch(async (db) => {
-      const { rows } = await db.query<{ title: string }>('SELECT title FROM search_index');
-      expect(rows).toEqual([{ title: 'saved meanwhile' }]);
+      expect(await majorOf(db)).toBe('18');
+      expect((await db.query('SELECT title FROM search_index')).rows).toEqual([{ title: 'saved during the restore' }]);
     });
+    expect(await databases()).toEqual([PLAIN_18, PLAIN_19]);
   }, 120_000);
 });
 
 describe('an encrypted database', () => {
+  /** A stored value: bytes, or a data dir's file with its bytes. */
+  const asText = (value: unknown) => {
+    const bytes = value instanceof Uint8Array ? value : (value as { contents?: Uint8Array }).contents;
+    return bytes ? Buffer.from(bytes).toString('latin1') : JSON.stringify(value);
+  };
+
   /** All that is stored on the device, as text. */
   async function onDisk(): Promise<string> {
     const parts = [...storage.entries()].flat();
@@ -419,10 +491,7 @@ describe('an encrypted database', () => {
           const request = db.transaction(table).objectStore(table).getAll();
           request.onsuccess = () => resolve(request.result);
         });
-        for (const value of values) {
-          const bytes = value instanceof Uint8Array ? value : (value as { contents?: Uint8Array }).contents;
-          if (bytes) parts.push(Buffer.from(bytes).toString('latin1'));
-        }
+        parts.push(...values.map(asText));
       }
       db.close();
     }
@@ -443,7 +512,7 @@ describe('an encrypted database', () => {
     const written: string[] = [];
     const { put } = IDBObjectStore.prototype;
     vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
-      written.push(Buffer.from(args[0] as Uint8Array).toString('latin1'));
+      written.push(asText(args[0]));
       return put.apply(this, args);
     });
 
