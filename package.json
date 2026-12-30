@@ -89,7 +89,7 @@
     "@tiptap/react": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
     "@tiptap/suggestion": "^3.35.3",
-    "d3": "^7.9.0",
+    "d3": "^7.9.2",
     "emojilib": "4.0.3",
     "framer-motion": "^14.14.0",
     "gemoji": "^8.1.0",
